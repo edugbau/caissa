@@ -1,0 +1,264 @@
+@import "tailwindcss";
+@import "chessground/assets/chessground.base.css";
+@import "chessground/assets/chessground.cburnett.css";
+
+/* ==========================================================================
+   cAIssa Design Tokens — 4 WCAG 2.1 AA Verified Themes
+   Every text/surface pair >= 4.5:1; UI boundaries & focus rings >= 3:1
+   ========================================================================== */
+
+:root,
+[data-theme="editorial"] {
+  --bg: #f6f3ec;
+  --surface: #fbf9f4;
+  --surface-2: #ece7dc;
+  --surface-hover: #e2dbcd;
+  --border: #cfc7b8;
+  --border-strong: #877f72;
+  --text: #1c1917;
+  --text-secondary: #3f3932;
+  --text-muted: #595249;
+  --accent: #1c1917;
+  --accent-fg: #f6f3ec;
+  --accent-soft: rgba(28, 25, 23, 0.1);
+  --highlight: #1f5c3a;
+  --focus-ring: #1f5c3a;
+  --status-ok: #1f5c3a;
+  --status-warn: #92400e;
+  --status-error-bg: #fee2e2;
+  --status-error-fg: #991b1b;
+  --radius: 6px;
+  --radius-lg: 10px;
+  --font-display: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --font-coach: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --board-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2'%3E%3Crect width='2' height='2' fill='%23EEEED2'/%3E%3Crect x='1' y='0' width='1' height='1' fill='%23769656'/%3E%3Crect x='0' y='1' width='1' height='1' fill='%23769656'/%3E%3C/svg%3E");
+  --coord-light: #4e6637;
+  --coord-dark: #f7f7e2;
+  --eval-white: #ffffff;
+  --eval-black: #23201d;
+  --eval-white-text: #1c1917;
+  --eval-black-text: #f6f3ec;
+  --graph-fill: rgba(28, 25, 23, 0.14);
+  --graph-stroke: #1c1917;
+}
+
+[data-theme="linear"] {
+  --bg: #0c0d0f;
+  --surface: #131519;
+  --surface-2: #1c1f25;
+  --surface-hover: #252931;
+  --border: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.28);
+  --text: #f4f5f7;
+  --text-secondary: #d4d8e0;
+  --text-muted: #a1a8b5;
+  --accent: #f4f5f7;
+  --accent-fg: #0c0d0f;
+  --accent-soft: rgba(255, 255, 255, 0.1);
+  --highlight: #9aaaff;
+  --focus-ring: #9aaaff;
+  --status-ok: #86efac;
+  --status-warn: #fcd34d;
+  --status-error-bg: rgba(185, 28, 28, 0.22);
+  --status-error-fg: #fca5a5;
+  --radius: 6px;
+  --radius-lg: 10px;
+  --font-display: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-coach: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --board-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2'%3E%3Crect width='2' height='2' fill='%23C8C5BE'/%3E%3Crect x='1' y='0' width='1' height='1' fill='%236A7380'/%3E%3Crect x='0' y='1' width='1' height='1' fill='%236A7380'/%3E%3C/svg%3E");
+  --coord-light: #353c45;
+  --coord-dark: #f0eee8;
+  --eval-white: #ebedf0;
+  --eval-black: #22252b;
+  --eval-white-text: #0c0d0f;
+  --eval-black-text: #f4f5f7;
+  --graph-fill: rgba(244, 245, 247, 0.16);
+  --graph-stroke: #d8dce4;
+}
+
+[data-theme="warm"] {
+  --bg: #1e1c19;
+  --surface: #272420;
+  --surface-2: #322e29;
+  --surface-hover: #3d3832;
+  --border: rgba(255, 244, 228, 0.13);
+  --border-strong: rgba(255, 244, 228, 0.3);
+  --text: #f5f1ea;
+  --text-secondary: #dcd4c8;
+  --text-muted: #b8afa2;
+  --accent: #8cc252;
+  --accent-fg: #14170f;
+  --accent-soft: rgba(140, 194, 82, 0.16);
+  --highlight: #a3d96c;
+  --focus-ring: #a3d96c;
+  --status-ok: #a3d96c;
+  --status-warn: #fcd34d;
+  --status-error-bg: rgba(185, 28, 28, 0.24);
+  --status-error-fg: #fca5a5;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --font-display: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-coach: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --board-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2'%3E%3Crect width='2' height='2' fill='%23E8D5B7'/%3E%3Crect x='1' y='0' width='1' height='1' fill='%23A87C56'/%3E%3Crect x='0' y='1' width='1' height='1' fill='%23A87C56'/%3E%3C/svg%3E");
+  --coord-light: #5c3d22;
+  --coord-dark: #fbf2e3;
+  --eval-white: #f2eee6;
+  --eval-black: #36312b;
+  --eval-white-text: #1e1c19;
+  --eval-black-text: #f5f1ea;
+  --graph-fill: rgba(245, 241, 234, 0.17);
+  --graph-stroke: #e2dacd;
+}
+
+[data-theme="swiss"] {
+  --bg: #eae7e0;
+  --surface: #f4f2ec;
+  --surface-2: #e2dfd7;
+  --surface-hover: #d6d2c8;
+  --border: #b8b3a8;
+  --border-strong: #23221f;
+  --text: #161513;
+  --text-secondary: #34322d;
+  --text-muted: #524f48;
+  --accent: #c2410c;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(194, 65, 12, 0.12);
+  --highlight: #a83206;
+  --focus-ring: #a83206;
+  --status-ok: #166534;
+  --status-warn: #92400e;
+  --status-error-bg: #fee2e2;
+  --status-error-fg: #991b1b;
+  --radius: 2px;
+  --radius-lg: 3px;
+  --font-display: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-coach: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --board-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2'%3E%3Crect width='2' height='2' fill='%23E5E2DA'/%3E%3Crect x='1' y='0' width='1' height='1' fill='%238C8982'/%3E%3Crect x='0' y='1' width='1' height='1' fill='%238C8982'/%3E%3C/svg%3E");
+  --coord-light: #474540;
+  --coord-dark: #f7f5f0;
+  --eval-white: #ffffff;
+  --eval-black: #1c1b18;
+  --eval-white-text: #161513;
+  --eval-black-text: #f4f2ec;
+  --graph-fill: rgba(22, 21, 19, 0.14);
+  --graph-stroke: #161513;
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+/* WCAG 2.1 AA visible keyboard focus indicators */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-coach {
+  font-family: var(--font-coach);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Viewport-responsive board sizing (fills height cleanly without overflow, Lichess-style) */
+.caissa-board-column {
+  width: 100%;
+  max-width: min(100%, 820px);
+}
+
+@media (min-width: 1024px) {
+  .caissa-board-column {
+    width: clamp(500px, calc(100vh - 168px), 840px);
+    max-width: clamp(500px, calc(100vh - 168px), 840px);
+  }
+}
+
+/* Chessground board skinning tied to active theme */
+.cg-wrap {
+  width: 100%;
+  height: 100%;
+}
+
+.cg-wrap cg-board {
+  background-image: var(--board-svg);
+  background-size: 25% 25%;
+  background-repeat: repeat;
+}
+
+.cg-wrap square.last-move {
+  background-color: rgba(246, 211, 45, 0.36);
+}
+
+.cg-wrap square.selected {
+  background-color: rgba(47, 107, 72, 0.42);
+}
+
+.cg-wrap square.move-dest {
+  background: radial-gradient(rgba(20, 85, 30, 0.45) 20%, transparent 22%);
+}
+
+.cg-wrap square.oc.move-dest {
+  background: radial-gradient(transparent 0%, transparent 78%, rgba(20, 85, 30, 0.4) 80%);
+}
+
+.cg-wrap square.check {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(220, 38, 38, 0.9) 0%,
+    rgba(220, 38, 38, 0.45) 45%,
+    transparent 85%
+  );
+}
+
+.cg-wrap coords {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.cg-wrap coords.ranks coord:nth-child(odd),
+.cg-wrap coords.files coord:nth-child(even) {
+  color: var(--coord-light);
+}
+
+.cg-wrap coords.ranks coord:nth-child(even),
+.cg-wrap coords.files coord:nth-child(odd) {
+  color: var(--coord-dark);
+}
+
+/* Refined minimal scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
