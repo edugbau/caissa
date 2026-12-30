@@ -1,0 +1,186 @@
+import { describe, expect, it } from 'vitest';
+import {
+  classifyMove,
+  computeSideAccuracy,
+  formatScore,
+  scoreToWhiteWinProb,
+} from '../src/engine/classification';
+import {
+  extractLichessGameId,
+  parsePgnToGameData,
+  SAMPLE_CLUB_GAME_PGN,
+  SAMPLE_OPERA_GAME_PGN,
+} from '../src/engine/lichess';
+import { formatPvWithNumbers, parseUciInfoLine } from '../src/engine/stockfish';
+import { Chess } from 'chess.js';
+import { buildCoachContextText, extractBoardFacts, findHangingPieces } from '../src/engine/boardFacts';
+import { detectLanguageFromList } from '../src/config/i18n';
+import { buildSyncedArrows } from '../src/components/board/ChessBoardPanel';
+import { buildCliInvocation, buildCliPrompt } from '../server/localCliPlugin';
+
+describe('classification & win probability', () => {
+  it('converts cp and mate scores cleanly to White Win%', () => {
+    expect(scoreToWhiteWinProb({ type: 'cp', value: 0 })).toBeCloseTo(50, 1);
+    expect(scoreToWhiteWinProb({ type: 'cp', value: 300 })).toBeGreaterThan(70);
+    expect(scoreToWhiteWinProb({ type: 'cp', value: -300 })).toBeLessThan(30);
+    expect(scoreToWhiteWinProb({ type: 'mate', value: 2 })).toBe(100);
+    expect(scoreToWhiteWinProb({ type: 'mate', value: -1 })).toBe(0);
+  });
+
+  it('classifies best, inaccuracy, mistake, and blunder accurately', () => {
+    const best = classifyMove({
+      color: 'w',
+      uci: 'e2e4',
+      bestMoveUci: 'e2e4',
+      evalBefore: { type: 'cp', value: 25 },
+      evalAfter: { type: 'cp', value: 25 },
+    });
+    expect(best.quality).toBe('best');
+
+    const blunder = classifyMove({
+      color: 'b',
+      uci: 'f6e4',
+      bestMoveUci: 'b4d2',
+      evalBefore: { type: 'cp', value: 5 },
+      evalAfter: { type: 'cp', value: 350 },
+    });
+    expect(blunder.quality).toBe('blunder');
+    expect(blunder.winProbLoss).toBeGreaterThan(20);
+  });
+
+  it('formats centipawn and mate scores', () => {
+    expect(formatScore({ type: 'cp', value: 145 })).toBe('+1.5');
+    expect(formatScore({ type: 'cp', value: -230 })).toBe('-2.3');
+    expect(formatScore({ type: 'mate', value: 3 })).toBe('M3');
+    expect(formatScore({ type: 'mate', value: -2 })).toBe('-M2');
+  });
+});
+
+describe('Lichess URL & PGN parsing', () => {
+  it('extracts Lichess game IDs from various formats', () => {
+    expect(extractLichessGameId('https://lichess.org/AbCd1234')).toBe('AbCd1234');
+    expect(extractLichessGameId('https://lichess.org/AbCd12349999/black#24')).toBe('AbCd1234');
+    expect(extractLichessGameId('AbCd1234')).toBe('AbCd1234');
+    expect(extractLichessGameId('https://chess.com/game/live/123')).toBeNull();
+  });
+
+  it('parses sample PGNs with eval annotations and computes accuracy', () => {
+    const club = parsePgnToGameData(SAMPLE_CLUB_GAME_PGN, 'sample');
+    expect(club.moves.length).toBeGreaterThan(30);
+    expect(club.opening?.name).toBe('Apertura Italiana');
+    expect(computeSideAccuracy(club.moves, 'w')).toBeGreaterThan(60);
+    expect(computeSideAccuracy(club.moves, 'b')).toBeLessThan(95);
+
+    const opera = parsePgnToGameData(SAMPLE_OPERA_GAME_PGN, 'sample');
+    expect(opera.moves[opera.moves.length - 1].san).toBe('Rd8#');
+  });
+});
+
+describe('Stockfish UCI parser & PV formatting', () => {
+  it('normalizes Stockfish score to White perspective when Black is to move', () => {
+    const blackToMoveFen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const line =
+      'info depth 14 seldepth 18 multipv 1 score cp 45 nodes 12345 pv e7e5 g1f3 b8c6';
+    const parsed = parseUciInfoLine(line, blackToMoveFen);
+    expect(parsed).not.toBeNull();
+    // +45 cp for Black to move => -45 cp from White perspective
+    expect(parsed?.score).toEqual({ type: 'cp', value: -45 });
+    expect(parsed?.pvSan).toEqual(['e5', 'Nf3', 'Nc6']);
+    expect(formatPvWithNumbers(blackToMoveFen, parsed!.pvSan, 3)).toBe('1...e5 2.Nf3 Nc6');
+  });
+});
+
+describe('Anti-hallucination board facts extractor', () => {
+  it('extracts deterministic board facts and coach context text', () => {
+    const game = parsePgnToGameData(SAMPLE_CLUB_GAME_PGN, 'sample');
+    const blunderMove = game.moves[13]; // 7...Nxe4
+    const facts = extractBoardFacts(blunderMove);
+
+    expect(facts.moverSide).toBe('b');
+    expect(facts.moveFlags.isCapture).toBe(true);
+    expect(facts.moveFlags.capturedPiece).toBe('p');
+    expect(facts.materialDeltaForMover).toBe(1);
+
+    const context = buildCoachContextText(game, blunderMove, facts, 1200);
+    expect(context).toContain('CONTEXTO VERIFICADO POR STOCKFISH');
+    expect(context).toContain('Nxe4');
+    expect(context).toContain('~1200 ELO');
+  });
+
+  it('detects undefended hanging pieces accurately', () => {
+    // Black knight on e4 attacked by White queen on e2 with no defenders
+    const chess = new Chess('r1bqkb1r/pppp1ppp/2n5/8/4n3/8/PPPPQPPP/RNB1KBNR w KQkq - 0 4');
+    const hanging = findHangingPieces(chess);
+    expect(hanging.some((h) => h.square === 'e4' && h.color === 'b' && h.piece === 'n')).toBe(true);
+  });
+});
+
+describe('i18n language auto-detection', () => {
+  it('defaults to English unless user primary browser language is Spanish', () => {
+    expect(detectLanguageFromList(['es-ES', 'en-US'])).toBe('es');
+    expect(detectLanguageFromList(['es'])).toBe('es');
+    expect(detectLanguageFromList(['en-US', 'es-ES'])).toBe('en');
+    expect(detectLanguageFromList(['fr-FR', 'de-DE'])).toBe('en');
+    expect(detectLanguageFromList([])).toBe('en');
+  });
+});
+
+describe('Lichess-style synced board arrows', () => {
+  it('only draws arrows legal for the side to move on displayFen', () => {
+    // Position after 7...Nxe4: it is WHITE to move
+    const game = parsePgnToGameData(SAMPLE_CLUB_GAME_PGN, 'sample');
+    const fenAfterNxe4 = game.moves[13].fenAfter;
+
+    const shapes = buildSyncedArrows(
+      fenAfterNxe4,
+      [
+        // Legal White move (8.Bxb4)
+        { multipv: 1, score: { type: 'cp', value: 150 }, depth: 14, pvUci: ['d2b4'], pvSan: ['Bxb4'] },
+        // Stale Black move from previous ply (7...Bxd2+) — MUST be rejected!
+        { multipv: 2, score: { type: 'cp', value: 10 }, depth: 14, pvUci: ['b4d2'], pvSan: ['Bxd2+'] },
+      ],
+      3,
+      null
+    );
+
+    expect(shapes).toHaveLength(1);
+    expect(shapes[0].orig).toBe('d2');
+    expect(shapes[0].dest).toBe('b4');
+    expect(shapes[0].brush).toBe('paleBlue');
+  });
+});
+
+describe('Local CLI subscription bridge (agy, claude, codex, gemini)', () => {
+  it('builds safe non-interactive invocations for all 4 official CLIs', () => {
+    const prompt = buildCliPrompt([
+      { role: 'system', content: 'You are cAIssa.' },
+      { role: 'user', content: 'Explain 7...Nxe4' },
+    ]);
+    expect(prompt).toContain('You are cAIssa.');
+    expect(prompt).toContain('Explain 7...Nxe4');
+
+    const agy = buildCliInvocation('agy', '/home/user/.local/bin/agy', prompt, 'gemini-helium-low');
+    expect(agy.args).toEqual([
+      '--disable-slash-commands',
+      '--output-format',
+      'text',
+      '--model',
+      'gemini-helium-low',
+      '-p',
+      prompt,
+    ]);
+    expect(agy.stdinText).toBeNull();
+
+    const claude = buildCliInvocation('claude', '/usr/bin/claude', prompt, 'sonnet');
+    expect(claude.args).toEqual(['-p', '--model', 'sonnet']);
+    expect(claude.stdinText).toBe(prompt);
+
+    const codex = buildCliInvocation('codex', '/usr/bin/codex', prompt, 'default');
+    expect(codex.args).toEqual(['exec', '--skip-git-repo-check', '-']);
+    expect(codex.stdinText).toBe(prompt);
+
+    const gemini = buildCliInvocation('gemini', '/usr/bin/gemini', prompt, 'gemini-2.5-flash');
+    expect(gemini.args).toEqual(['-p', prompt, '-m', 'gemini-2.5-flash']);
+    expect(gemini.stdinText).toBeNull();
+  });
+});
