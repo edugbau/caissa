@@ -1,0 +1,534 @@
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Chess, type Square } from 'chess.js';
+import { Chessground } from 'chessground';
+import type { Api } from 'chessground/api';
+import type { Key } from 'chessground/types';
+import type { DrawShape } from 'chessground/draw';
+import {
+  ChevronFirst,
+  ChevronLast,
+  ChevronLeft,
+  ChevronRight,
+  FlipVertical2,
+  RotateCcw,
+  Sparkles,
+  Target,
+} from 'lucide-react';
+import type { AnalyzedMove, EngineLine, GameData, Score } from '../../types/chess';
+import type { Language } from '../../config/i18n';
+import { TRANSLATIONS } from '../../config/i18n';
+import { formatScore, MOVE_QUALITY_META } from '../../engine/classification';
+import { EvalBar } from './EvalBar';
+
+export interface BoardOverlayPreview {
+  mode: 'whatif' | 'pv';
+  label: string;
+  from: string;
+  to: string;
+  evalScore: Score | null;
+  loading: boolean;
+}
+
+interface ChessBoardPanelProps {
+  lang: Language;
+  game: GameData;
+  currentPly: number;
+  currentMove: AnalyzedMove | null;
+  displayFen: string;
+  displayScore: Score | null;
+  /** Stockfish lines computed specifically for `displayFen` */
+  liveEngineLines: EngineLine[];
+  /** Whether Stockfish is still deepening its search for `displayFen` */
+  isEngineThinking: boolean;
+  /** Number of best-move arrows to draw for `displayFen` (0..5) */
+  arrowCount: number;
+  /** Optional UCI move hovered in the PV list (for `displayFen`) */
+  hoveredPvUci: string | null;
+  showCoordinates: boolean;
+  showQualityBadges: boolean;
+  orientation: 'white' | 'black';
+  whiteAccuracy: number | null;
+  blackAccuracy: number | null;
+  overlayPreview: BoardOverlayPreview | null;
+  onUserMove: (from: string, to: string) => void;
+  onExitOverlay: () => void;
+  onAskAboutWhatIf: () => void;
+  onGoToPly: (ply: number) => void;
+  onNextKeyMoment: () => void;
+  onFlipBoard: () => void;
+}
+
+function inspectBoardFen(fen: string): { legalDests: Map<Key, Key[]>; inCheck: boolean } {
+  const legalDests = new Map<Key, Key[]>();
+  let inCheck = false;
+  try {
+    const chess = new Chess(fen);
+    inCheck = chess.inCheck();
+    for (const m of chess.moves({ verbose: true })) {
+      const from = m.from as Key;
+      const to = m.to as Key;
+      const list = legalDests.get(from);
+      if (list) list.push(to);
+      else legalDests.set(from, [to]);
+    }
+  } catch {
+    // ignore
+  }
+  return { legalDests, inCheck };
+}
+
+function squareToPercentCoords(square: string, orientation: 'white' | 'black') {
+  const file = square.charCodeAt(0) - 'a'.charCodeAt(0);
+  const rank = parseInt(square[1], 10) - 1;
+  const col = orientation === 'white' ? file : 7 - file;
+  const row = orientation === 'white' ? 7 - rank : rank;
+  return {
+    leftPct: ((col + 1) / 8) * 100,
+    topPct: (row / 8) * 100,
+  };
+}
+
+/**
+ * Build Lichess-style engine arrows guaranteed to be legal on `displayFen`.
+ * Never draws stale arrows from a previous ply or empty square.
+ */
+export function buildSyncedArrows(
+  displayFen: string,
+  liveLines: EngineLine[],
+  arrowCount: number,
+  hoveredPvUci: string | null
+): DrawShape[] {
+  if (arrowCount <= 0 && !hoveredPvUci) return [];
+
+  let chess: Chess;
+  try {
+    chess = new Chess(displayFen);
+  } catch {
+    return [];
+  }
+
+  const turn = chess.turn();
+  const isLegalArrow = (uci: string): boolean => {
+    if (!uci || uci.length < 4) return false;
+    const from = uci.slice(0, 2) as Square;
+    const to = uci.slice(2, 4) as Square;
+    const piece = chess.get(from);
+    if (!piece || piece.color !== turn) return false;
+    const legal = chess.moves({ square: from, verbose: true });
+    return legal.some((m) => m.to === to);
+  };
+
+  const shapes: DrawShape[] = [];
+  const seen = new Set<string>();
+
+  // Draw secondary lines first so the #1 best move arrow sits cleanly on top
+  const candidateLines = liveLines.slice(0, Math.max(0, arrowCount));
+  for (let i = candidateLines.length - 1; i >= 0; i--) {
+    const uci = candidateLines[i].pvUci[0];
+    if (!uci || !isLegalArrow(uci)) continue;
+    const key = uci.slice(0, 4);
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const orig = uci.slice(0, 2) as Key;
+    const dest = uci.slice(2, 4) as Key;
+    const isPrimary = i === 0;
+
+    shapes.push({
+      orig,
+      dest,
+      brush: isPrimary ? 'paleBlue' : 'paleGrey',
+      modifiers: {
+        lineWidth: isPrimary ? 11 : i === 1 ? 8 : 6,
+      },
+    });
+  }
+
+  // Hovering a specific PV line highlights its move in crisp green
+  if (hoveredPvUci && isLegalArrow(hoveredPvUci)) {
+    shapes.push({
+      orig: hoveredPvUci.slice(0, 2) as Key,
+      dest: hoveredPvUci.slice(2, 4) as Key,
+      brush: 'paleGreen',
+      modifiers: { lineWidth: 12 },
+    });
+  }
+
+  return shapes;
+}
+
+export const ChessBoardPanel = memo(function ChessBoardPanel({
+  lang,
+  game,
+  currentPly,
+  currentMove,
+  displayFen,
+  displayScore,
+  liveEngineLines,
+  isEngineThinking,
+  arrowCount,
+  hoveredPvUci,
+  showCoordinates,
+  showQualityBadges,
+  orientation,
+  whiteAccuracy,
+  blackAccuracy,
+  overlayPreview,
+  onUserMove,
+  onExitOverlay,
+  onAskAboutWhatIf,
+  onGoToPly,
+  onNextKeyMoment,
+  onFlipBoard,
+}: ChessBoardPanelProps) {
+  const t = TRANSLATIONS[lang];
+  const boardContainerRef = useRef<HTMLDivElement | null>(null);
+  const cgApiRef = useRef<Api | null>(null);
+  const onUserMoveRef = useRef(onUserMove);
+  onUserMoveRef.current = onUserMove;
+
+  const { legalDests, inCheck } = useMemo(() => inspectBoardFen(displayFen), [displayFen]);
+  const turnColor = useMemo<'white' | 'black'>(
+    () => (displayFen.split(' ')[1] === 'b' ? 'black' : 'white'),
+    [displayFen]
+  );
+
+  // Settle engine arrows briefly (min depth 8 + ~320ms) so shallow-depth moves don't flicker
+  const [settledArrowLines, setSettledArrowLines] = useState<EngineLine[]>([]);
+  const fenChangedAtRef = useRef<number>(Date.now());
+
+  useEffect(() => {
+    fenChangedAtRef.current = Date.now();
+    setSettledArrowLines([]);
+  }, [displayFen]);
+
+  useEffect(() => {
+    if (liveEngineLines.length === 0) {
+      setSettledArrowLines([]);
+      return;
+    }
+
+    // Search finished -> final best moves are ready immediately
+    if (!isEngineThinking) {
+      setSettledArrowLines(liveEngineLines);
+      return;
+    }
+
+    // Wait until Stockfish passes noisy shallow plies (depth >= 8)
+    const topDepth = liveEngineLines[0]?.depth ?? 0;
+    if (topDepth < 8) {
+      return;
+    }
+
+    const elapsed = Date.now() - fenChangedAtRef.current;
+    const delayMs = Math.max(180, 320 - elapsed);
+    const timer = window.setTimeout(() => {
+      setSettledArrowLines(liveEngineLines);
+    }, delayMs);
+
+    return () => window.clearTimeout(timer);
+  }, [displayFen, liveEngineLines, isEngineThinking]);
+
+  const autoShapes = useMemo<DrawShape[]>(
+    () => buildSyncedArrows(displayFen, settledArrowLines, arrowCount, hoveredPvUci),
+    [displayFen, settledArrowLines, arrowCount, hoveredPvUci]
+  );
+
+  useEffect(() => {
+    if (!boardContainerRef.current) return;
+    const api = Chessground(boardContainerRef.current, {
+      fen: displayFen,
+      orientation,
+      coordinates: showCoordinates,
+      animation: { enabled: true, duration: 160 },
+      movable: {
+        free: false,
+        color: 'both',
+        dests: legalDests,
+        showDests: true,
+        events: {
+          after: (orig, dest) => onUserMoveRef.current(orig, dest),
+        },
+      },
+      drawable: { enabled: true, visible: true, autoShapes },
+    });
+    cgApiRef.current = api;
+    return () => {
+      api.destroy();
+      cgApiRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Position / board settings update ONLY (never runs on arrow/hover changes so animations stay silky)
+  const lastMoveFrom = overlayPreview ? overlayPreview.from : currentMove?.from ?? null;
+  const lastMoveTo = overlayPreview ? overlayPreview.to : currentMove?.to ?? null;
+
+  useEffect(() => {
+    const api = cgApiRef.current;
+    if (!api) return;
+    const lastMove: Key[] | undefined =
+      lastMoveFrom && lastMoveTo ? [lastMoveFrom as Key, lastMoveTo as Key] : undefined;
+    api.set({
+      fen: displayFen,
+      orientation,
+      coordinates: showCoordinates,
+      turnColor,
+      check: inCheck ? turnColor : false,
+      lastMove,
+      movable: {
+        free: false,
+        color: turnColor,
+        dests: legalDests,
+        showDests: true,
+      },
+    });
+  }, [
+    displayFen,
+    orientation,
+    showCoordinates,
+    turnColor,
+    inCheck,
+    legalDests,
+    lastMoveFrom,
+    lastMoveTo,
+  ]);
+
+  // Arrows update independently without touching piece positions or interrupting slide animations
+  useEffect(() => {
+    const api = cgApiRef.current;
+    if (!api) return;
+    api.setAutoShapes(autoShapes);
+  }, [autoShapes]);
+
+  const topPlayer = orientation === 'white' ? game.black : game.white;
+  const bottomPlayer = orientation === 'white' ? game.white : game.black;
+  const topAcc = orientation === 'white' ? blackAccuracy : whiteAccuracy;
+  const bottomAcc = orientation === 'white' ? whiteAccuracy : blackAccuracy;
+
+  const qualityBadge =
+    showQualityBadges && !overlayPreview && currentMove?.quality
+      ? MOVE_QUALITY_META[currentMove.quality]
+      : null;
+  const badgeCoords =
+    qualityBadge && currentMove ? squareToPercentCoords(currentMove.to, orientation) : null;
+
+  return (
+    <div className="caissa-board-column mx-auto flex flex-col gap-2.5 lg:mx-0">
+      {/* Top player strip */}
+      <div className="flex items-center justify-between px-0.5 text-sm">
+        <div className="flex items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="h-3 w-3 rounded-[2px]"
+            style={{
+              backgroundColor: orientation === 'white' ? '#1c1917' : '#ffffff',
+              border: '1px solid var(--border-strong)',
+            }}
+          />
+          <span className="font-semibold tracking-tight">{topPlayer.name}</span>
+          {topPlayer.rating && (
+            <span className="font-mono-num text-xs" style={{ color: 'var(--text-muted)' }}>
+              {topPlayer.rating}
+            </span>
+          )}
+        </div>
+        {topAcc !== null && (
+          <span className="font-mono-num text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
+            {topAcc.toFixed(1)}%
+          </span>
+        )}
+      </div>
+
+      {/* Preview / What-If banner */}
+      {overlayPreview && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+          style={{
+            backgroundColor: 'var(--surface)',
+            border: '1px solid var(--border-strong)',
+            borderRadius: 'var(--radius)',
+          }}
+        >
+          <div className="flex items-center gap-2">
+            <span
+              className="font-mono-num text-[10px] font-bold tracking-wider uppercase"
+              style={{ color: 'var(--highlight)' }}
+            >
+              {overlayPreview.mode === 'whatif' ? t.board.whatIfTag : t.board.pvTag}
+            </span>
+            <span className="font-mono-num font-semibold">{overlayPreview.label}</span>
+            <span className="font-mono-num text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              {overlayPreview.loading ? t.board.calculating : formatScore(overlayPreview.evalScore)}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {overlayPreview.mode === 'whatif' && (
+              <button
+                onClick={onAskAboutWhatIf}
+                disabled={overlayPreview.loading}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold transition disabled:opacity-50"
+                style={{
+                  backgroundColor: 'var(--accent)',
+                  color: 'var(--accent-fg)',
+                  borderRadius: 'var(--radius)',
+                }}
+              >
+                <Sparkles className="h-3 w-3" />
+                {t.board.askCaissa}
+              </button>
+            )}
+            <button
+              onClick={onExitOverlay}
+              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium transition hover:opacity-80"
+              style={{
+                backgroundColor: 'var(--surface-2)',
+                color: 'var(--text)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              <RotateCcw className="h-3 w-3" />
+              {t.board.backToGame}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Docked EvalBar + Chessboard */}
+      <div
+        className="flex overflow-hidden shadow-lg shadow-black/10"
+        style={{
+          border: '1px solid var(--border)',
+          borderRadius: 'var(--radius-lg)',
+        }}
+      >
+        <EvalBar score={displayScore} orientation={orientation} lang={lang} />
+
+        <div className="relative aspect-square w-full">
+          <div ref={boardContainerRef} className="h-full w-full" />
+
+          {qualityBadge && badgeCoords && (
+            <div
+              aria-label={t.qualities[qualityBadge.id].label}
+              className="pointer-events-none absolute z-20 flex h-7 min-w-7 -translate-x-1/2 -translate-y-1/4 items-center justify-center rounded-full px-1.5 text-xs font-black shadow-md transition-all duration-150"
+              style={{
+                left: `calc(${badgeCoords.leftPct}% - 4px)`,
+                top: `calc(${badgeCoords.topPct}% + 4px)`,
+                backgroundColor: qualityBadge.color,
+                color: qualityBadge.badgeFg,
+                boxShadow: '0 0 0 2px var(--bg)',
+              }}
+              title={t.qualities[qualityBadge.id].label}
+            >
+              {qualityBadge.glyph}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Bottom player strip */}
+      <div className="flex items-center justify-between px-0.5 text-sm">
+        <div className="flex items-center gap-2">
+          <span
+            className="h-2.5 w-2.5 rounded-[2px]"
+            style={{
+              backgroundColor: orientation === 'white' ? '#ffffff' : '#1c1917',
+              border: '1px solid var(--border-strong)',
+            }}
+          />
+          <span className="font-semibold tracking-tight">{bottomPlayer.name}</span>
+          {bottomPlayer.rating && (
+            <span className="font-mono-num text-xs" style={{ color: 'var(--text-muted)' }}>
+              {bottomPlayer.rating}
+            </span>
+          )}
+        </div>
+        {bottomAcc !== null && (
+          <span className="font-mono-num text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+            {bottomAcc.toFixed(1)}%
+          </span>
+        )}
+      </div>
+
+      {/* Minimal transport bar */}
+      <div
+        className="flex items-center justify-between gap-2 pt-2"
+        style={{ borderTop: '1px solid var(--border)' }}
+      >
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => onGoToPly(0)}
+            disabled={currentPly === 0 && !overlayPreview}
+            className="inline-flex h-9 w-9 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35"
+            title={t.board.firstMove}
+            aria-label={t.board.firstMove}
+          >
+            <ChevronFirst className="h-4 w-4" />
+          </button>
+          <button
+            onClick={() => onGoToPly(Math.max(0, currentPly - 1))}
+            disabled={currentPly === 0 && !overlayPreview}
+            className="inline-flex h-9 w-9 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35"
+            title={t.board.prevMove}
+            aria-label={t.board.prevMove}
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <span
+            className="font-mono-num min-w-[60px] text-center text-sm font-medium"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            {currentPly}/{game.moves.length}
+          </span>
+          <button
+            onClick={() => onGoToPly(Math.min(game.moves.length, currentPly + 1))}
+            disabled={currentPly >= game.moves.length && !overlayPreview}
+            className="inline-flex h-9 w-9 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35"
+            title={t.board.nextMove}
+            aria-label={t.board.nextMove}
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+          <button
+            onClick={() => onGoToPly(game.moves.length)}
+            disabled={currentPly >= game.moves.length && !overlayPreview}
+            className="inline-flex h-9 w-9 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35"
+            title={t.board.lastMove}
+            aria-label={t.board.lastMove}
+          >
+            <ChevronLast className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onNextKeyMoment}
+            className="inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition hover:opacity-80"
+            style={{
+              backgroundColor: 'var(--surface-2)',
+              color: 'var(--text)',
+              borderRadius: 'var(--radius)',
+            }}
+            title={t.board.keyMomentTitle}
+          >
+            <Target className="h-4 w-4" />
+            {t.board.keyMoment}
+          </button>
+          <button
+            onClick={onFlipBoard}
+            className="inline-flex h-9 w-9 items-center justify-center transition hover:opacity-75"
+            style={{
+              backgroundColor: 'var(--surface-2)',
+              color: 'var(--text)',
+              borderRadius: 'var(--radius)',
+            }}
+            title={t.board.flipBoard}
+            aria-label={t.board.flipBoard}
+          >
+            <FlipVertical2 className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+});
