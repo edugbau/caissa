@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 524" width="920" height="524">
+  <defs>
+    <marker id="pb" markerWidth="6" markerHeight="6" refX="4.5" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="#003088" fill-opacity="0.52"/>
+    </marker>
+    <marker id="pg" markerWidth="6" markerHeight="6" refX="4.5" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="#4a4a4a" fill-opacity="0.42"/>
+    </marker>
+    <clipPath id="boardClip">
+      <rect x="24" y="78" width="412" height="384" rx="8"/>
+    </clipPath>
+    <clipPath id="panelClip">
+      <rect x="458" y="62" width="438" height="442" rx="8"/>
+    </clipPath>
+  </defs>
+
+  <!-- App Background -->
+  <rect width="920" height="524" rx="12" fill="#F6F3EC"/>
+  <rect x="0.5" y="0.5" width="919" height="523" rx="12" fill="none" stroke="#CFC7B8"/>
+
+  <!-- Header -->
+  <rect width="920" height="46" rx="12" fill="#F6F3EC"/>
+  <line x1="0" y1="46" x2="920" y2="46" stroke="#CFC7B8"/>
+  <text x="24" y="30" font-family="Georgia, serif" font-size="20" font-weight="700" fill="#1C1917">♞ c<tspan fill="#1F5C3A">AI</tspan>ssa</text>
+  <line x1="126" y1="15" x2="126" y2="31" stroke="#CFC7B8"/>
+  <text x="140" y="28" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="500" fill="#3F3932">Italian Game · 1220 vs 1195 ▾</text>
+  <rect x="742" y="11" width="88" height="24" rx="5" fill="#ECE7DC"/>
+  <text x="786" y="27" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="600" fill="#1C1917">Re-analyze</text>
+  <rect x="838" y="11" width="26" height="24" rx="5" fill="#ECE7DC"/>
+  <circle cx="858" cy="17" r="3" fill="#1F5C3A"/>
+  <text x="851" y="27" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="11" fill="#1C1917">⚷</text>
+  <rect x="870" y="11" width="26" height="24" rx="5" fill="#ECE7DC"/>
+  <text x="883" y="27" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="12" fill="#1C1917">☰</text>
+
+  <!-- Player Top -->
+  <rect x="24" y="59" width="10" height="10" rx="2" fill="#1c1917" stroke="#CFC7B8"/>
+  <text x="41" y="68" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600" fill="#1C1917">JugadorClubB <tspan font-family="monospace" font-weight="400" fill="#595249">1195</tspan></text>
+  <text x="436" y="68" text-anchor="end" font-family="monospace" font-size="11" font-weight="600" fill="#595249">68.4%</text>
+
+  <!-- Docked EvalBar + Chessboard -->
+  <g clip-path="url(#boardClip)">
+    <rect x="24" y="78" width="28" height="384" fill="#23201D"/>
+    <rect x="24" y="206" width="28" height="256" fill="#FFFFFF"/>
+    <line x1="52" y1="78" x2="52" y2="462" stroke="#CFC7B8"/>
+    <text x="38" y="451" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#1C1917">+1.5</text>
+    <rect x="52" y="78" width="48" height="48" fill="#EEEED2"/><rect x="100" y="78" width="48" height="48" fill="#769656"/><rect x="148" y="78" width="48" height="48" fill="#EEEED2"/><rect x="196" y="78" width="48" height="48" fill="#769656"/><rect x="244" y="78" width="48" height="48" fill="#EEEED2"/><rect x="292" y="78" width="48" height="48" fill="#769656"/><rect x="340" y="78" width="48" height="48" fill="#EEEED2"/><rect x="388" y="78" width="48" height="48" fill="#769656"/><rect x="52" y="126" width="48" height="48" fill="#769656"/><rect x="100" y="126" width="48" height="48" fill="#EEEED2"/><rect x="148" y="126" width="48" height="48" fill="#769656"/><rect x="196" y="126" width="48" height="48" fill="#EEEED2"/><rect x="244" y="126" width="48" height="48" fill="#769656"/><rect x="292" y="126" width="48" height="48" fill="#EEEED2"/><rect x="340" y="126" width="48" height="48" fill="#769656"/><rect x="388" y="126" width="48" height="48" fill="#EEEED2"/><rect x="52" y="174" width="48" height="48" fill="#EEEED2"/><rect x="100" y="174" width="48" height="48" fill="#769656"/><rect x="148" y="174" width="48" height="48" fill="#EEEED2"/><rect x="196" y="174" width="48" height="48" fill="#769656"/><rect x="244" y="174" width="48" height="48" fill="#EEEED2"/><rect x="292" y="174" width="48" height="48" fill="#769656"/><rect x="292" y="174" width="48" height="48" fill="rgba(246,211,45,0.36)"/><rect x="340" y="174" width="48" height="48" fill="#EEEED2"/><rect x="388" y="174" width="48" height="48" fill="#769656"/><rect x="52" y="222" width="48" height="48" fill="#769656"/><rect x="100" y="222" width="48" height="48" fill="#EEEED2"/><rect x="148" y="222" width="48" height="48" fill="#769656"/><rect x="196" y="222" width="48" height="48" fill="#EEEED2"/><rect x="244" y="222" width="48" height="48" fill="#769656"/><rect x="292" y="222" width="48" height="48" fill="#EEEED2"/><rect x="340" y="222" width="48" height="48" fill="#769656"/><rect x="388" y="222" width="48" height="48" fill="#EEEED2"/><rect x="52" y="270" width="48" height="48" fill="#EEEED2"/><rect x="100" y="270" width="48" height="48" fill="#769656"/><rect x="148" y="270" width="48" height="48" fill="#EEEED2"/><rect x="196" y="270" width="48" height="48" fill="#769656"/><rect x="244" y="270" width="48" height="48" fill="#EEEED2"/><rect x="244" y="270" width="48" height="48" fill="rgba(246,211,45,0.36)"/><rect x="292" y="270" width="48" height="48" fill="#769656"/><rect x="340" y="270" width="48" height="48" fill="#EEEED2"/><rect x="388" y="270" width="48" height="48" fill="#769656"/><rect x="52" y="318" width="48" height="48" fill="#769656"/><rect x="100" y="318" width="48" height="48" fill="#EEEED2"/><rect x="148" y="318" width="48" height="48" fill="#769656"/><rect x="196" y="318" width="48" height="48" fill="#EEEED2"/><rect x="244" y="318" width="48" height="48" fill="#769656"/><rect x="292" y="318" width="48" height="48" fill="#EEEED2"/><rect x="340" y="318" width="48" height="48" fill="#769656"/><rect x="388" y="318" width="48" height="48" fill="#EEEED2"/><rect x="52" y="366" width="48" height="48" fill="#EEEED2"/><rect x="100" y="366" width="48" height="48" fill="#769656"/><rect x="148" y="366" width="48" height="48" fill="#EEEED2"/><rect x="196" y="366" width="48" height="48" fill="#769656"/><rect x="244" y="366" width="48" height="48" fill="#EEEED2"/><rect x="292" y="366" width="48" height="48" fill="#769656"/><rect x="340" y="366" width="48" height="48" fill="#EEEED2"/><rect x="388" y="366" width="48" height="48" fill="#769656"/><rect x="52" y="414" width="48" height="48" fill="#769656"/><rect x="100" y="414" width="48" height="48" fill="#EEEED2"/><rect x="148" y="414" width="48" height="48" fill="#769656"/><rect x="196" y="414" width="48" height="48" fill="#EEEED2"/><rect x="244" y="414" width="48" height="48" fill="#769656"/><rect x="292" y="414" width="48" height="48" fill="#EEEED2"/><rect x="340" y="414" width="48" height="48" fill="#769656"/><rect x="388" y="414" width="48" height="48" fill="#EEEED2"/>
+    <line x1="172" y1="294" x2="309" y2="157" stroke="#4a4a4a" stroke-opacity="0.38" stroke-width="6.5" stroke-linecap="round" marker-end="url(#pg)"/>
+    <line x1="220" y1="390" x2="131" y2="301" stroke="#003088" stroke-opacity="0.48" stroke-width="9.5" stroke-linecap="round" marker-end="url(#pb)"/>
+    <text x="76" y="114" text-anchor="middle" font-size="35" fill="#18181b" stroke="#ffffff" stroke-width="0.45" paint-order="stroke">♜</text><text x="172" y="114" text-anchor="middle" font-size="35" fill="#18181b" stroke="#ffffff" stroke-width="0.45" paint-order="stroke">♝</text><text x="220" y="114" text-anchor="middle" font-size="35" fill="#18181b" stroke="#ffffff" stroke-width="0.45" paint-order="stroke">♛</text><text x="268" y="114" text-anchor="middle" font-size="35" fill="#18181b" stroke="#ffffff" stroke-width="0.45" paint-order="stroke">♚</text><text x="412" y="114" text-anchor="middle" font-size="35" fill="#18181b" stroke="#ffffff" stroke-width="0.45" paint-order="stroke">♜</text><text x="76" y="162" text-anchor="middle" font-size="35" fill="#18181b" stroke="#ffffff" stroke-width="0.45" paint-order="stroke">♟</text><text x="124" y="162" text-anchor="middle" font-size="35" fill="#18181b" stroke="#ffffff" stroke-width="0.45" paint-order="stroke">♟</text><text x="172" y="162" text-anchor="middle" font-size="35" fill="#18181b" stroke="#ffffff" stroke-width="0.45" paint-order="stroke">♟</text><text x="220" y="162" text-anchor="middle" font-size="35" fill="#18181b" stroke="#ffffff" stroke-width="0.45" paint-order="stroke">♟</text><text x="316" y="162" text-anchor="middle" font-size="35" fill="#18181b" stroke="#ffffff" stroke-width="0.45" paint-order="stroke">♟</text><text x="364" y="162" text-anchor="middle" font-size="35" fill="#18181b" stroke="#ffffff" stroke-width="0.45" paint-order="stroke">♟</text><text x="412" y="162" text-anchor="middle" font-size="35" fill="#18181b" stroke="#ffffff" stroke-width="0.45" paint-order="stroke">♟</text><text x="172" y="210" text-anchor="middle" font-size="35" fill="#18181b" stroke="#ffffff" stroke-width="0.45" paint-order="stroke">♞</text><text x="124" y="306" text-anchor="middle" font-size="35" fill="#18181b" stroke="#ffffff" stroke-width="0.45" paint-order="stroke">♝</text><text x="268" y="306" text-anchor="middle" font-size="35" fill="#18181b" stroke="#ffffff" stroke-width="0.45" paint-order="stroke">♞</text><text x="220" y="306" text-anchor="middle" font-size="35" fill="#ffffff" stroke="#18181b" stroke-width="1.2" paint-order="stroke">♙</text><text x="172" y="306" text-anchor="middle" font-size="35" fill="#ffffff" stroke="#18181b" stroke-width="1.2" paint-order="stroke">♗</text><text x="316" y="354" text-anchor="middle" font-size="35" fill="#ffffff" stroke="#18181b" stroke-width="1.2" paint-order="stroke">♘</text><text x="76" y="402" text-anchor="middle" font-size="35" fill="#ffffff" stroke="#18181b" stroke-width="1.2" paint-order="stroke">♙</text><text x="124" y="402" text-anchor="middle" font-size="35" fill="#ffffff" stroke="#18181b" stroke-width="1.2" paint-order="stroke">♙</text><text x="220" y="402" text-anchor="middle" font-size="35" fill="#ffffff" stroke="#18181b" stroke-width="1.2" paint-order="stroke">♗</text><text x="316" y="402" text-anchor="middle" font-size="35" fill="#ffffff" stroke="#18181b" stroke-width="1.2" paint-order="stroke">♙</text><text x="364" y="402" text-anchor="middle" font-size="35" fill="#ffffff" stroke="#18181b" stroke-width="1.2" paint-order="stroke">♙</text><text x="412" y="402" text-anchor="middle" font-size="35" fill="#ffffff" stroke="#18181b" stroke-width="1.2" paint-order="stroke">♙</text><text x="76" y="450" text-anchor="middle" font-size="35" fill="#ffffff" stroke="#18181b" stroke-width="1.2" paint-order="stroke">♖</text><text x="124" y="450" text-anchor="middle" font-size="35" fill="#ffffff" stroke="#18181b" stroke-width="1.2" paint-order="stroke">♘</text><text x="220" y="450" text-anchor="middle" font-size="35" fill="#ffffff" stroke="#18181b" stroke-width="1.2" paint-order="stroke">♕</text><text x="268" y="450" text-anchor="middle" font-size="35" fill="#ffffff" stroke="#18181b" stroke-width="1.2" paint-order="stroke">♔</text><text x="412" y="450" text-anchor="middle" font-size="35" fill="#ffffff" stroke="#18181b" stroke-width="1.2" paint-order="stroke">♖</text>
+  </g>
+  <rect x="24" y="78" width="412" height="384" rx="8" fill="none" stroke="#CFC7B8"/>
+
+  <!-- Floating WCAG AA Mistake Badge -->
+  <circle cx="287" cy="276" r="12" fill="#E5851F" stroke="#F6F3EC" stroke-width="2.5"/>
+  <text x="287" y="280.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="900" fill="#1C0F02">?</text>
+
+  <!-- Player Bottom & Controls -->
+  <rect x="24" y="473" width="10" height="10" rx="2" fill="#ffffff" stroke="#CFC7B8"/>
+  <text x="41" y="482" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600" fill="#1C1917">JugadorClubA <tspan font-family="monospace" font-weight="400" fill="#595249">1220</tspan></text>
+  <text x="436" y="482" text-anchor="end" font-family="monospace" font-size="11" font-weight="600" fill="#595249">84.2%</text>
+  <line x1="24" y1="493" x2="436" y2="493" stroke="#CFC7B8"/>
+  <text x="28" y="511" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600" fill="#1C1917">⏮   ◀   <tspan font-family="monospace" fill="#595249">14/35</tspan>   ▶   ⏭</text>
+  <rect x="330" y="498" width="80" height="20" rx="5" fill="#ECE7DC"/>
+  <text x="370" y="512" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="10.5" font-weight="600" fill="#1C1917">◎ Key moment</text>
+  <rect x="416" y="498" width="20" height="20" rx="5" fill="#ECE7DC"/>
+  <text x="426" y="512" text-anchor="middle" font-size="11" fill="#1C1917">⇅</text>
+
+  <!-- Right Panel (Lichess Live Engine + AI Coach) -->
+  <g clip-path="url(#panelClip)">
+    <rect x="458" y="62" width="438" height="442" fill="#FBF9F4"/>
+    <!-- Lichess Engine Header -->
+    <rect x="458" y="62" width="438" height="42" fill="#ECE7DC"/>
+    <line x1="458" y1="104" x2="896" y2="104" stroke="#CFC7B8"/>
+    <rect x="472" y="74" width="32" height="17" rx="9" fill="#1F5C3A"/>
+    <circle cx="495" cy="82.5" r="6" fill="#F6F3EC"/>
+    <text x="514" y="88" font-family="monospace" font-size="16" font-weight="700" fill="#1C1917">+1.5</text>
+    <text x="562" y="80" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="600" fill="#1C1917">Stockfish 19 NNUE</text>
+    <text x="562" y="94" font-family="monospace" font-size="10" fill="#595249">depth 14 · 3 PV</text>
+    <text x="880" y="87" text-anchor="end" font-size="13" fill="#595249">⚙</text>
+
+    <!-- Live MultiPV Lines -->
+    <rect x="472" y="111" width="38" height="17" rx="5" fill="#ECE7DC"/>
+    <text x="491" y="123" text-anchor="middle" font-family="monospace" font-size="10" font-weight="700" fill="#1C1917">+1.5</text>
+    <text x="518" y="123" font-family="monospace" font-size="11" fill="#3F3932"><tspan font-weight="700" fill="#1C1917">8.Bxb4</tspan> Nxb4 9.Bxf7+ Kxf7 10.Qb3+</text>
+    <line x1="458" y1="134" x2="896" y2="134" stroke="#CFC7B8"/>
+    <rect x="472" y="140" width="38" height="17" rx="5" fill="#ECE7DC"/>
+    <text x="491" y="152" text-anchor="middle" font-family="monospace" font-size="10" font-weight="700" fill="#1C1917">+1.1</text>
+    <text x="518" y="152" font-family="monospace" font-size="11" fill="#3F3932"><tspan font-weight="700" fill="#1C1917">8.Bxf7+</tspan> Kxf7 9.Bxb4 Nxb4 10.Qb3+</text>
+    <line x1="458" y1="163" x2="896" y2="163" stroke="#CFC7B8"/>
+
+    <!-- Hairline Advantage Graph -->
+    <rect x="458" y="163" width="438" height="40" fill="#ECE7DC"/>
+    <path d="M458,183 L500,182 L545,183 L590,181 L635,182 L675,174 L720,172 L765,176 L810,169 L860,166 L896,165 L896,203 L458,203 Z" fill="rgba(28,25,23,0.14)"/>
+    <path d="M458,183 L500,182 L545,183 L590,181 L635,182 L675,174 L720,172 L765,176 L810,169 L860,166 L896,165" fill="none" stroke="#1C1917" stroke-width="1.4"/>
+    <line x1="675" y1="163" x2="675" y2="203" stroke="#1F5C3A" stroke-width="1.6"/>
+    <circle cx="675" cy="174" r="3.5" fill="#1F5C3A"/>
+    <line x1="458" y1="203" x2="896" y2="203" stroke="#CFC7B8"/>
+
+    <!-- Tabs -->
+    <text x="531" y="222" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600" fill="#1C1917">Coach</text>
+    <rect x="488" y="229" width="86" height="2" fill="#1F5C3A"/>
+    <text x="677" y="222" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="500" fill="#595249">Moves (35)</text>
+    <text x="823" y="222" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="500" fill="#595249">Facts</text>
+    <line x1="458" y1="231" x2="896" y2="231" stroke="#CFC7B8"/>
+
+    <!-- Move Verdict -->
+    <circle cx="484" cy="256" r="11" fill="#E5851F"/>
+    <text x="484" y="260.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="900" fill="#1C0F02">?</text>
+    <text x="504" y="257" font-family="Georgia, serif" font-size="19" font-weight="700" fill="#1C1917">7... Nxe4</text>
+    <text x="598" y="256" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="700" fill="#9A4306">Mistake</text>
+    <text x="504" y="274" font-family="monospace" font-size="10.5" fill="#595249">+0.1 → +1.5 · Δ −14.2% · <tspan fill="#1F5C3A" text-decoration="underline">Better was Bxd2+</tspan></text>
+    <rect x="810" y="244" width="72" height="26" rx="5" fill="#1C1917"/>
+    <text x="846" y="261" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="700" fill="#F6F3EC">✦ Explain</text>
+    <line x1="458" y1="286" x2="896" y2="286" stroke="#CFC7B8"/>
+
+    <!-- Coach Explanation -->
+    <text x="474" y="306" font-family="Inter, system-ui, sans-serif" font-size="10.5" fill="#595249"><tspan font-weight="700" fill="#1C1917">cAIssa</tspan> · CLI / agy (gemini-helium-low)</text>
+    <text x="474" y="330" font-family="Georgia, serif" font-size="13.5" fill="#3F3932"><tspan font-weight="700" fill="#1C1917">Verdict:</tspan> Grabbing the e4 pawn walks into a classic</text>
+    <text x="474" y="349" font-family="Georgia, serif" font-size="13.5" fill="#3F3932">Italian Game tactical motif on f7.</text>
+    <text x="474" y="376" font-family="Georgia, serif" font-size="13.5" fill="#3F3932"><tspan font-weight="700" fill="#1C1917">Why:</tspan> After 8.Bxb4 Nxb4, White plays 9.Bxf7+ Kxf7</text>
+    <text x="474" y="395" font-family="Georgia, serif" font-size="13.5" fill="#3F3932">10.Qb3+, forking the exposed king and b4 knight.</text>
+    <text x="474" y="422" font-family="Georgia, serif" font-size="13.5" fill="#3F3932"><tspan font-weight="700" fill="#1C1917">Takeaway:</tspan> Trade on d2 first (7...Bxd2+) and strike</text>
+    <text x="474" y="441" font-family="Georgia, serif" font-size="13.5" fill="#3F3932">back in the center with d5 before grabbing pawns.</text>
+
+    <!-- Chat Footer -->
+    <line x1="458" y1="458" x2="896" y2="458" stroke="#CFC7B8"/>
+    <rect x="472" y="468" width="380" height="26" rx="5" fill="none" stroke="#CFC7B8"/>
+    <text x="482" y="485" font-family="Inter, system-ui, sans-serif" font-size="11" fill="#595249">Ask about this position…</text>
+    <rect x="858" y="468" width="26" height="26" rx="5" fill="#1C1917"/>
+    <text x="871" y="485" text-anchor="middle" font-size="11" font-weight="700" fill="#F6F3EC">↵</text>
+  </g>
+  <rect x="458" y="62" width="438" height="442" rx="8" fill="none" stroke="#CFC7B8"/>
+</svg>
