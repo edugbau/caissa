@@ -1,0 +1,349 @@
+import { useEffect, useRef } from 'react';
+import { ChevronRight, KeyRound } from 'lucide-react';
+import type { AnalysisPreferences } from '../../config/preferences';
+import { THEME_ORDER, THEMES, type ThemeId } from '../../config/themes';
+import { TRANSLATIONS, type Language } from '../../config/i18n';
+
+interface SettingsPopoverProps {
+  open: boolean;
+  onClose: () => void;
+  lang: Language;
+  onLanguageChange: (lang: Language) => void;
+  theme: ThemeId;
+  onThemeChange: (theme: ThemeId) => void;
+  prefs: AnalysisPreferences;
+  onPrefsChange: (next: AnalysisPreferences) => void;
+  isAIConfigured: boolean;
+  onOpenAiSettings: () => void;
+}
+
+function ToggleRow({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="flex w-full items-center justify-between py-2 text-left text-sm transition hover:opacity-85"
+    >
+      <span>{label}</span>
+      <span
+        className="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors"
+        style={{
+          backgroundColor: checked ? 'var(--highlight)' : 'var(--surface-2)',
+          border: '1px solid var(--border-strong)',
+        }}
+      >
+        <span
+          className="inline-block h-2.5 w-2.5 rounded-full transition-transform"
+          style={{
+            backgroundColor: checked ? '#ffffff' : 'var(--text-muted)',
+            transform: checked ? 'translateX(13px)' : 'translateX(2px)',
+          }}
+        />
+      </span>
+    </button>
+  );
+}
+
+function SliderRow({
+  label,
+  value,
+  valueLabel,
+  min,
+  max,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  valueLabel: string;
+  min: number;
+  max: number;
+  onChange: (val: number) => void;
+}) {
+  return (
+    <div className="space-y-1.5 py-1.5">
+      <div className="flex items-center justify-between text-sm">
+        <label htmlFor={`slider-${label}`}>{label}</label>
+        <span className="font-mono-num text-xs font-semibold" style={{ color: 'var(--highlight)' }}>
+          {valueLabel}
+        </span>
+      </div>
+      <input
+        id={`slider-${label}`}
+        type="range"
+        min={min}
+        max={max}
+        step={1}
+        value={value}
+        aria-label={label}
+        onChange={(e) => onChange(parseInt(e.target.value, 10))}
+        className="h-1.5 w-full cursor-pointer appearance-none rounded-full"
+        style={{
+          backgroundColor: 'var(--surface-2)',
+          accentColor: 'var(--highlight)',
+        }}
+      />
+    </div>
+  );
+}
+
+export function SettingsPopover({
+  open,
+  onClose,
+  lang,
+  onLanguageChange,
+  theme,
+  onThemeChange,
+  prefs,
+  onPrefsChange,
+  isAIConfigured,
+  onOpenAiSettings,
+}: SettingsPopoverProps) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const t = TRANSLATIONS[lang];
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        onClose();
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const update = (patch: Partial<AnalysisPreferences>) => {
+    onPrefsChange({ ...prefs, ...patch });
+  };
+
+  return (
+    <div
+      ref={ref}
+      role="dialog"
+      aria-label={t.header.menuTitle}
+      className="absolute top-full right-0 z-50 mt-2 w-[330px] max-w-[calc(100vw-24px)] overflow-hidden shadow-2xl"
+      style={{
+        backgroundColor: 'var(--surface)',
+        border: '1px solid var(--border-strong)',
+        borderRadius: 'var(--radius-lg)',
+        color: 'var(--text)',
+      }}
+    >
+      <div className="max-h-[78vh] divide-y overflow-y-auto" style={{ borderColor: 'var(--border)' }}>
+        {/* Theme + Language */}
+        <div className="space-y-3 p-3.5">
+          <div>
+            <div
+              className="font-mono-num mb-2 text-[10px] font-semibold tracking-wider uppercase"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              {t.popover.themeSection}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {THEME_ORDER.map((id) => {
+                const item = THEMES[id];
+                const active = theme === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => onThemeChange(id)}
+                    className="flex items-center gap-2 px-2.5 py-2 text-left text-xs font-medium transition"
+                    style={{
+                      backgroundColor: active ? 'var(--accent-soft)' : 'var(--surface-2)',
+                      border: active
+                        ? '1px solid var(--highlight)'
+                        : '1px solid transparent',
+                      borderRadius: 'var(--radius)',
+                      color: 'var(--text)',
+                    }}
+                  >
+                    {/* Tiny 2x2 board preview swatch */}
+                    <span
+                      className="grid h-4 w-4 shrink-0 grid-cols-2 overflow-hidden rounded-[2px]"
+                      style={{ border: '1px solid var(--border-strong)' }}
+                    >
+                      <span style={{ backgroundColor: item.boardLight }} />
+                      <span style={{ backgroundColor: item.boardDark }} />
+                      <span style={{ backgroundColor: item.boardDark }} />
+                      <span style={{ backgroundColor: item.boardLight }} />
+                    </span>
+                    <span className="truncate">{item.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className="font-mono-num text-[10px] font-semibold tracking-wider uppercase"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              {t.popover.languageSection}
+            </span>
+            <div
+              className="inline-flex p-0.5"
+              style={{
+                backgroundColor: 'var(--surface-2)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              {(
+                [
+                  { id: 'en', label: 'English' },
+                  { id: 'es', label: 'Español' },
+                ] as const
+              ).map((opt) => {
+                const active = lang === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onLanguageChange(opt.id)}
+                    className="px-2.5 py-1 text-[11px] font-medium transition"
+                    style={{
+                      backgroundColor: active ? 'var(--surface)' : 'transparent',
+                      color: active ? 'var(--text)' : 'var(--text-muted)',
+                      borderRadius: 'var(--radius)',
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Engine & Arrows sliders (Lichess-style) */}
+        <div className="space-y-1.5 p-3.5">
+          <div
+            className="font-mono-num mb-1 text-[10px] font-semibold tracking-wider uppercase"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            {t.popover.engineSection}
+          </div>
+
+          <ToggleRow
+            label={t.popover.localEngineToggle}
+            checked={prefs.engineEnabled}
+            onChange={(engineEnabled) => update({ engineEnabled })}
+          />
+
+          <SliderRow
+            label={t.popover.arrowsLabel}
+            value={prefs.arrowCount}
+            valueLabel={prefs.arrowCount === 0 ? t.popover.arrowsOff : String(prefs.arrowCount)}
+            min={0}
+            max={5}
+            onChange={(arrowCount) =>
+              update({
+                arrowCount,
+                // Ensure Stockfish computes at least as many lines as arrows requested
+                multiPv: arrowCount > prefs.multiPv ? arrowCount : prefs.multiPv,
+              })
+            }
+          />
+
+          <SliderRow
+            label={t.popover.multiPvLabel}
+            value={prefs.multiPv}
+            valueLabel={String(prefs.multiPv)}
+            min={1}
+            max={5}
+            onChange={(multiPv) =>
+              update({
+                multiPv,
+                arrowCount: Math.min(prefs.arrowCount, multiPv),
+              })
+            }
+          />
+
+          <SliderRow
+            label={t.popover.depthLabel}
+            value={prefs.engineDepth}
+            valueLabel={`d${prefs.engineDepth}`}
+            min={10}
+            max={20}
+            onChange={(engineDepth) => update({ engineDepth })}
+          />
+        </div>
+
+        {/* Board display toggles */}
+        <div className="space-y-0.5 p-3.5">
+          <div
+            className="font-mono-num mb-1 text-[10px] font-semibold tracking-wider uppercase"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            {t.popover.boardSection}
+          </div>
+          <ToggleRow
+            label={t.popover.badgesToggle}
+            checked={prefs.showQualityBadges}
+            onChange={(showQualityBadges) => update({ showQualityBadges })}
+          />
+          <ToggleRow
+            label={t.popover.coordinatesToggle}
+            checked={prefs.showCoordinates}
+            onChange={(showCoordinates) => update({ showCoordinates })}
+          />
+          <ToggleRow
+            label={t.popover.soundsToggle}
+            checked={prefs.soundEnabled}
+            onChange={(soundEnabled) => update({ soundEnabled })}
+          />
+        </div>
+
+        {/* AI Settings shortcut */}
+        <div className="p-2">
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenAiSettings();
+            }}
+            className="flex w-full items-center justify-between px-2.5 py-2 text-xs font-medium transition hover:opacity-80"
+            style={{
+              backgroundColor: 'var(--surface-2)',
+              borderRadius: 'var(--radius)',
+            }}
+          >
+            <span className="flex items-center gap-2">
+              <KeyRound className="h-3.5 w-3.5" style={{ color: 'var(--highlight)' }} />
+              <span>{t.popover.openAiSettings}</span>
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{
+                  backgroundColor: isAIConfigured ? 'var(--status-ok)' : 'var(--status-warn)',
+                }}
+              />
+              <ChevronRight className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} />
+            </span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

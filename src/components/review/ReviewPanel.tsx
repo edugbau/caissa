@@ -1,0 +1,936 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  Check,
+  Copy,
+  Send,
+  Settings2,
+  SlidersHorizontal,
+  Sparkles,
+  Square,
+} from 'lucide-react';
+import type {
+  AIConfig,
+  AnalyzedMove,
+  ChatMessage,
+  EngineLine,
+  GameData,
+  MoveQuality,
+  Score,
+} from '../../types/chess';
+import type { AnalysisPreferences } from '../../config/preferences';
+import {
+  computeSideAccuracy,
+  countQualities,
+  formatScore,
+  MOVE_QUALITY_META,
+} from '../../engine/classification';
+import { extractBoardFacts } from '../../engine/boardFacts';
+import { validateAIConfig } from '../../ai/aiCoach';
+import { TRANSLATIONS, type Language } from '../../config/i18n';
+import { PROVIDER_PRESETS } from '../../config/storage';
+import { EvalGraph } from '../board/EvalGraph';
+
+type PanelTab = 'review' | 'moves' | 'engine';
+
+interface ReviewPanelProps {
+  lang: Language;
+  isDarkTheme: boolean;
+  game: GameData;
+  currentPly: number;
+  currentMove: AnalyzedMove | null;
+  displayFen: string;
+  displayScore: Score | null;
+  liveEngineLines: EngineLine[];
+  isEngineThinking: boolean;
+  prefs: AnalysisPreferences;
+  onToggleEngine: (enabled: boolean) => void;
+  onOpenPopoverSettings: () => void;
+  onHoverPvMove: (uci: string | null) => void;
+  aiConfig: AIConfig;
+  messages: ChatMessage[];
+  coachStatus: 'idle' | 'stockfish' | 'streaming';
+  coachError: string | null;
+  onSelectPly: (ply: number) => void;
+  onPreviewPvStep: (
+    fenStart: string,
+    pvUci: string[],
+    stepIndex: number,
+    score: EngineLine['score']
+  ) => void;
+  onExplainMove: () => void;
+  onCopyPrompt: () => Promise<boolean>;
+  onSendQuestion: (question: string) => void;
+  onStopStreaming: () => void;
+  onOpenAiSettings: () => void;
+}
+
+const SUMMARY_QUALITIES: MoveQuality[] = [
+  'brilliant',
+  'great',
+  'best',
+  'inaccuracy',
+  'mistake',
+  'miss',
+  'blunder',
+];
+
+function FormattedCoachText({ content }: { content: string }) {
+  const lines = content.split('\n');
+
+  const renderInline = (text: string) => {
+    const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+    return tokens.map((tok, i) => {
+      if (tok.startsWith('**') && tok.endsWith('**')) {
+        return (
+          <strong key={i} className="font-semibold" style={{ color: 'var(--text)' }}>
+            {tok.slice(2, -2)}
+          </strong>
+        );
+      }
+      if (tok.startsWith('`') && tok.endsWith('`')) {
+        return (
+          <code
+            key={i}
+            className="font-mono-num px-1 py-0.5 text-[0.88em]"
+            style={{
+              backgroundColor: 'var(--surface-2)',
+              borderRadius: 'var(--radius)',
+              color: 'var(--text)',
+            }}
+          >
+            {tok.slice(1, -1)}
+          </code>
+        );
+      }
+      return <span key={i}>{tok}</span>;
+    });
+  };
+
+  return (
+    <div
+      className="font-coach space-y-2.5 text-base leading-[1.65]"
+      style={{ color: 'var(--text-secondary)' }}
+    >
+      {lines.map((line, idx) => {
+        const trimmed = line.trim();
+        if (!trimmed) return <div key={idx} className="h-1" />;
+        if (trimmed.startsWith('- ') || trimmed.startsWith('• ') || trimmed.startsWith('* ')) {
+          return (
+            <div key={idx} className="flex items-start gap-2.5 pl-0.5">
+              <span
+                className="mt-2.5 h-1 w-1 shrink-0 rounded-full"
+                style={{ backgroundColor: 'var(--text-muted)' }}
+              />
+              <span>{renderInline(trimmed.slice(2))}</span>
+            </div>
+          );
+        }
+        return <p key={idx}>{renderInline(trimmed)}</p>;
+      })}
+    </div>
+  );
+}
+
+/**
+ * Lichess-style compact PV move strip: every move is clickable to preview that exact line.
+ */
+function ClickablePvLine({
+  fenStart,
+  line,
+  maxPlies = 8,
+  hintTitle,
+  onClickMove,
+}: {
+  fenStart: string;
+  line: EngineLine;
+  maxPlies?: number;
+  hintTitle: string;
+  onClickMove: (
+    fenStart: string,
+    pvUci: string[],
+    stepIndex: number,
+    score: EngineLine['score']
+  ) => void;
+}) {
+  const parts = fenStart.split(' ');
+  let side: 'w' | 'b' = parts[1] === 'b' ? 'b' : 'w';
+  let moveNum = parseInt(parts[5] || '1', 10) || 1;
+
+  const tokens = line.pvSan.slice(0, maxPlies).map((san, idx) => {
+    let prefix = '';
+    if (side === 'w') {
+      prefix = `${moveNum}.`;
+      side = 'b';
+    } else {
+      if (idx === 0) prefix = `${moveNum}...`;
+      side = 'w';
+      moveNum++;
+    }
+    return { idx, label: `${prefix}${san}` };
+  });
+
+  return (
+    <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap">
+      {tokens.map((t) => (
+        <button
+          key={t.idx}
+          onClick={() => onClickMove(fenStart, line.pvUci, t.idx, line.score)}
+          className="font-mono-num shrink-0 px-1.5 py-0.5 text-xs transition hover:underline"
+          style={{
+            color: t.idx === 0 ? 'var(--text)' : 'var(--text-secondary)',
+            fontWeight: t.idx === 0 ? 600 : 400,
+            borderRadius: 'var(--radius)',
+          }}
+          title={hintTitle}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function ReviewPanel({
+  lang,
+  isDarkTheme,
+  game,
+  currentPly,
+  currentMove,
+  displayFen,
+  displayScore,
+  liveEngineLines,
+  isEngineThinking,
+  prefs,
+  onToggleEngine,
+  onOpenPopoverSettings,
+  onHoverPvMove,
+  aiConfig,
+  messages,
+  coachStatus,
+  coachError,
+  onSelectPly,
+  onPreviewPvStep,
+  onExplainMove,
+  onCopyPrompt,
+  onSendQuestion,
+  onStopStreaming,
+  onOpenAiSettings,
+}: ReviewPanelProps) {
+  const t = TRANSLATIONS[lang];
+  const [tab, setTab] = useState<PanelTab>('review');
+  const [question, setQuestion] = useState('');
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const activeMoveRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [messages, coachStatus]);
+
+  useEffect(() => {
+    if (tab === 'moves') {
+      activeMoveRef.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [currentPly, tab]);
+
+  const handleCopyPromptClick = async () => {
+    const ok = await onCopyPrompt();
+    if (ok) {
+      setCopiedPrompt(true);
+      setTimeout(() => setCopiedPrompt(false), 2000);
+    }
+  };
+
+  const configIssue = validateAIConfig(aiConfig);
+  const preset = PROVIDER_PRESETS[aiConfig.provider];
+  const qualityMeta = currentMove?.quality ? MOVE_QUALITY_META[currentMove.quality] : null;
+  const isBusy = coachStatus !== 'idle';
+
+  const topLine = liveEngineLines[0] ?? null;
+  const topScore = topLine?.score ?? displayScore;
+  const topDepth = topLine?.depth ?? 0;
+
+  const boardFacts = useMemo(
+    () => (currentMove ? extractBoardFacts(currentMove) : null),
+    [currentMove]
+  );
+
+  const whiteAcc = useMemo(() => computeSideAccuracy(game.moves, 'w'), [game.moves]);
+  const blackAcc = useMemo(() => computeSideAccuracy(game.moves, 'b'), [game.moves]);
+  const whiteCounts = useMemo(() => countQualities(game.moves, 'w'), [game.moves]);
+  const blackCounts = useMemo(() => countQualities(game.moves, 'b'), [game.moves]);
+
+  const moveRows = useMemo(() => {
+    const rows: Array<{ moveNumber: number; white?: AnalyzedMove; black?: AnalyzedMove }> = [];
+    for (const m of game.moves) {
+      const last = rows[rows.length - 1];
+      if (last && last.moveNumber === m.moveNumber && m.color === 'b' && !last.black) {
+        last.black = m;
+      } else {
+        rows.push({
+          moveNumber: m.moveNumber,
+          white: m.color === 'w' ? m : undefined,
+          black: m.color === 'b' ? m : undefined,
+        });
+      }
+    }
+    return rows;
+  }, [game.moves]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = question.trim();
+    if (!q || isBusy) return;
+    setQuestion('');
+    onSendQuestion(q);
+  };
+
+  return (
+    <div
+      className="flex h-full flex-col overflow-hidden"
+      style={{
+        backgroundColor: 'var(--surface)',
+        border: '1px solid var(--border)',
+        borderRadius: 'var(--radius-lg)',
+      }}
+    >
+      {/* LICHESS-STYLE LIVE ENGINE HEADER (always synced to current board FEN) */}
+      <div
+        className="flex shrink-0 items-center justify-between gap-2 px-3.5 py-2.5"
+        style={{
+          backgroundColor: 'var(--surface-2)',
+          borderBottom: '1px solid var(--border)',
+        }}
+      >
+        <div className="flex items-center gap-2.5">
+          {/* Lichess pill ON/OFF toggle */}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={prefs.engineEnabled}
+            aria-label={t.popover.localEngineToggle}
+            onClick={() => onToggleEngine(!prefs.engineEnabled)}
+            className="relative inline-flex h-5 w-10 shrink-0 items-center rounded-full transition-colors"
+            style={{
+              backgroundColor: prefs.engineEnabled ? 'var(--status-ok)' : 'var(--surface)',
+              border: '1px solid var(--border-strong)',
+            }}
+            title={t.popover.localEngineToggle}
+          >
+            <span
+              className="inline-block h-3.5 w-3.5 rounded-full transition-transform"
+              style={{
+                backgroundColor: prefs.engineEnabled
+                  ? isDarkTheme
+                    ? '#0c0d0f'
+                    : '#ffffff'
+                  : 'var(--text-muted)',
+                transform: prefs.engineEnabled ? 'translateX(20px)' : 'translateX(2px)',
+              }}
+            />
+          </button>
+
+          <span className="font-mono-num text-lg font-bold tracking-tight">
+            {formatScore(topScore)}
+          </span>
+
+          <div className="flex flex-col leading-tight">
+            <span className="text-xs font-semibold">Stockfish 19 NNUE</span>
+            <span
+              className="font-mono-num text-[11px]"
+              style={{ color: isEngineThinking ? 'var(--highlight)' : 'var(--text-muted)' }}
+            >
+              {prefs.engineEnabled
+                ? topDepth > 0
+                  ? `${t.review.engineDepthLabel(topDepth)} · ${prefs.multiPv} PV`
+                  : t.board.calculating
+                : 'OFF'}
+            </span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onOpenPopoverSettings}
+          className="inline-flex h-8 w-8 items-center justify-center rounded transition hover:opacity-75"
+          style={{ color: 'var(--text-muted)' }}
+          title={t.header.menuTitle}
+          aria-label={t.header.menuTitle}
+        >
+          <SlidersHorizontal className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* LICHESS-STYLE LIVE MULTIPV LINES (always visible & synced to `displayFen`) */}
+      <div
+        className="shrink-0 divide-y"
+        style={{
+          borderBottom: '1px solid var(--border)',
+          borderColor: 'var(--border)',
+        }}
+        onMouseLeave={() => onHoverPvMove(null)}
+      >
+        {!prefs.engineEnabled ? (
+          <div
+            className="px-3.5 py-2 text-[11px]"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            {t.review.engineOffHint}
+          </div>
+        ) : liveEngineLines.length === 0 ? (
+          <div
+            className="font-mono-num px-3.5 py-2 text-[11px]"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            {t.board.calculating}
+          </div>
+        ) : (
+          liveEngineLines.slice(0, prefs.multiPv).map((line) => (
+            <div
+              key={line.multipv}
+              onMouseEnter={() => onHoverPvMove(line.pvUci[0] ?? null)}
+              className="flex items-center gap-2 px-3.5 py-1.5 transition"
+              style={{ borderColor: 'var(--border)' }}
+            >
+              <span
+                className="font-mono-num w-12 shrink-0 py-0.5 text-center text-xs font-bold"
+                style={{
+                  backgroundColor: 'var(--surface-2)',
+                  color: 'var(--text)',
+                  borderRadius: 'var(--radius)',
+                }}
+              >
+                {formatScore(line.score)}
+              </span>
+              <div className="min-w-0 flex-1 overflow-hidden">
+                <ClickablePvLine
+                  fenStart={displayFen}
+                  line={line}
+                  maxPlies={8}
+                  hintTitle={t.review.clickMoveHint}
+                  onClickMove={onPreviewPvStep}
+                />
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Hairline advantage graph */}
+      <EvalGraph moves={game.moves} currentPly={currentPly} onSelectPly={onSelectPly} />
+
+      {/* Clean 3-tab bar: Coach | Moves | Facts */}
+      <div
+        role="tablist"
+        className="grid shrink-0 grid-cols-3 text-sm font-medium"
+        style={{ borderBottom: '1px solid var(--border)' }}
+      >
+        {(
+          [
+            { id: 'review', label: t.review.tabReview },
+            { id: 'moves', label: `${t.review.tabMoves} (${game.moves.length})` },
+            { id: 'engine', label: t.review.tabEngine },
+          ] as const
+        ).map((tabItem) => {
+          const active = tab === tabItem.id;
+          return (
+            <button
+              key={tabItem.id}
+              role="tab"
+              aria-selected={active}
+              onClick={() => setTab(tabItem.id)}
+              className="relative py-2.5 transition"
+              style={{
+                color: active ? 'var(--text)' : 'var(--text-muted)',
+              }}
+            >
+              {tabItem.label}
+              {active && (
+                <span
+                  className="absolute inset-x-4 bottom-0 h-[2px]"
+                  style={{ backgroundColor: 'var(--highlight)' }}
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB 1: AI COACH REVIEW */}
+      {tab === 'review' && (
+        <div className="flex min-h-0 flex-1 flex-col">
+          {/* Move verdict header */}
+          <div
+            className="shrink-0 px-4 py-3"
+            style={{ borderBottom: '1px solid var(--border)' }}
+          >
+            {!currentMove ? (
+              <p className="font-display text-base" style={{ color: 'var(--text-muted)' }}>
+                {t.review.startPositionPrompt}
+              </p>
+            ) : (
+              <div className="flex flex-wrap items-start justify-between gap-2.5">
+                <div className="flex items-center gap-2.5">
+                  {qualityMeta && (
+                    <span
+                      className="inline-flex h-7 min-w-7 items-center justify-center rounded-full px-1.5 text-xs font-black"
+                      style={{
+                        backgroundColor: qualityMeta.color,
+                        color: qualityMeta.badgeFg,
+                      }}
+                    >
+                      {qualityMeta.glyph}
+                    </span>
+                  )}
+                  <div>
+                    <div className="flex items-baseline gap-2">
+                      <h2 className="font-display text-2xl leading-none font-semibold tracking-tight">
+                        {currentMove.moveNumber}
+                        {currentMove.color === 'w' ? '.' : '...'} {currentMove.san}
+                      </h2>
+                      {qualityMeta && (
+                        <span
+                          className="text-xs font-bold"
+                          style={{
+                            color: isDarkTheme
+                              ? qualityMeta.textOnDark
+                              : qualityMeta.textOnLight,
+                          }}
+                        >
+                          {t.qualities[qualityMeta.id].label}
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className="font-mono-num mt-1 flex flex-wrap items-center gap-2 text-xs"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      <span>
+                        {formatScore(currentMove.evalBefore)} → {formatScore(currentMove.evalAfter)}
+                      </span>
+                      {currentMove.winProbLoss !== null && currentMove.winProbLoss >= 1 && (
+                        <span>{t.review.winLoss(currentMove.winProbLoss.toFixed(1))}</span>
+                      )}
+                      {currentMove.bestMoveSan &&
+                        currentMove.bestMoveUci &&
+                        currentMove.bestMoveSan !== currentMove.san && (
+                          <button
+                            onClick={() =>
+                              onPreviewPvStep(
+                                currentMove.fenBefore,
+                                currentMove.topLinesBefore[0]?.pvUci.length
+                                  ? currentMove.topLinesBefore[0].pvUci
+                                  : [currentMove.bestMoveUci!],
+                                0,
+                                currentMove.evalBefore ?? { type: 'cp', value: 0 }
+                              )
+                            }
+                            className="underline decoration-dotted underline-offset-2 transition hover:opacity-80"
+                            style={{ color: 'var(--highlight)' }}
+                            title={t.review.previewBetterTitle}
+                          >
+                            {t.review.bestBeforeLabel}{' '}
+                            <strong>{currentMove.bestMoveSan}</strong>
+                          </button>
+                        )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Action CTAs */}
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    onClick={() => void handleCopyPromptClick()}
+                    disabled={isBusy}
+                    className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium transition hover:opacity-80 disabled:opacity-50"
+                    style={{
+                      backgroundColor: 'var(--surface-2)',
+                      color: 'var(--text)',
+                      borderRadius: 'var(--radius)',
+                    }}
+                    title={t.review.copyPromptTitle}
+                  >
+                    {copiedPrompt ? (
+                      <Check className="h-3.5 w-3.5" style={{ color: '#81b64c' }} />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    <span className="hidden xl:inline">
+                      {copiedPrompt ? t.review.copiedPromptBtn : t.review.copyPromptBtn}
+                    </span>
+                  </button>
+                  <button
+                    onClick={onExplainMove}
+                    disabled={isBusy}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
+                    style={{
+                      backgroundColor: 'var(--accent)',
+                      color: 'var(--accent-fg)',
+                      borderRadius: 'var(--radius)',
+                    }}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {coachStatus === 'stockfish'
+                      ? t.review.statusStockfish
+                      : coachStatus === 'streaming'
+                        ? t.review.statusStreaming
+                        : messages.length > 0
+                          ? t.review.reExplain
+                          : t.review.explain}
+                  </button>
+                  {isBusy && (
+                    <button
+                      onClick={onStopStreaming}
+                      className="p-1.5"
+                      style={{
+                        backgroundColor: 'var(--surface-2)',
+                        borderRadius: 'var(--radius)',
+                      }}
+                      title={t.review.stop}
+                    >
+                      <Square className="h-3.5 w-3.5 fill-current" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Coach explanation & conversation stream */}
+          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3.5">
+            {configIssue && messages.length === 0 && (
+              <div
+                className="flex items-start justify-between gap-3 p-3 text-xs"
+                style={{
+                  backgroundColor: 'var(--surface-2)',
+                  borderRadius: 'var(--radius)',
+                }}
+              >
+                <div className="space-y-1">
+                  <p className="font-semibold">{t.review.connectKeyTitle}</p>
+                  <p style={{ color: 'var(--text-muted)' }}>{t.review.connectKeyDesc}</p>
+                </div>
+                <button
+                  onClick={onOpenAiSettings}
+                  className="inline-flex shrink-0 items-center gap-1 px-2.5 py-1.5 font-semibold"
+                  style={{
+                    backgroundColor: 'var(--accent)',
+                    color: 'var(--accent-fg)',
+                    borderRadius: 'var(--radius)',
+                  }}
+                >
+                  <Settings2 className="h-3.5 w-3.5" />
+                  {t.review.configureBtn}
+                </button>
+              </div>
+            )}
+
+            {coachError && (
+              <div
+                role="alert"
+                aria-live="polite"
+                className="flex items-start gap-2 p-3 text-sm"
+                style={{
+                  backgroundColor: 'var(--status-error-bg)',
+                  color: 'var(--status-error-fg)',
+                  borderRadius: 'var(--radius)',
+                }}
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{coachError}</span>
+              </div>
+            )}
+
+            {messages.length === 0 && !configIssue && currentMove && (
+              <div className="py-4">
+                <p
+                  className="font-coach text-base italic"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {t.review.emptyCoachHint(aiConfig.playerElo)}
+                </p>
+              </div>
+            )}
+
+            {messages.map((msg) =>
+              msg.role === 'assistant' ? (
+                <div key={msg.id} className="space-y-1.5">
+                  <div
+                    className="flex items-center gap-2 text-[11px]"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    <span className="font-semibold" style={{ color: 'var(--text)' }}>
+                      cAIssa
+                    </span>
+                    <span>·</span>
+                    <span className="font-mono-num">
+                      {aiConfig.provider === 'local-cli'
+                        ? `CLI / ${aiConfig.localCli}${aiConfig.model !== 'default' ? ` (${aiConfig.model})` : ''}`
+                        : `${preset.name} / ${aiConfig.model}`}
+                    </span>
+                  </div>
+                  <FormattedCoachText content={msg.content || '…'} />
+                </div>
+              ) : (
+                <div
+                  key={msg.id}
+                  className="ml-8 px-3 py-2 text-xs leading-relaxed"
+                  style={{
+                    backgroundColor: 'var(--surface-2)',
+                    color: 'var(--text)',
+                    borderRadius: 'var(--radius)',
+                  }}
+                >
+                  {msg.content}
+                </div>
+              )
+            )}
+            <div ref={chatEndRef} />
+          </div>
+
+          {/* Minimal chat footer */}
+          {currentMove && (
+            <div
+              className="shrink-0 px-4 py-2.5"
+              style={{ borderTop: '1px solid var(--border)' }}
+            >
+              <div className="mb-2 flex flex-wrap gap-1.5">
+                {t.review.quickQuestions.map((q) => (
+                  <button
+                    key={q}
+                    disabled={isBusy}
+                    onClick={() => onSendQuestion(q)}
+                    className="px-2 py-0.5 text-[11px] transition hover:opacity-80 disabled:opacity-40"
+                    style={{
+                      backgroundColor: 'var(--surface-2)',
+                      color: 'var(--text-secondary)',
+                      borderRadius: 'var(--radius)',
+                    }}
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+              <form onSubmit={handleSubmit} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  disabled={isBusy}
+                  placeholder={t.review.askPlaceholder}
+                  aria-label={t.review.askPlaceholder}
+                  className="flex-1 bg-transparent px-3 py-2 text-sm"
+                  style={{
+                    border: '1px solid var(--border)',
+                    borderRadius: 'var(--radius)',
+                    color: 'var(--text)',
+                  }}
+                />
+                <button
+                  type="submit"
+                  disabled={!question.trim() || isBusy}
+                  className="inline-flex h-9 w-9 items-center justify-center transition hover:opacity-85 disabled:opacity-35"
+                  style={{
+                    backgroundColor: 'var(--accent)',
+                    color: 'var(--accent-fg)',
+                    borderRadius: 'var(--radius)',
+                  }}
+                  title={t.review.send}
+                  aria-label={t.review.send}
+                >
+                  <Send className="h-3.5 w-3.5" />
+                </button>
+              </form>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: LICHESS-STYLE MOVE SHEET & ACCURACY */}
+      {tab === 'moves' && (
+        <div className="flex min-h-0 flex-1 flex-col">
+          {(whiteAcc !== null || blackAcc !== null) && (
+            <div
+              className="shrink-0 px-4 py-3"
+              style={{ borderBottom: '1px solid var(--border)' }}
+            >
+              <div className="mb-2 flex items-baseline justify-between text-xs">
+                <div>
+                  <span className="font-semibold">{game.white.name}</span>
+                  {whiteAcc !== null && (
+                    <span className="font-mono-num ml-2 text-sm font-bold">
+                      {whiteAcc.toFixed(1)}%
+                    </span>
+                  )}
+                </div>
+                <div className="text-right">
+                  {blackAcc !== null && (
+                    <span className="font-mono-num mr-2 text-sm font-bold">
+                      {blackAcc.toFixed(1)}%
+                    </span>
+                  )}
+                  <span className="font-semibold">{game.black.name}</span>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                {SUMMARY_QUALITIES.map((q) => {
+                  const w = whiteCounts[q];
+                  const b = blackCounts[q];
+                  if (w === 0 && b === 0 && ['brilliant', 'miss'].includes(q)) return null;
+                  const meta = MOVE_QUALITY_META[q];
+                  return (
+                    <div
+                      key={q}
+                      className="grid grid-cols-[36px_1fr_36px] items-center text-xs"
+                    >
+                      <span
+                        className="font-mono-num font-semibold"
+                        style={{
+                          color:
+                            w > 0
+                              ? isDarkTheme
+                                ? meta.textOnDark
+                                : meta.textOnLight
+                              : 'var(--text-muted)',
+                        }}
+                      >
+                        {w}
+                      </span>
+                      <div
+                        className="flex items-center justify-center gap-1.5 text-xs"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        <span
+                          className="inline-block h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: meta.color }}
+                        />
+                        <span>{t.qualities[q].shortLabel}</span>
+                      </div>
+                      <span
+                        className="font-mono-num text-right font-semibold"
+                        style={{
+                          color:
+                            b > 0
+                              ? isDarkTheme
+                                ? meta.textOnDark
+                                : meta.textOnLight
+                              : 'var(--text-muted)',
+                        }}
+                      >
+                        {b}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="flex-1 overflow-y-auto px-2.5 py-2">
+            <div className="space-y-0.5">
+              {moveRows.map((row) => (
+                <div
+                  key={row.moveNumber}
+                  className="grid grid-cols-[26px_1fr_1fr] items-center gap-1"
+                >
+                  <span
+                    className="font-mono-num text-right text-[11px]"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    {row.moveNumber}.
+                  </span>
+                  {[row.white, row.black].map((m, idx) => {
+                    if (!m) return <div key={idx} className="h-7" />;
+                    const active = m.ply === currentPly;
+                    const meta = m.quality ? MOVE_QUALITY_META[m.quality] : null;
+                    return (
+                      <button
+                        key={m.ply}
+                        ref={active ? activeMoveRef : undefined}
+                        onClick={() => onSelectPly(m.ply)}
+                        className="flex h-8 items-center justify-between px-2.5 text-sm transition"
+                        style={{
+                          backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
+                          color: 'var(--text)',
+                          borderRadius: 'var(--radius)',
+                          fontWeight: active ? 600 : 400,
+                        }}
+                      >
+                        <span className="font-mono-num flex items-center gap-1.5">
+                          {meta && (
+                            <span
+                              className="inline-block h-2 w-2 rounded-full"
+                              style={{ backgroundColor: meta.color }}
+                              title={t.qualities[meta.id].label}
+                            />
+                          )}
+                          {m.san}
+                        </span>
+                        {m.evalAfter && (
+                          <span
+                            className="font-mono-num text-[10px]"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            {formatScore(m.evalAfter)}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: VERIFIED BOARD FACTS */}
+      {tab === 'engine' && (
+        <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+          {!boardFacts || !currentMove ? (
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              {t.review.noLinesYet}
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              <div
+                className="font-mono-num text-[11px] font-semibold tracking-wider uppercase"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {t.review.verifiedFactsTitle}
+              </div>
+              <dl className="grid grid-cols-2 gap-y-2 text-xs">
+                <dt style={{ color: 'var(--text-muted)' }}>{t.review.phaseLabel}</dt>
+                <dd className="text-right">{t.phases[boardFacts.phase]}</dd>
+                <dt style={{ color: 'var(--text-muted)' }}>{t.review.materialLabel}</dt>
+                <dd className="font-mono-num text-right">
+                  {boardFacts.materialAfter.diffWhite >= 0 ? '+' : ''}
+                  {boardFacts.materialAfter.diffWhite} (
+                  {t.review.materialShort(
+                    boardFacts.materialAfter.white,
+                    boardFacts.materialAfter.black
+                  )}
+                  )
+                </dd>
+                <dt style={{ color: 'var(--text-muted)' }}>{t.review.hangingLabel}</dt>
+                <dd className="font-mono-num text-right">
+                  {boardFacts.hangingPiecesAfter.length > 0
+                    ? boardFacts.hangingPiecesAfter.map((h) => h.square).join(', ')
+                    : t.review.none}
+                </dd>
+                {boardFacts.refutationFormatted && (
+                  <>
+                    <dt style={{ color: 'var(--text-muted)' }}>{t.review.refutationLabel}</dt>
+                    <dd className="font-mono-num text-right">{boardFacts.refutationFormatted}</dd>
+                  </>
+                )}
+              </dl>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

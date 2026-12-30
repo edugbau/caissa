@@ -1,0 +1,939 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Chess } from 'chess.js';
+import {
+  ChevronDown,
+  Cpu,
+  ExternalLink,
+  KeyRound,
+  Loader2,
+  SlidersHorizontal,
+  Square,
+} from 'lucide-react';
+import type {
+  AIConfig,
+  AnalyzedMove,
+  ChatMessage,
+  EngineLine,
+  GameData,
+  Score,
+} from './types/chess';
+import { computeSideAccuracy, formatScore } from './engine/classification';
+import { parsePgnToGameData, SAMPLE_CLUB_GAME_PGN } from './engine/lichess';
+import {
+  analyzeFullGameWithStockfish,
+  enrichMoveForCoach,
+  type FullAnalysisProgress,
+} from './engine/gameAnalyzer';
+import { getStockfishEngine } from './engine/stockfish';
+import {
+  buildExplanationCacheKey,
+  buildStandaloneCoachPrompt,
+  streamCoachFollowUp,
+  streamMoveExplanation,
+  validateAIConfig,
+  type WhatIfContext,
+} from './ai/aiCoach';
+import {
+  applyLanguageToDocument,
+  loadSavedLanguage,
+  saveLanguage,
+  TRANSLATIONS,
+  type Language,
+} from './config/i18n';
+import {
+  getCachedExplanation,
+  loadAIConfig,
+  saveAIConfig,
+  setCachedExplanation,
+} from './config/storage';
+import {
+  applyThemeToDocument,
+  loadSavedTheme,
+  saveTheme,
+  THEMES,
+  type ThemeId,
+} from './config/themes';
+import {
+  loadAnalysisPrefs,
+  saveAnalysisPrefs,
+  type AnalysisPreferences,
+} from './config/preferences';
+import { playChessSound } from './config/sounds';
+import { ChessBoardPanel, type BoardOverlayPreview } from './components/board/ChessBoardPanel';
+import { ReviewPanel } from './components/review/ReviewPanel';
+import { SettingsPopover } from './components/modals/SettingsPopover';
+import { ImportModal } from './components/modals/ImportModal';
+import { AISettingsModal } from './components/modals/AISettingsModal';
+
+interface ExplorationState {
+  mode: 'whatif' | 'pv';
+  baseFen: string;
+  fenAfter: string;
+  label: string;
+  from: string;
+  to: string;
+  initialScore: Score | null;
+}
+
+export function App() {
+  const [lang, setLang] = useState<Language>(() => {
+    const initial = loadSavedLanguage();
+    applyLanguageToDocument(initial);
+    return initial;
+  });
+  const t = TRANSLATIONS[lang];
+
+  const [theme, setTheme] = useState<ThemeId>(() => {
+    const initialTheme = loadSavedTheme();
+    applyThemeToDocument(initialTheme);
+    return initialTheme;
+  });
+
+  const [prefs, setPrefs] = useState<AnalysisPreferences>(() => loadAnalysisPrefs());
+
+  const [game, setGame] = useState<GameData>(() =>
+    parsePgnToGameData(SAMPLE_CLUB_GAME_PGN, 'sample')
+  );
+  const [currentPly, setCurrentPly] = useState<number>(14);
+  const [orientation, setOrientation] = useState<'white' | 'black'>('white');
+
+  const [aiConfig, setAiConfig] = useState<AIConfig>(() => {
+    const loaded = loadAIConfig();
+    return { ...loaded, language: loadSavedLanguage() };
+  });
+  const [importOpen, setImportOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [popoverOpen, setPopoverOpen] = useState(false);
+
+  const [fullAnalysisProgress, setFullAnalysisProgress] =
+    useState<FullAnalysisProgress | null>(null);
+  const fullAnalysisAbortRef = useRef<AbortController | null>(null);
+
+  // Live Stockfish lines tagged with the EXACT FEN they belong to (prevents stale arrows)
+  const [liveAnalysis, setLiveAnalysis] = useState<{
+    fen: string;
+    lines: EngineLine[];
+  }>({ fen: '', lines: [] });
+  const [isEngineThinking, setIsEngineThinking] = useState(false);
+  const [hoveredPvUci, setHoveredPvUci] = useState<string | null>(null);
+  const liveEngineAbortRef = useRef<AbortController | null>(null);
+
+  const [exploration, setExploration] = useState<ExplorationState | null>(null);
+
+  const [chatsByKey, setChatsByKey] = useState<Record<string, ChatMessage[]>>({});
+  const [coachStatus, setCoachStatus] = useState<'idle' | 'stockfish' | 'streaming'>('idle');
+  const [coachError, setCoachError] = useState<string | null>(null);
+  const coachAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    applyThemeToDocument(theme);
+    saveTheme(theme);
+  }, [theme]);
+
+  const handlePrefsChange = useCallback((next: AnalysisPreferences) => {
+    setPrefs(next);
+    saveAnalysisPrefs(next);
+  }, []);
+
+  const handleLanguageChange = useCallback((nextLang: Language) => {
+    setLang(nextLang);
+    applyLanguageToDocument(nextLang);
+    saveLanguage(nextLang);
+    setAiConfig((prev) => {
+      const updated = { ...prev, language: nextLang };
+      saveAIConfig(updated);
+      return updated;
+    });
+  }, []);
+
+  const currentMove: AnalyzedMove | null =
+    currentPly > 0 ? game.moves[currentPly - 1] ?? null : null;
+
+  const displayFen = exploration
+    ? exploration.fenAfter
+    : currentMove
+      ? currentMove.fenAfter
+      : game.initialFen;
+
+  // Only expose live lines that strictly match `displayFen`
+  const syncedLiveLines = useMemo<EngineLine[]>(
+    () => (liveAnalysis.fen === displayFen ? liveAnalysis.lines : []),
+    [liveAnalysis, displayFen]
+  );
+
+  const displayScore: Score | null =
+    syncedLiveLines[0]?.score ??
+    (exploration
+      ? exploration.initialScore
+      : currentMove
+        ? currentMove.evalAfter
+        : { type: 'cp', value: 20 });
+
+  const chatKey = `${game.id}:${currentPly}`;
+
+  const currentMessages = useMemo<ChatMessage[]>(() => {
+    if (chatsByKey[chatKey]) return chatsByKey[chatKey];
+    if (!currentMove) return [];
+    const cacheKey = buildExplanationCacheKey(game.id, currentMove.ply, aiConfig);
+    const cached = getCachedExplanation(cacheKey);
+    if (cached) {
+      return [
+        {
+          id: `cached-${cacheKey}`,
+          role: 'assistant',
+          content: cached,
+          createdAt: 0,
+        },
+      ];
+    }
+    return [];
+  }, [chatsByKey, chatKey, currentMove, game.id, aiConfig]);
+
+  const whiteAccuracy = useMemo(() => computeSideAccuracy(game.moves, 'w'), [game.moves]);
+  const blackAccuracy = useMemo(() => computeSideAccuracy(game.moves, 'b'), [game.moves]);
+  const hasUnanalyzedMoves = useMemo(
+    () => game.moves.some((m) => m.evalAfter === null),
+    [game.moves]
+  );
+
+  const stopCoachStream = useCallback(() => {
+    coachAbortRef.current?.abort();
+    coachAbortRef.current = null;
+    setCoachStatus('idle');
+  }, []);
+
+  const handleGoToPly = useCallback(
+    (ply: number) => {
+      const clamped = Math.max(0, Math.min(game.moves.length, ply));
+      if (prefs.soundEnabled && clamped !== currentPly && clamped > 0) {
+        const targetMove = game.moves[clamped - 1];
+        if (targetMove) {
+          if (targetMove.san.includes('+') || targetMove.san.includes('#')) {
+            playChessSound('check');
+          } else if (targetMove.san.startsWith('O-O')) {
+            playChessSound('castle');
+          } else if (targetMove.quality === 'brilliant' || targetMove.quality === 'great') {
+            playChessSound('brilliant');
+          } else if (targetMove.quality === 'blunder') {
+            playChessSound('blunder');
+          } else if (targetMove.san.includes('x')) {
+            playChessSound('capture');
+          } else {
+            playChessSound('move');
+          }
+        }
+      }
+      setExploration(null);
+      setHoveredPvUci(null);
+      stopCoachStream();
+      setCoachError(null);
+      setCurrentPly(clamped);
+    },
+    [game.moves, currentPly, prefs.soundEnabled, stopCoachStream]
+  );
+
+  // Keyboard navigation
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (importOpen || settingsOpen) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleGoToPly(currentPly - 1);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleGoToPly(currentPly + 1);
+      } else if (e.key === 'Home' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        handleGoToPly(0);
+      } else if (e.key === 'End' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        handleGoToPly(game.moves.length);
+      } else if (e.key === 'f' || e.key === 'F') {
+        setOrientation((o) => (o === 'white' ? 'black' : 'white'));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentPly, game.moves.length, handleGoToPly, importOpen, settingsOpen]);
+
+  // Lichess-style live Stockfish analysis on the EXACT `displayFen` currently on the board.
+  // Debounced slightly (140ms) so fast move scrubbing stays silky-smooth at 60fps.
+  useEffect(() => {
+    liveEngineAbortRef.current?.abort();
+    setHoveredPvUci(null);
+
+    if (!prefs.engineEnabled || fullAnalysisProgress !== null) {
+      setIsEngineThinking(false);
+      if (!prefs.engineEnabled) {
+        setLiveAnalysis({ fen: '', lines: [] });
+      }
+      return;
+    }
+
+    const controller = new AbortController();
+    liveEngineAbortRef.current = controller;
+    setIsEngineThinking(true);
+
+    const requiredMultiPv = Math.max(prefs.multiPv, prefs.arrowCount, 1);
+    const startTimer = window.setTimeout(() => {
+      if (controller.signal.aborted) return;
+
+      getStockfishEngine()
+        .analyzePosition(displayFen, {
+          depth: prefs.engineDepth,
+          multipv: requiredMultiPv,
+          signal: controller.signal,
+          onUpdate: (lines) => {
+            if (!controller.signal.aborted) {
+              setLiveAnalysis({ fen: displayFen, lines });
+            }
+          },
+        })
+        .then((lines) => {
+          if (controller.signal.aborted) return;
+          setLiveAnalysis({ fen: displayFen, lines });
+          setIsEngineThinking(false);
+
+          // Cache computed refutation / next-move lines onto the game move cleanly
+          if (!exploration && lines.length > 0) {
+            setGame((prev) => {
+              if (prev.id !== game.id) return prev;
+              const nextMoves = prev.moves.map((m) => {
+                if (m.fenAfter === displayFen) {
+                  return { ...m, refutationLine: lines[0] };
+                }
+                if (m.fenBefore === displayFen) {
+                  return {
+                    ...m,
+                    topLinesBefore: lines,
+                    bestMoveUci: lines[0].pvUci[0] ?? m.bestMoveUci,
+                    bestMoveSan: lines[0].pvSan[0] ?? m.bestMoveSan,
+                  };
+                }
+                return m;
+              });
+              return { ...prev, moves: nextMoves };
+            });
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setIsEngineThinking(false);
+        });
+    }, 140);
+
+    return () => {
+      window.clearTimeout(startTimer);
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    displayFen,
+    prefs.engineEnabled,
+    prefs.multiPv,
+    prefs.arrowCount,
+    prefs.engineDepth,
+    fullAnalysisProgress !== null,
+  ]);
+
+  const handleRunFullAnalysis = async () => {
+    if (fullAnalysisProgress) {
+      fullAnalysisAbortRef.current?.abort();
+      setFullAnalysisProgress(null);
+      return;
+    }
+    liveEngineAbortRef.current?.abort();
+    const controller = new AbortController();
+    fullAnalysisAbortRef.current = controller;
+    setFullAnalysisProgress({ completed: 0, total: game.moves.length + 1, currentPly: 0 });
+
+    try {
+      const updatedMoves = await analyzeFullGameWithStockfish(game, {
+        depth: Math.min(prefs.engineDepth, 13),
+        signal: controller.signal,
+        onProgress: (progress, partialMoves) => {
+          setFullAnalysisProgress(progress);
+          setGame((prev) => (prev.id === game.id ? { ...prev, moves: partialMoves } : prev));
+        },
+      });
+      if (!controller.signal.aborted) {
+        setGame((prev) => (prev.id === game.id ? { ...prev, moves: updatedMoves } : prev));
+      }
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        setCoachError(err instanceof Error ? err.message : t.errors.stockfishAnalysisError);
+      }
+    } finally {
+      if (fullAnalysisAbortRef.current === controller) fullAnalysisAbortRef.current = null;
+      setFullAnalysisProgress(null);
+    }
+  };
+
+  const handleGameLoaded = (
+    newGame: GameData,
+    preferredOrientation: 'white' | 'black' = 'white'
+  ) => {
+    fullAnalysisAbortRef.current?.abort();
+    setFullAnalysisProgress(null);
+    setExploration(null);
+    setHoveredPvUci(null);
+    stopCoachStream();
+    setCoachError(null);
+    setGame(newGame);
+    setOrientation(preferredOrientation);
+    setCurrentPly(newGame.moves.length > 0 ? 1 : 0);
+  };
+
+  const handleNextKeyMoment = () => {
+    const interesting = new Set(['blunder', 'mistake', 'miss', 'inaccuracy', 'brilliant', 'great']);
+    const after = game.moves.find(
+      (m) => m.ply > currentPly && m.quality && interesting.has(m.quality)
+    );
+    if (after) {
+      handleGoToPly(after.ply);
+      return;
+    }
+    const wrapped = game.moves.find((m) => m.quality && interesting.has(m.quality));
+    if (wrapped) handleGoToPly(wrapped.ply);
+  };
+
+  // Click any move inside a Stockfish PV line (or "Better was X") to preview it on the board
+  const handlePreviewPvStep = (
+    fenStart: string,
+    pvUci: string[],
+    stepIndex: number,
+    score: Score
+  ) => {
+    try {
+      const chess = new Chess(fenStart);
+      let lastFrom = '';
+      let lastTo = '';
+      const playedSan: string[] = [];
+      for (let i = 0; i <= stepIndex && i < pvUci.length; i++) {
+        const uci = pvUci[i];
+        const m = chess.move({
+          from: uci.slice(0, 2),
+          to: uci.slice(2, 4),
+          promotion: uci.length > 4 ? uci[4] : undefined,
+        });
+        if (!m) break;
+        lastFrom = m.from;
+        lastTo = m.to;
+        playedSan.push(m.san);
+      }
+      if (!lastFrom) return;
+      if (prefs.soundEnabled) playChessSound('move');
+      setHoveredPvUci(null);
+      setExploration({
+        mode: 'pv',
+        baseFen: fenStart,
+        fenAfter: chess.fen(),
+        label: playedSan.join(' '),
+        from: lastFrom,
+        to: lastTo,
+        initialScore: score,
+      });
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleUserMove = (from: string, to: string) => {
+    const baseFen = displayFen;
+    try {
+      const chess = new Chess(baseFen);
+      const move = chess.move({ from, to, promotion: 'q' });
+      if (!move) return;
+
+      if (prefs.soundEnabled) {
+        if (chess.inCheck()) playChessSound('check');
+        else if (move.isKingsideCastle() || move.isQueensideCastle()) playChessSound('castle');
+        else if (move.captured) playChessSound('capture');
+        else playChessSound('move');
+      }
+
+      setHoveredPvUci(null);
+      setExploration({
+        mode: 'whatif',
+        baseFen,
+        fenAfter: chess.fen(),
+        label: move.san,
+        from: move.from,
+        to: move.to,
+        initialScore: null,
+      });
+    } catch {
+      // ignore illegal moves
+    }
+  };
+
+  const handleExplainMove = async () => {
+    if (!currentMove) return;
+    const validationErr = validateAIConfig(aiConfig);
+    if (validationErr) {
+      setCoachError(validationErr);
+      setSettingsOpen(true);
+      return;
+    }
+
+    stopCoachStream();
+    setCoachError(null);
+    const controller = new AbortController();
+    coachAbortRef.current = controller;
+
+    try {
+      setCoachStatus('stockfish');
+      const enriched = await enrichMoveForCoach(currentMove, {
+        depth: Math.max(13, Math.min(prefs.engineDepth, 16)),
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+
+      setGame((prev) => {
+        if (prev.id !== game.id) return prev;
+        return {
+          ...prev,
+          moves: prev.moves.map((m) => (m.ply === enriched.ply ? enriched : m)),
+        };
+      });
+
+      setCoachStatus('streaming');
+      const assistantMsgId = `explain-${Date.now()}`;
+      setChatsByKey((prev) => ({
+        ...prev,
+        [chatKey]: [
+          { id: assistantMsgId, role: 'assistant', content: '', createdAt: Date.now() },
+        ],
+      }));
+
+      const fullText = await streamMoveExplanation({
+        config: aiConfig,
+        game,
+        move: enriched,
+        signal: controller.signal,
+        onDelta: (chunk) => {
+          setChatsByKey((prev) => {
+            const list = prev[chatKey] ?? [];
+            return {
+              ...prev,
+              [chatKey]: list.map((m) =>
+                m.id === assistantMsgId ? { ...m, content: m.content + chunk } : m
+              ),
+            };
+          });
+        },
+      });
+
+      if (!controller.signal.aborted && fullText.trim()) {
+        setCachedExplanation(
+          buildExplanationCacheKey(game.id, enriched.ply, aiConfig),
+          fullText
+        );
+      }
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        setCoachError(err instanceof Error ? err.message : t.errors.coachError);
+      }
+    } finally {
+      if (coachAbortRef.current === controller) coachAbortRef.current = null;
+      setCoachStatus('idle');
+    }
+  };
+
+  const handleSendQuestion = async (questionText: string, whatIf?: WhatIfContext | null) => {
+    if (!currentMove) return;
+    const validationErr = validateAIConfig(aiConfig);
+    if (validationErr) {
+      setCoachError(validationErr);
+      setSettingsOpen(true);
+      return;
+    }
+
+    stopCoachStream();
+    setCoachError(null);
+    const controller = new AbortController();
+    coachAbortRef.current = controller;
+
+    const priorHistory = currentMessages;
+    const userMsg: ChatMessage = {
+      id: `user-${Date.now()}`,
+      role: 'user',
+      content: questionText,
+      createdAt: Date.now(),
+    };
+    const assistantMsgId = `assistant-${Date.now() + 1}`;
+    setChatsByKey((prev) => ({
+      ...prev,
+      [chatKey]: [
+        ...priorHistory,
+        userMsg,
+        { id: assistantMsgId, role: 'assistant', content: '', createdAt: Date.now() + 1 },
+      ],
+    }));
+
+    try {
+      setCoachStatus('stockfish');
+      const enriched = await enrichMoveForCoach(currentMove, {
+        depth: 13,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+
+      setCoachStatus('streaming');
+      await streamCoachFollowUp({
+        config: aiConfig,
+        game,
+        move: enriched,
+        history: priorHistory,
+        question: questionText,
+        whatIf,
+        signal: controller.signal,
+        onDelta: (chunk) => {
+          setChatsByKey((prev) => {
+            const list = prev[chatKey] ?? [];
+            return {
+              ...prev,
+              [chatKey]: list.map((m) =>
+                m.id === assistantMsgId ? { ...m, content: m.content + chunk } : m
+              ),
+            };
+          });
+        },
+      });
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        setCoachError(err instanceof Error ? err.message : t.errors.followUpError);
+      }
+    } finally {
+      if (coachAbortRef.current === controller) coachAbortRef.current = null;
+      setCoachStatus('idle');
+    }
+  };
+
+  const handleCopyPrompt = async (): Promise<boolean> => {
+    if (!currentMove) return false;
+    try {
+      setCoachStatus('stockfish');
+      const enriched = await enrichMoveForCoach(currentMove, { depth: 14 });
+      setGame((prev) =>
+        prev.id === game.id
+          ? {
+              ...prev,
+              moves: prev.moves.map((m) => (m.ply === enriched.ply ? enriched : m)),
+            }
+          : prev
+      );
+      const prompt = buildStandaloneCoachPrompt(game, enriched, aiConfig.playerElo, lang);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(prompt);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = prompt;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setCoachStatus('idle');
+    }
+  };
+
+  const handleAskAboutWhatIf = () => {
+    if (!exploration || !currentMove) return;
+    const topLine = syncedLiveLines[0] ?? null;
+    const whatIf: WhatIfContext = {
+      playedSan: exploration.label,
+      fenAfterAlternative: exploration.fenAfter,
+      evalBefore: formatScore(currentMove.evalAfter),
+      evalAfterAlternative: formatScore(topLine?.score ?? exploration.initialScore),
+      refutationLine: topLine,
+    };
+    void handleSendQuestion(t.review.whatIfQuestion(exploration.label), whatIf);
+  };
+
+  const isAIConfigured = validateAIConfig(aiConfig) === null;
+
+  const overlayPreview: BoardOverlayPreview | null = exploration
+    ? {
+        mode: exploration.mode,
+        label: exploration.label,
+        from: exploration.from,
+        to: exploration.to,
+        evalScore: syncedLiveLines[0]?.score ?? exploration.initialScore,
+        loading: prefs.engineEnabled && isEngineThinking && syncedLiveLines.length === 0,
+      }
+    : null;
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      {/* Ultra-clean Lichess-inspired minimal header */}
+      <header
+        className="sticky top-0 z-30 backdrop-blur-md"
+        style={{
+          backgroundColor: 'color-mix(in srgb, var(--bg) 90%, transparent)',
+          borderBottom: '1px solid var(--border)',
+        }}
+      >
+        <div className="mx-auto flex max-w-[1720px] items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+          {/* Left: Wordmark + clickable game selector */}
+          <div className="flex min-w-0 items-center gap-3.5">
+            <div className="flex shrink-0 items-center gap-2.5 select-none">
+              <svg
+                viewBox="0 0 24 24"
+                className="h-7 w-7"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M5 20h14" />
+                <path d="M6 17h12l-1.2-3.5c2.2-1.8 2.8-5 1.3-7.4C17 4.4 15.2 3.5 13 3.5l-1 1.5c-2.5.4-4.6 2-5.5 4.2l3.1 1-2.4 2.8L6 17Z" />
+              </svg>
+              <span className="font-display text-2xl leading-none font-semibold tracking-tight">
+                c<span style={{ color: 'var(--highlight)' }}>AI</span>ssa
+              </span>
+            </div>
+
+            <span className="h-5 w-px shrink-0" style={{ backgroundColor: 'var(--border)' }} />
+
+            <button
+              onClick={() => setImportOpen(true)}
+              className="flex min-w-0 items-center gap-1.5 text-left text-sm transition hover:opacity-80"
+              aria-label={t.importModal.title}
+            >
+              <span className="truncate font-medium">
+                {game.opening?.name || `${game.white.name} vs ${game.black.name}`}
+              </span>
+              <ChevronDown
+                className="h-4 w-4 shrink-0"
+                style={{ color: 'var(--text-muted)' }}
+              />
+            </button>
+
+            {game.url && game.source === 'lichess' && (
+              <a
+                href={game.url}
+                target="_blank"
+                rel="noreferrer"
+                className="hidden shrink-0 items-center gap-1 text-xs transition hover:underline md:inline-flex"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {t.header.lichessLink}
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
+          </div>
+
+          {/* Right: Full analyze + AI Key + Settings Popover */}
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              onClick={handleRunFullAnalysis}
+              className="inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition hover:opacity-85"
+              style={{
+                backgroundColor:
+                  fullAnalysisProgress || hasUnanalyzedMoves
+                    ? 'var(--accent)'
+                    : 'var(--surface-2)',
+                color:
+                  fullAnalysisProgress || hasUnanalyzedMoves
+                    ? 'var(--accent-fg)'
+                    : 'var(--text)',
+                borderRadius: 'var(--radius)',
+              }}
+              title={t.header.analyzeTitle}
+              aria-label={t.header.analyzeTitle}
+            >
+              {fullAnalysisProgress ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span className="font-mono-num">
+                    {fullAnalysisProgress.completed}/{fullAnalysisProgress.total}
+                  </span>
+                  <Square className="h-3 w-3 fill-current" />
+                </>
+              ) : (
+                <>
+                  <Cpu className="h-4 w-4" />
+                  <span className="hidden sm:inline">
+                    {hasUnanalyzedMoves ? t.header.analyze : t.header.stockfish}
+                  </span>
+                </>
+              )}
+            </button>
+
+            <button
+              onClick={() => setSettingsOpen(true)}
+              className="relative inline-flex h-9 w-9 items-center justify-center transition hover:opacity-80"
+              style={{
+                backgroundColor: 'var(--surface-2)',
+                borderRadius: 'var(--radius)',
+              }}
+              title={t.header.aiSettingsTitle}
+              aria-label={t.header.aiSettingsTitle}
+            >
+              <KeyRound className="h-4 w-4" />
+              <span
+                className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full"
+                style={{
+                  backgroundColor: isAIConfigured ? 'var(--status-ok)' : 'var(--status-warn)',
+                }}
+              />
+            </button>
+
+            {/* Lichess-style Settings Dropdown / Popover */}
+            <div className="relative">
+              <button
+                onClick={() => setPopoverOpen((o) => !o)}
+                className="inline-flex h-9 w-9 items-center justify-center transition hover:opacity-80"
+                style={{
+                  backgroundColor: popoverOpen ? 'var(--accent)' : 'var(--surface-2)',
+                  color: popoverOpen ? 'var(--accent-fg)' : 'var(--text)',
+                  borderRadius: 'var(--radius)',
+                }}
+                title={t.header.menuTitle}
+                aria-label={t.header.menuTitle}
+                aria-expanded={popoverOpen}
+                aria-haspopup="menu"
+              >
+                <SlidersHorizontal className="h-4 w-4" />
+              </button>
+
+              <SettingsPopover
+                open={popoverOpen}
+                onClose={() => setPopoverOpen(false)}
+                lang={lang}
+                onLanguageChange={handleLanguageChange}
+                theme={theme}
+                onThemeChange={setTheme}
+                prefs={prefs}
+                onPrefsChange={handlePrefsChange}
+                isAIConfigured={isAIConfigured}
+                onOpenAiSettings={() => setSettingsOpen(true)}
+              />
+            </div>
+          </div>
+        </div>
+
+        {fullAnalysisProgress && (
+          <div className="h-0.5 w-full" style={{ backgroundColor: 'var(--surface-2)' }}>
+            <div
+              className="h-full transition-all duration-200"
+              style={{
+                backgroundColor: 'var(--highlight)',
+                width: `${Math.round(
+                  (fullAnalysisProgress.completed / Math.max(1, fullAnalysisProgress.total)) * 100
+                )}%`,
+              }}
+            />
+          </div>
+        )}
+      </header>
+
+      {/* Expanded 2-column Lichess-inspired workspace (fills viewport cleanly) */}
+      <main className="mx-auto grid w-full max-w-[1720px] flex-1 grid-cols-1 items-start gap-6 px-4 py-4 sm:px-6 lg:grid-cols-[auto_minmax(420px,1fr)]">
+        <section className="flex justify-center lg:justify-start">
+          <ChessBoardPanel
+            lang={lang}
+            game={game}
+            currentPly={currentPly}
+            currentMove={currentMove}
+            displayFen={displayFen}
+            displayScore={displayScore}
+            liveEngineLines={prefs.engineEnabled ? syncedLiveLines : []}
+            isEngineThinking={isEngineThinking}
+            arrowCount={prefs.engineEnabled ? prefs.arrowCount : 0}
+            hoveredPvUci={hoveredPvUci}
+            showCoordinates={prefs.showCoordinates}
+            showQualityBadges={prefs.showQualityBadges}
+            orientation={orientation}
+            whiteAccuracy={whiteAccuracy}
+            blackAccuracy={blackAccuracy}
+            overlayPreview={overlayPreview}
+            onUserMove={handleUserMove}
+            onExitOverlay={() => {
+              setExploration(null);
+              setHoveredPvUci(null);
+            }}
+            onAskAboutWhatIf={handleAskAboutWhatIf}
+            onGoToPly={handleGoToPly}
+            onNextKeyMoment={handleNextKeyMoment}
+            onFlipBoard={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}
+          />
+        </section>
+
+        <section className="h-[640px] lg:sticky lg:top-[68px] lg:h-[calc(100vh-88px)]">
+          <ReviewPanel
+            lang={lang}
+            isDarkTheme={THEMES[theme].isDark}
+            game={game}
+            currentPly={currentPly}
+            currentMove={currentMove}
+            displayFen={displayFen}
+            displayScore={displayScore}
+            liveEngineLines={prefs.engineEnabled ? syncedLiveLines : []}
+            isEngineThinking={isEngineThinking}
+            prefs={prefs}
+            onToggleEngine={(engineEnabled) =>
+              handlePrefsChange({ ...prefs, engineEnabled })
+            }
+            onOpenPopoverSettings={() => setPopoverOpen((o) => !o)}
+            onHoverPvMove={setHoveredPvUci}
+            aiConfig={aiConfig}
+            messages={currentMessages}
+            coachStatus={coachStatus}
+            coachError={coachError}
+            onSelectPly={handleGoToPly}
+            onPreviewPvStep={handlePreviewPvStep}
+            onExplainMove={handleExplainMove}
+            onCopyPrompt={handleCopyPrompt}
+            onSendQuestion={(q) => void handleSendQuestion(q)}
+            onStopStreaming={stopCoachStream}
+            onOpenAiSettings={() => setSettingsOpen(true)}
+          />
+        </section>
+      </main>
+
+      <ImportModal
+        lang={lang}
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onGameLoaded={handleGameLoaded}
+      />
+
+      <AISettingsModal
+        lang={lang}
+        open={settingsOpen}
+        config={aiConfig}
+        onSave={(next) => {
+          setAiConfig(next);
+          saveAIConfig(next);
+          if (next.language !== lang) {
+            setLang(next.language);
+            applyLanguageToDocument(next.language);
+            saveLanguage(next.language);
+          }
+          setCoachError(null);
+        }}
+        onClose={() => setSettingsOpen(false)}
+      />
+    </div>
+  );
+}
+
+export default App;
