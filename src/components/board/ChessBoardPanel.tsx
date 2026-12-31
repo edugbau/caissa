@@ -19,8 +19,10 @@ import type { AnalyzedMove, EngineLine, GameData, Score } from '../../types/ches
 import type { Language } from '../../config/i18n';
 import { TRANSLATIONS } from '../../config/i18n';
 import { formatScore } from '../../engine/classification';
+import type { HighlightStyleOption } from '../../config/preferences';
 import { EvalBar } from './EvalBar';
 import { MoveQualityBadge } from './MoveQualityBadge';
+import { BoardAnnotationsOverlay } from './BoardAnnotationsOverlay';
 
 export interface BoardOverlayPreview {
   mode: 'whatif' | 'pv' | 'coach';
@@ -67,6 +69,7 @@ interface ChessBoardPanelProps {
   coachShapes: DrawShape[];
   /** Active blunder drill session (hides spoilers while solving) */
   drillView?: BoardDrillView | null;
+  highlightStyle?: HighlightStyleOption;
   showCoordinates: boolean;
   showQualityBadges: boolean;
   orientation: 'white' | 'black';
@@ -193,6 +196,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
   hoveredPvUci,
   coachShapes,
   drillView,
+  highlightStyle = 'tint',
   showCoordinates,
   showQualityBadges,
   orientation,
@@ -283,7 +287,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
           after: (orig, dest) => onUserMoveRef.current(orig, dest),
         },
       },
-      drawable: { enabled: true, visible: true, autoShapes },
+      drawable: { enabled: true, visible: true, autoShapes: [] },
     });
     cgApiRef.current = api;
     return () => {
@@ -330,12 +334,8 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
     drillResetNonce,
   ]);
 
-  // Arrows update independently without touching piece positions or interrupting slide animations
-  useEffect(() => {
-    const api = cgApiRef.current;
-    if (!api) return;
-    api.setAutoShapes(autoShapes);
-  }, [autoShapes]);
+  // Arrows & highlights are rendered by our custom crisp SVG BoardAnnotationsOverlay
+  // (keeping Chessground's manual right-click drawing enabled without double-rendering autoShapes).
 
   const topPlayer = orientation === 'white' ? game.black : game.white;
   const bottomPlayer = orientation === 'white' ? game.white : game.black;
@@ -564,6 +564,11 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
 
         <div className="relative aspect-square w-full">
           <div ref={boardContainerRef} className="h-full w-full" />
+          <BoardAnnotationsOverlay
+            shapes={autoShapes}
+            orientation={orientation}
+            highlightStyle={highlightStyle}
+          />
 
           {qualityId && badgeCoords && (
             <div

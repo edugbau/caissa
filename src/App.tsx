@@ -1658,6 +1658,7 @@ export function App() {
             hoveredPvUci={hoveredPvUci}
             coachShapes={coachShapes}
             drillView={drillView}
+            highlightStyle={prefs.highlightStyle}
             showCoordinates={prefs.showCoordinates}
             showQualityBadges={prefs.showQualityBadges}
             orientation={orientation}

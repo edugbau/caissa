@@ -1,5 +1,6 @@
 export type TextScaleOption = 'normal' | 'large' | 'xlarge';
 export type CoachFontOption = 'editorial' | 'sans';
+export type HighlightStyleOption = 'tint' | 'ring' | 'corners';
 
 export interface AnalysisPreferences {
   engineEnabled: boolean;
@@ -12,6 +13,8 @@ export interface AnalysisPreferences {
   showCoordinates: boolean;
   showQualityBadges: boolean;
   soundEnabled: boolean;
+  /** Board highlight style for coach target squares */
+  highlightStyle: HighlightStyleOption;
   /** Accessibility reading scale for Coach & chat text */
   textScale: TextScaleOption;
   /** Coach reading font: theme editorial serif vs clean sans-serif */
@@ -35,6 +38,7 @@ export const DEFAULT_ANALYSIS_PREFS: AnalysisPreferences = {
   showCoordinates: true,
   showQualityBadges: true,
   soundEnabled: true,
+  highlightStyle: 'tint',
   textScale: 'normal',
   coachFont: 'editorial',
   reduceMotion: false,
@@ -54,6 +58,10 @@ export function loadAnalysisPrefs(): AnalysisPreferences {
     const textScale: TextScaleOption =
       parsed.textScale === 'large' || parsed.textScale === 'xlarge' ? parsed.textScale : 'normal';
     const coachFont: CoachFontOption = parsed.coachFont === 'sans' ? 'sans' : 'editorial';
+    const highlightStyle: HighlightStyleOption =
+      parsed.highlightStyle === 'ring' || parsed.highlightStyle === 'corners'
+        ? parsed.highlightStyle
+        : 'tint';
     return {
       engineEnabled:
         typeof parsed.engineEnabled === 'boolean'
@@ -74,6 +82,7 @@ export function loadAnalysisPrefs(): AnalysisPreferences {
         typeof parsed.soundEnabled === 'boolean'
           ? parsed.soundEnabled
           : DEFAULT_ANALYSIS_PREFS.soundEnabled,
+      highlightStyle,
       textScale,
       coachFont,
       reduceMotion:

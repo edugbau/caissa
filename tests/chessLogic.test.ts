@@ -16,6 +16,7 @@ import { Chess } from 'chess.js';
 import { buildCoachContextText, extractBoardFacts, findHangingPieces } from '../src/engine/boardFacts';
 import { detectLanguageFromList } from '../src/config/i18n';
 import { buildSyncedArrows } from '../src/components/board/ChessBoardPanel';
+import { buildKnightArrowSvg, isKnightVector } from '../src/components/board/BoardAnnotationsOverlay';
 import { buildCliInvocation, buildCliPrompt } from '../server/localCliPlugin';
 
 describe('classification & win probability', () => {
@@ -201,6 +202,17 @@ describe('Lichess-style synced board arrows', () => {
     expect(shapes[0].orig).toBe('d2');
     expect(shapes[0].dest).toBe('b4');
     expect(shapes[0].brush).toBe('paleBlue');
+  });
+
+  it('detects knight vectors and generates rounded L-shaped SVG geometry', () => {
+    expect(isKnightVector('c6', 'b4')).toBe(true);
+    expect(isKnightVector('g1', 'f3')).toBe(true);
+    expect(isKnightVector('b3', 'f7')).toBe(false);
+    expect(isKnightVector('d2', 'b4')).toBe(false);
+
+    const geom = buildKnightArrowSvg(250, 250, 150, 450, 14, 20);
+    expect(geom.pathD).toContain(' Q '); // smooth quadratic elbow
+    expect(geom.headPoints.split(' ')).toHaveLength(3);
   });
 });
 

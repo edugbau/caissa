@@ -388,6 +388,35 @@ export function SettingsPopover({
             checked={prefs.soundEnabled}
             onChange={(soundEnabled) => update({ soundEnabled })}
           />
+          <div className="flex items-center justify-between gap-2 pt-1.5">
+            <span className="text-sm">{t.popover.highlightStyleLabel}</span>
+            <div
+              className="inline-flex p-0.5"
+              style={{
+                backgroundColor: 'var(--surface-2)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              {(['tint', 'ring', 'corners'] as const).map((st) => {
+                const active = prefs.highlightStyle === st;
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => update({ highlightStyle: st })}
+                    className="cursor-pointer px-2 py-1 text-xs font-medium transition"
+                    style={{
+                      backgroundColor: active ? 'var(--surface)' : 'transparent',
+                      color: active ? 'var(--text)' : 'var(--text-muted)',
+                      borderRadius: 'var(--radius)',
+                    }}
+                  >
+                    {t.popover.highlightStyleOptions[st]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         {/* AI Settings shortcut */}
