@@ -7,9 +7,14 @@ import type {
   GameData,
   LocalCliId,
 } from '../types/chess';
-import { buildCoachContextText, extractBoardFacts } from '../engine/boardFacts';
+import {
+  buildCoachContextText,
+  extractBoardFacts,
+  sanitizePromptField,
+} from '../engine/boardFacts';
 import { formatScore } from '../engine/classification';
 import type { GameSummary } from '../engine/gameSummary';
+import type { HumanLensAssessment } from '../engine/maia3Codec';
 import { formatPvWithNumbers, getStockfishEngine } from '../engine/stockfish';
 import { TRANSLATIONS } from '../config/i18n';
 import { PROVIDER_PRESETS } from '../config/storage';
@@ -530,10 +535,11 @@ export function buildStandaloneCoachPrompt(
   game: GameData,
   move: AnalyzedMove,
   playerElo: number,
-  language: 'en' | 'es'
+  language: 'en' | 'es',
+  humanLens?: HumanLensAssessment | null
 ): string {
   const facts = extractBoardFacts(move);
-  const context = buildCoachContextText(game, move, facts, playerElo, language);
+  const context = buildCoachContextText(game, move, facts, playerElo, language, humanLens);
   if (language === 'en') {
     return `Act as a direct chess coach for a ~${playerElo} ELO player. Do NOT invent tactics — rely strictly on the verified Stockfish + chess.js data below. No filler or generic advice. Explain concisely why **${move.san}** got this evaluation and the concrete idea behind the best move.\n\n${context}`;
   }
@@ -598,6 +604,7 @@ export async function streamMoveExplanation(params: {
   game: GameData;
   move: AnalyzedMove;
   playerMemory?: string;
+  humanLens?: HumanLensAssessment | null;
   onDelta: (chunk: string) => void;
   signal?: AbortSignal;
 }): Promise<string> {
@@ -610,13 +617,14 @@ export async function explainMoveStructured(params: {
   game: GameData;
   move: AnalyzedMove;
   playerMemory?: string;
+  humanLens?: HumanLensAssessment | null;
   onDelta?: (chunk: string) => void;
   signal?: AbortSignal;
 }): Promise<CoachCallResult> {
-  const { config, game, move, playerMemory, onDelta = () => {}, signal } = params;
+  const { config, game, move, playerMemory, humanLens, onDelta = () => {}, signal } = params;
   const facts = extractBoardFacts(move);
   const bundle = buildVerifiedLineBundle(move);
-  const context = buildCoachContextText(game, move, facts, config.playerElo, config.language);
+  const context = buildCoachContextText(game, move, facts, config.playerElo, config.language, humanLens);
   const linesBlock = formatVerifiedLinesForPrompt(bundle);
   const memoryBlock = playerMemory?.trim() ? `\n\n${playerMemory.trim()}` : '';
 
@@ -670,6 +678,7 @@ export async function streamCoachFollowUp(params: {
   question: string;
   whatIf?: WhatIfContext | null;
   playerMemory?: string;
+  humanLens?: HumanLensAssessment | null;
   onDelta: (chunk: string) => void;
   onToolRunning?: (moves: string[]) => void;
   analyzeFenFn?: (fen: string) => Promise<EngineLine[]>;
@@ -687,6 +696,7 @@ export async function coachFollowUpStructured(params: {
   question: string;
   whatIf?: WhatIfContext | null;
   playerMemory?: string;
+  humanLens?: HumanLensAssessment | null;
   onDelta?: (chunk: string) => void;
   onToolRunning?: (moves: string[]) => void;
   analyzeFenFn?: (fen: string) => Promise<EngineLine[]>;
@@ -700,6 +710,7 @@ export async function coachFollowUpStructured(params: {
     question,
     whatIf,
     playerMemory,
+    humanLens,
     onDelta = () => {},
     onToolRunning,
     analyzeFenFn,
@@ -708,7 +719,7 @@ export async function coachFollowUpStructured(params: {
 
   const facts = extractBoardFacts(move);
   const bundle: VerifiedLineBundle = buildVerifiedLineBundle(move);
-  const context = buildCoachContextText(game, move, facts, config.playerElo, config.language);
+  const context = buildCoachContextText(game, move, facts, config.playerElo, config.language, humanLens);
   const linesBlock = formatVerifiedLinesForPrompt(bundle);
   const memoryBlock = playerMemory?.trim() ? `\n\n${playerMemory.trim()}` : '';
 
@@ -825,7 +836,12 @@ export async function generateGameReport(params: {
     ? `Eres cAIssa, entrenador de ajedrez para ~${config.playerElo} ELO. Da un informe ejecutivo breve y práctico de la partida completa en español (sin inventar jugadas fuera de los datos). Formato exacto en Markdown corto:\n- 1 frase resumen de la historia de la partida.\n- 3 viñetas con los 3 aprendizajes más accionables para ${sideLabel}, citando las jugadas críticas exactas.`
     : `You are cAIssa, a chess coach for a ~${config.playerElo} ELO player. Write a crisp, grounded full-game report in English (never invent moves outside the verified data). Exact compact Markdown format:\n- 1 sentence capturing the story of the game.\n- 3 bullet takeaways focused on ${sideLabel}, citing the exact critical moves.`;
 
-  const userPrompt = `Game: ${game.white.name} (${game.white.rating ?? '?'}) vs ${game.black.name} (${game.black.rating ?? '?'}) | Result: ${game.result} | Opening: ${game.opening?.name ?? 'Unknown'}
+  const safeWhite = sanitizePromptField(game.white.name, 60) || 'White';
+  const safeBlack = sanitizePromptField(game.black.name, 60) || 'Black';
+  const safeOpening = sanitizePromptField(game.opening?.name, 100) || 'Unknown';
+  const safeResult = sanitizePromptField(game.result, 12) || '*';
+
+  const userPrompt = `Game: ${safeWhite} (${game.white.rating ?? '?'}) vs ${safeBlack} (${game.black.rating ?? '?'}) | Result: ${safeResult} | Opening: ${safeOpening}
 Overall Accuracy: White ${summary.whiteAccuracy?.toFixed(1) ?? '—'}% (${summary.whiteAcpl ?? '—'} ACPL) | Black ${summary.blackAccuracy?.toFixed(1) ?? '—'}% (${summary.blackAcpl ?? '—'} ACPL)
 Phase Accuracy: ${phaseBlock}
 Critical Moments:

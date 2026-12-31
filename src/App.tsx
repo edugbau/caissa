@@ -27,6 +27,20 @@ import {
   type FullAnalysisProgress,
 } from './engine/gameAnalyzer';
 import { getCachedEngineLines, setCachedEngineLines } from './engine/evalCache';
+import {
+  clearMaia3Cache,
+  getMaia3Status,
+  isMaia3CachedLocally,
+  predictMaia3Position,
+  subscribeMaia3Status,
+  type Maia3Status,
+} from './engine/maia3';
+import {
+  adjustEloForMaia3,
+  evaluateHumanFindability,
+  type HumanLensAssessment,
+  type MaiaPrediction,
+} from './engine/maia3Codec';
 import { getStockfishEngine } from './engine/stockfish';
 import {
   buildExplanationCacheKey,
@@ -139,12 +153,12 @@ interface ActiveWalkthroughState {
 
 const EMPTY_ENGINE_LINES: EngineLine[] = [];
 
-function moveAnalysisFingerprint(move: AnalyzedMove | null): string {
+function moveAnalysisFingerprint(move: AnalyzedMove | null, maia3Enabled = false): string {
   if (!move) return '';
   const evalTag = move.evalAfter
     ? `${move.evalAfter.type}${move.evalAfter.value}`
     : 'none';
-  return `${evalTag}:${move.bestMoveUci ?? ''}`;
+  return `${evalTag}:${move.bestMoveUci ?? ''}:m${maia3Enabled ? '1' : '0'}`;
 }
 
 export function App() {
@@ -194,6 +208,24 @@ export function App() {
   const [notebook, setNotebook] = useState<NotebookSnapshot>({
     storageMode: 'browser',
     entries: [],
+  });
+  const [maia3Status, setMaia3Status] = useState<Maia3Status>(() => getMaia3Status());
+  const [maiaPredByFen, setMaiaPredByFen] = useState<{
+    fen: string;
+    elo: number;
+    prediction: MaiaPrediction;
+  } | null>(null);
+  const maiaPredRef = useRef(maiaPredByFen);
+  maiaPredRef.current = maiaPredByFen;
+  const maiaAbortRef = useRef<AbortController | null>(null);
+  const shortcutHandlersRef = useRef<{
+    explain: () => void;
+    nextKey: () => void;
+    prevKey: () => void;
+  }>({
+    explain: () => {},
+    nextKey: () => {},
+    prevKey: () => {},
   });
   const [isSavingMistake, setIsSavingMistake] = useState(false);
   const [isPreparingRetry, setIsPreparingRetry] = useState(false);
@@ -257,6 +289,9 @@ export function App() {
 
   useEffect(() => {
     void loadNotebook().then(setNotebook);
+    const unsub = subscribeMaia3Status(setMaia3Status);
+    void isMaia3CachedLocally();
+    return unsub;
   }, []);
 
   // Persist current game, ply & orientation cleanly so reloads never lose analysis
@@ -286,6 +321,84 @@ export function App() {
 
   const currentMove: AnalyzedMove | null =
     currentPly > 0 ? game.moves[currentPly - 1] ?? null : null;
+
+  const gamePlatform: 'lichess' | 'chesscom' | 'other' =
+    game.source === 'lichess'
+      ? 'lichess'
+      : game.url?.includes('chess.com') || game.id.startsWith('cc-')
+        ? 'chesscom'
+        : 'other';
+
+  const effectiveMaiaElo = useMemo(
+    () => adjustEloForMaia3(aiConfig.playerElo, gamePlatform),
+    [aiConfig.playerElo, gamePlatform]
+  );
+
+  // Lazy Maia-3 inference on `currentMove.fenBefore` ONLY when user enabled Maia-3
+  useEffect(() => {
+    maiaAbortRef.current?.abort();
+    if (!prefs.maia3Enabled || !currentMove || drillSession) {
+      return;
+    }
+    if (maiaPredByFen?.fen === currentMove.fenBefore && maiaPredByFen.elo === effectiveMaiaElo) {
+      return;
+    }
+    const controller = new AbortController();
+    maiaAbortRef.current = controller;
+    const targetFen = currentMove.fenBefore;
+    const targetElo = effectiveMaiaElo;
+
+    void predictMaia3Position(targetFen, targetElo, targetElo, controller.signal)
+      .then((prediction) => {
+        if (!controller.signal.aborted) {
+          setMaiaPredByFen({ fen: targetFen, elo: targetElo, prediction });
+        }
+      })
+      .catch(() => {
+        // Error state already surfaced cleanly via subscribeMaia3Status
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [prefs.maia3Enabled, currentMove?.fenBefore, effectiveMaiaElo, drillSession]);
+
+  const buildHumanLensForMove = useCallback(
+    (
+      move: AnalyzedMove | null,
+      latestMaia: typeof maiaPredByFen = maiaPredRef.current
+    ): HumanLensAssessment | null => {
+      if (!move) return null;
+      const maiaPrediction =
+        prefs.maia3Enabled &&
+        latestMaia &&
+        latestMaia.fen === move.fenBefore &&
+        latestMaia.elo === effectiveMaiaElo
+          ? latestMaia.prediction
+          : null;
+
+      if (!move.bestMoveUci && move.topLinesBefore.length === 0 && !maiaPrediction) {
+        return null;
+      }
+      return evaluateHumanFindability({
+        fenBefore: move.fenBefore,
+        moverSide: move.color,
+        playedUci: move.uci,
+        bestMoveUci: move.bestMoveUci,
+        bestMoveSan: move.bestMoveSan,
+        topLinesBefore: move.topLinesBefore,
+        targetElo: aiConfig.playerElo,
+        platform: gamePlatform,
+        maiaPrediction,
+      });
+    },
+    [prefs.maia3Enabled, effectiveMaiaElo, aiConfig.playerElo, gamePlatform]
+  );
+
+  const currentHumanLens = useMemo<HumanLensAssessment | null>(
+    () => buildHumanLensForMove(currentMove, maiaPredByFen),
+    [buildHumanLensForMove, currentMove, maiaPredByFen]
+  );
 
   const displayFen = drillSession
     ? drillSession.displayFen
@@ -329,7 +442,7 @@ export function App() {
       game.id,
       currentMove.ply,
       aiConfig,
-      moveAnalysisFingerprint(currentMove)
+      moveAnalysisFingerprint(currentMove, prefs.maia3Enabled)
     );
     const cached = getCachedExplanation(cacheKey);
     if (cached) {
@@ -363,7 +476,7 @@ export function App() {
       ];
     }
     return [];
-  }, [chatsByKey, chatKey, currentMove, game.id, aiConfig]);
+  }, [chatsByKey, chatKey, currentMove, game.id, aiConfig, prefs.maia3Enabled]);
 
   const whiteAccuracy = useMemo(() => computeSideAccuracy(game.moves, 'w'), [game.moves]);
   const blackAccuracy = useMemo(() => computeSideAccuracy(game.moves, 'b'), [game.moves]);
@@ -615,11 +728,11 @@ export function App() {
         setOrientation((o) => (o === 'white' ? 'black' : 'white'));
       } else if (e.key === 'e' || e.key === 'E') {
         e.preventDefault();
-        void handleExplainMove();
+        shortcutHandlersRef.current.explain();
       } else if (e.key === ' ') {
         e.preventDefault();
-        if (e.shiftKey) handlePrevKeyMoment();
-        else handleNextKeyMoment();
+        if (e.shiftKey) shortcutHandlersRef.current.prevKey();
+        else shortcutHandlersRef.current.nextKey();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -1379,11 +1492,14 @@ export function App() {
         aiConfig.language
       );
 
+      const enrichedHumanLens = buildHumanLensForMove(enriched);
+
       const result = await explainMoveStructured({
         config: aiConfig,
         game,
         move: enriched,
         playerMemory,
+        humanLens: enrichedHumanLens,
         signal: controller.signal,
         onDelta: (chunk) => {
           setChatsByKey((prev) => {
@@ -1432,7 +1548,7 @@ export function App() {
             game.id,
             enriched.ply,
             aiConfig,
-            moveAnalysisFingerprint(enriched)
+            moveAnalysisFingerprint(enriched, prefs.maia3Enabled)
           ),
           JSON.stringify({
             __caissa_v2: true,
@@ -1515,6 +1631,7 @@ export function App() {
         question: questionText,
         whatIf,
         playerMemory,
+        humanLens: buildHumanLensForMove(enriched),
         signal: controller.signal,
         onToolRunning: (moves) => {
           setCoachStatus('tool');
@@ -1589,7 +1706,13 @@ export function App() {
             }
           : prev
       );
-      const prompt = buildStandaloneCoachPrompt(game, enriched, aiConfig.playerElo, lang);
+      const prompt = buildStandaloneCoachPrompt(
+        game,
+        enriched,
+        aiConfig.playerElo,
+        lang,
+        buildHumanLensForMove(enriched)
+      );
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(prompt);
       } else {
@@ -1650,6 +1773,13 @@ export function App() {
   };
 
   const isAIConfigured = validateAIConfig(aiConfig) === null;
+
+  // Keep global keyboard shortcut refs always fresh on every render
+  shortcutHandlersRef.current = {
+    explain: () => void handleExplainMove(),
+    nextKey: handleNextKeyMoment,
+    prevKey: handlePrevKeyMoment,
+  };
 
   const handleExitDrill = useCallback(() => {
     drillAbortRef.current?.abort();
@@ -1935,6 +2065,12 @@ export function App() {
                 onThemeChange={setTheme}
                 prefs={prefs}
                 onPrefsChange={handlePrefsChange}
+                maia3Status={maia3Status}
+                onClearMaia3Cache={() => {
+                  handlePrefsChange({ ...prefs, maia3Enabled: false });
+                  setMaiaPredByFen(null);
+                  void clearMaia3Cache();
+                }}
                 isAIConfigured={isAIConfigured}
                 onOpenAiSettings={() => setSettingsOpen(true)}
               />
@@ -2067,6 +2203,8 @@ export function App() {
               gameReportText={gameReportById[game.id] ?? ''}
               gameReportLoading={gameReportLoading}
               onGenerateGameReport={() => void handleGenerateGameReport()}
+              humanLens={currentHumanLens}
+              maia3Status={maia3Status}
             />
           )}
         </section>
@@ -2078,8 +2216,15 @@ export function App() {
         notebook={notebook}
         isImportingGame={isImportingMistakes}
         importNotice={importMistakeNotice}
+        targetElo={aiConfig.playerElo}
+        maia3Enabled={prefs.maia3Enabled}
+        maia3Status={maia3Status}
         onClose={() => setNotebookOpen(false)}
         onImportGameMistakes={() => void handleImportGameMistakes()}
+        onSaveScannedEntries={async (entries) => {
+          const updated = await saveMistakeEntries(entries);
+          setNotebook(updated);
+        }}
         onStartDrill={handleStartDrill}
         onDeleteEntry={(id) => void deleteMistakeEntry(id).then(setNotebook)}
       />

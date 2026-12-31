@@ -39,6 +39,8 @@ import {
 import { extractBoardFacts } from '../../engine/boardFacts';
 import { computeGameSummary } from '../../engine/gameSummary';
 import { exportAnnotatedPgn } from '../../engine/lichess';
+import type { Maia3Status } from '../../engine/maia3';
+import type { HumanLensAssessment } from '../../engine/maia3Codec';
 import { validateAIConfig } from '../../ai/aiCoach';
 import {
   buildVerifiedLineBundle,
@@ -110,6 +112,8 @@ interface ReviewPanelProps {
   gameReportText?: string;
   gameReportLoading?: boolean;
   onGenerateGameReport?: () => void;
+  humanLens?: HumanLensAssessment | null;
+  maia3Status?: Maia3Status;
 }
 
 const SUMMARY_QUALITIES: MoveQuality[] = [
@@ -920,6 +924,8 @@ export function ReviewPanel({
   gameReportText = '',
   gameReportLoading = false,
   onGenerateGameReport,
+  humanLens = null,
+  maia3Status,
 }: ReviewPanelProps) {
   const t = TRANSLATIONS[lang];
   const [tab, setTab] = useState<PanelTab>('review');
@@ -1352,6 +1358,88 @@ export function ReviewPanel({
                           </button>
                         )}
                     </div>
+                    {prefs.maia3Enabled &&
+                      (maia3Status?.status === 'downloading' ||
+                        maia3Status?.status === 'initializing') && (
+                        <div className="mt-1.5 flex items-center gap-1.5">
+                          <span
+                            className="font-mono-num inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px]"
+                            style={{
+                              backgroundColor: 'var(--surface-2)',
+                              color: 'var(--text-muted)',
+                              border: '1px solid var(--border)',
+                              borderRadius: 'var(--radius)',
+                            }}
+                          >
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            {maia3Status.status === 'downloading'
+                              ? lang === 'es'
+                                ? `Cargando Maia-3 (${maia3Status.progress}%)…`
+                                : `Loading Maia-3 (${maia3Status.progress}%)…`
+                              : lang === 'es'
+                                ? 'Inicializando Maia-3…'
+                                : 'Initializing Maia-3…'}
+                          </span>
+                        </div>
+                      )}
+                    {humanLens &&
+                      currentMove.quality &&
+                      ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(currentMove.quality) &&
+                      (humanLens.source === 'maia3' || humanLens.practicalAlternative) && (() => {
+                        const resolvedBestSan =
+                          currentMove.bestMoveSan ??
+                          currentMove.topLinesBefore[0]?.pvSan[0] ??
+                          (lang === 'es' ? 'la mejor' : 'best');
+                        const verdictLabel =
+                          humanLens.verdict === 'findable'
+                            ? lang === 'es'
+                              ? 'a tu alcance'
+                              : 'findable'
+                            : humanLens.verdict === 'stretch'
+                              ? lang === 'es'
+                                ? 'exigente'
+                                : 'stretch'
+                              : lang === 'es'
+                                ? 'sutileza motor'
+                                : 'engine subtlety';
+                        return (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <span
+                              className="font-mono-num inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium"
+                              style={{
+                                backgroundColor: 'var(--surface-2)',
+                                color:
+                                  humanLens.verdict === 'findable'
+                                    ? 'var(--highlight)'
+                                    : 'var(--text-secondary)',
+                                border: '1px solid var(--border)',
+                                borderRadius: 'var(--radius)',
+                              }}
+                              title={lang === 'es' ? humanLens.summaryEs : humanLens.summaryEn}
+                            >
+                              {humanLens.source === 'maia3' && humanLens.bestMoveHumanProb !== null
+                                ? `Maia-3 (${humanLens.targetElo}): ${Math.round(humanLens.bestMoveHumanProb * 100)}% ${resolvedBestSan} · ${verdictLabel}`
+                                : lang === 'es'
+                                  ? `Alternativa práctica: ${humanLens.practicalAlternative?.san}`
+                                  : `Practical choice: ${humanLens.practicalAlternative?.san}`}
+                            </span>
+                            {humanLens.source === 'maia3' && humanLens.practicalAlternative && (
+                              <span
+                                className="font-mono-num text-[11px]"
+                                style={{ color: 'var(--text-muted)' }}
+                              >
+                                {lang === 'es' ? 'Práctica:' : 'Practical:'}{' '}
+                                <strong style={{ color: 'var(--text)' }}>
+                                  {humanLens.practicalAlternative.san}
+                                </strong>
+                                {humanLens.practicalAlternative.humanProb !== null
+                                  ? ` (${Math.round(humanLens.practicalAlternative.humanProb * 100)}%)`
+                                  : ''}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                   </div>
                 </div>
 
@@ -2017,6 +2105,72 @@ export function ReviewPanel({
                   </>
                 )}
               </dl>
+
+              {humanLens && (
+                <div
+                  className="mt-4 space-y-2 p-3 text-xs"
+                  style={{
+                    backgroundColor: 'var(--surface-2)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 'var(--radius)',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="font-mono-num text-[11px] font-semibold tracking-wider uppercase"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {humanLens.source === 'maia3'
+                        ? `Maia-3 · ${humanLens.targetElo} ELO`
+                        : lang === 'es'
+                          ? 'Lente humana (heurística)'
+                          : 'Human lens (heuristic)'}
+                    </span>
+                    {maia3Status?.status === 'downloading' && (
+                      <span className="font-mono-num text-[11px]" style={{ color: 'var(--highlight)' }}>
+                        {maia3Status.progress}%
+                      </span>
+                    )}
+                  </div>
+                  <p className="leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                    {lang === 'es' ? humanLens.summaryEs : humanLens.summaryEn}
+                  </p>
+                  {humanLens.source === 'maia3' && (
+                    <dl className="grid grid-cols-2 gap-y-1.5 pt-1 text-[11px]">
+                      {humanLens.bestMoveHumanProb !== null && (
+                        <>
+                          <dt style={{ color: 'var(--text-muted)' }}>
+                            {lang === 'es' ? 'Prob. mejor jugada' : 'Best move probability'}
+                          </dt>
+                          <dd className="font-mono-num text-right font-semibold">
+                            {Math.round(humanLens.bestMoveHumanProb * 100)}%
+                          </dd>
+                        </>
+                      )}
+                      {humanLens.playedMoveHumanProb !== null && (
+                        <>
+                          <dt style={{ color: 'var(--text-muted)' }}>
+                            {lang === 'es' ? 'Prob. jugada realizada' : 'Played move probability'}
+                          </dt>
+                          <dd className="font-mono-num text-right">
+                            {Math.round(humanLens.playedMoveHumanProb * 100)}%
+                          </dd>
+                        </>
+                      )}
+                      {humanLens.topHumanMove && (
+                        <>
+                          <dt style={{ color: 'var(--text-muted)' }}>
+                            {lang === 'es' ? 'Jugada humana #1' : 'Top human move'}
+                          </dt>
+                          <dd className="font-mono-num text-right font-semibold">
+                            {humanLens.topHumanMove.san} ({Math.round(humanLens.topHumanMove.prob * 100)}%)
+                          </dd>
+                        </>
+                      )}
+                    </dl>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

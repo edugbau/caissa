@@ -1,6 +1,6 @@
 import type { AnalyzedMove, GameData } from '../types/chess';
 import type { StructuredCoachResponse } from '../ai/coachSchema';
-import { extractBoardFacts } from '../engine/boardFacts';
+import { extractBoardFacts, sanitizePromptField } from '../engine/boardFacts';
 import { formatScore } from '../engine/classification';
 import type { MistakeEntry, NotebookSnapshot, PatternStat } from './types';
 
@@ -191,14 +191,18 @@ export function buildPlayerPatternMemory(
   if (past.length === 0) return '';
 
   const topPatterns = computePatternStats(past).slice(0, 4);
-  const openingName = game.opening?.name;
-  const sameOpening = openingName
-    ? past.filter((e) => e.opening?.toLowerCase().includes(openingName.toLowerCase()))
+  const rawOpeningName = game.opening?.name;
+  const openingName = sanitizePromptField(rawOpeningName, 80);
+  const sameOpening = rawOpeningName
+    ? past.filter((e) => e.opening?.toLowerCase().includes(rawOpeningName.toLowerCase()))
     : [];
 
   const patternList = topPatterns
-    .map((p) => `${p.tag} (${p.count}x, avg -${p.avgWinLoss}% win)`)
+    .map((p) => `${sanitizePromptField(p.tag, 40)} (${p.count}x, avg -${p.avgWinLoss}% win)`)
     .join('; ');
+  const firstSameOpeningTags = sameOpening[0]
+    ? sameOpening[0].tags.map((t) => sanitizePromptField(t, 40)).filter(Boolean).join(', ')
+    : '';
 
   if (language === 'es') {
     const lines = [
@@ -206,7 +210,7 @@ export function buildPlayerPatternMemory(
       `Errores previos registrados: ${past.length}`,
       patternList ? `Patrones más frecuentes: ${patternList}` : '',
       sameOpening.length > 0 && openingName
-        ? `En ${openingName}: ${sameOpening.length} error(es) previo(s) (ej. ${sameOpening[0].moveNumber}${sameOpening[0].side === 'w' ? '.' : '...'}${sameOpening[0].playedSan}: ${sameOpening[0].tags.join(', ')}).`
+        ? `En ${openingName}: ${sameOpening.length} error(es) previo(s) (ej. ${sameOpening[0].moveNumber}${sameOpening[0].side === 'w' ? '.' : '...'}${sameOpening[0].playedSan}: ${firstSameOpeningTags}).`
         : '',
       'Si esta jugada repite alguno de estos hábitos, menciónalo brevemente en una frase corta (no lo fuerces si no tiene relación).',
     ];
@@ -218,7 +222,7 @@ export function buildPlayerPatternMemory(
     `Previously logged mistakes: ${past.length}`,
     patternList ? `Most frequent patterns: ${patternList}` : '',
     sameOpening.length > 0 && openingName
-      ? `In ${openingName}: ${sameOpening.length} prior mistake(s) (e.g. ${sameOpening[0].moveNumber}${sameOpening[0].side === 'w' ? '.' : '...'}${sameOpening[0].playedSan}: ${sameOpening[0].tags.join(', ')}).`
+      ? `In ${openingName}: ${sameOpening.length} prior mistake(s) (e.g. ${sameOpening[0].moveNumber}${sameOpening[0].side === 'w' ? '.' : '...'}${sameOpening[0].playedSan}: ${firstSameOpeningTags}).`
       : '',
     'If this move repeats one of these habits, briefly call it out in one short phrase (never force it if unrelated).',
   ];

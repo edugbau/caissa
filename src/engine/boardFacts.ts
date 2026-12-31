@@ -3,6 +3,7 @@ import type { AnalyzedMove, EngineLine, GameData, Side } from '../types/chess';
 import { formatScore, MOVE_QUALITY_META } from './classification';
 import { formatPvWithNumbers } from './stockfish';
 import { computeTimeSpentForMove, formatClockCompact } from './gameSummary';
+import type { HumanLensAssessment } from './maia3Codec';
 
 const PIECE_VALUES: Record<PieceSymbol, number> = {
   p: 1,
@@ -294,6 +295,19 @@ export function extractBoardFacts(
 }
 
 /**
+ * Strip control characters / newlines and cap length before interpolating
+ * untrusted external PGN headers, player names, or tags into LLM prompts.
+ */
+export function sanitizePromptField(value: string | undefined | null, maxLen = 120): string {
+  if (!value) return '';
+  return value
+    .replace(/[\x00-\x1f\x7f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+/**
  * Render a deterministic, hallucination-resistant context block to feed the LLM.
  */
 export function buildCoachContextText(
@@ -301,7 +315,8 @@ export function buildCoachContextText(
   move: AnalyzedMove,
   facts: BoardFacts,
   playerElo: number,
-  language: 'en' | 'es' = 'en'
+  language: 'en' | 'es' = 'en',
+  humanLens?: HumanLensAssessment | null
 ): string {
   const recentMoves = game.moves
     .slice(Math.max(0, move.ply - 7), move.ply)
@@ -311,6 +326,9 @@ export function buildCoachContextText(
   const qualityMeta = move.quality ? MOVE_QUALITY_META[move.quality] : null;
   const timeStats = computeTimeSpentForMove(game, move);
   const clockLabel = formatClockCompact(move.clock);
+  const safeOpening = game.opening
+    ? sanitizePromptField(`${game.opening.eco ?? ''} ${game.opening.name}`, 100)
+    : '';
 
   if (language === 'en') {
     const sideLabel = move.color === 'w' ? 'White' : 'Black';
@@ -330,7 +348,7 @@ export function buildCoachContextText(
     const lines: string[] = [
       `=== VERIFIED CONTEXT FROM STOCKFISH + CHESS.JS ===`,
       `Target student level: ~${playerElo} ELO`,
-      `Opening: ${game.opening ? `${game.opening.eco ?? ''} ${game.opening.name}`.trim() : 'Unknown'} | Phase: ${facts.phase}`,
+      `Opening: ${safeOpening || 'Unknown'} | Phase: ${facts.phase}`,
       `Recent moves: ${recentMoves || '(start)'}`,
       `Played move: Move ${move.moveNumber} by ${sideLabel}: **${move.san}** (UCI: ${move.uci})`,
       clockLabel
@@ -387,6 +405,14 @@ export function buildCoachContextText(
         }`
       );
     }
+    if (humanLens) {
+      lines.push(`Human ELO lens (${humanLens.source}): ${humanLens.summaryEn}`);
+      if (humanLens.topHumanMove) {
+        lines.push(
+          `Most likely move by a ~${humanLens.targetElo} ELO human: ${humanLens.topHumanMove.san} (${Math.round(humanLens.topHumanMove.prob * 100)}%)`
+        );
+      }
+    }
     if (move.lichessComment) {
       const safeComment = move.lichessComment
         .replace(/[\x00-\x1f\x7f]+/g, ' ')
@@ -417,7 +443,7 @@ export function buildCoachContextText(
   const lines: string[] = [
     `=== CONTEXTO VERIFICADO POR STOCKFISH + CHESS.JS ===`,
     `Nivel objetivo del jugador: ~${playerElo} ELO`,
-    `Apertura: ${game.opening ? `${game.opening.eco ?? ''} ${game.opening.name}`.trim() : 'Desconocida'} | Fase: ${facts.phase}`,
+    `Apertura: ${safeOpening || 'Desconocida'} | Fase: ${facts.phase}`,
     `Últimas jugadas: ${recentMoves || '(inicio)'}`,
     `Turno y jugada realizada: Jugada ${move.moveNumber} de ${sideLabel}: **${move.san}** (UCI: ${move.uci})`,
     clockLabel
@@ -475,6 +501,14 @@ export function buildCoachContextText(
           : ''
       }`
     );
+  }
+  if (humanLens) {
+    lines.push(`Lente humana por ELO (${humanLens.source}): ${humanLens.summaryEs}`);
+    if (humanLens.topHumanMove) {
+      lines.push(
+        `Jugada más probable en un humano de ~${humanLens.targetElo} ELO: ${humanLens.topHumanMove.san} (${Math.round(humanLens.topHumanMove.prob * 100)}%)`
+      );
+    }
   }
 
   if (move.lichessComment) {

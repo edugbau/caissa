@@ -1,6 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { ChevronRight, KeyRound } from 'lucide-react';
 import type { AnalysisPreferences } from '../../config/preferences';
+import type { Maia3Status } from '../../engine/maia3';
 import { THEME_ORDER, THEMES, type ThemeId } from '../../config/themes';
 import { TRANSLATIONS, type Language } from '../../config/i18n';
 
@@ -15,6 +16,8 @@ interface SettingsPopoverProps {
   onThemeChange: (theme: ThemeId) => void;
   prefs: AnalysisPreferences;
   onPrefsChange: (next: AnalysisPreferences) => void;
+  maia3Status?: Maia3Status;
+  onClearMaia3Cache?: () => void;
   isAIConfigured: boolean;
   onOpenAiSettings: () => void;
 }
@@ -110,6 +113,8 @@ export function SettingsPopover({
   onThemeChange,
   prefs,
   onPrefsChange,
+  maia3Status,
+  onClearMaia3Cache,
   isAIConfigured,
   onOpenAiSettings,
 }: SettingsPopoverProps) {
@@ -299,6 +304,63 @@ export function SettingsPopover({
             max={20}
             onChange={(engineDepth) => update({ engineDepth })}
           />
+
+          <div
+            className="mt-2 pt-2"
+            style={{ borderTop: '1px solid var(--border)' }}
+          >
+            <ToggleRow
+              label={
+                lang === 'es' ? 'Lente humana por ELO (Maia-3)' : 'Human ELO lens (Maia-3)'
+              }
+              checked={prefs.maia3Enabled}
+              onChange={(maia3Enabled) => update({ maia3Enabled })}
+            />
+            <div
+              className="flex items-center justify-between gap-2 text-[11px]"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              {(() => {
+                const statusText =
+                  maia3Status?.status === 'downloading'
+                    ? lang === 'es'
+                      ? `Descargando Maia-3… ${maia3Status.progress}%`
+                      : `Downloading Maia-3… ${maia3Status.progress}%`
+                    : maia3Status?.status === 'initializing'
+                      ? lang === 'es'
+                        ? 'Inicializando ONNX…'
+                        : 'Initializing ONNX…'
+                      : maia3Status?.status === 'ready'
+                        ? lang === 'es'
+                          ? `Lista (${maia3Status.backend?.toUpperCase() ?? 'WASM'})`
+                          : `Ready (${maia3Status.backend?.toUpperCase() ?? 'WASM'})`
+                        : maia3Status?.status === 'error'
+                          ? maia3Status.error || 'Error'
+                          : maia3Status?.cachedLocally
+                            ? lang === 'es'
+                              ? 'En caché local (10.8 MB)'
+                              : 'Cached locally (10.8 MB)'
+                            : lang === 'es'
+                              ? 'Descarga ~11 MB bajo demanda'
+                              : 'Downloads ~11 MB on demand';
+                return (
+                  <span className="truncate" title={statusText}>
+                    {statusText}
+                  </span>
+                );
+              })()}
+              {maia3Status?.cachedLocally && onClearMaia3Cache && (
+                <button
+                  type="button"
+                  onClick={onClearMaia3Cache}
+                  className="shrink-0 underline underline-offset-2 transition hover:opacity-80"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {lang === 'es' ? 'Borrar caché' : 'Clear cache'}
+                </button>
+              )}
+            </div>
+          </div>
         </div>
 
         {/* Reading & Accessibility */}
