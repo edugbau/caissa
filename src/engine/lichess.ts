@@ -5,6 +5,7 @@ import type {
   LichessGameSummary,
   Score,
 } from '../types/chess';
+import { TRANSLATIONS, type Language } from '../config/i18n';
 import { classifyMove } from './classification';
 import { detectLikelySacrifice } from './boardFacts';
 import { uciPvToSan } from './stockfish';
@@ -195,10 +196,10 @@ export function lichessJsonToGameData(data: LichessApiGame): GameData {
 
   const whiteName =
     data.players?.white?.user?.name ??
-    (data.players?.white?.aiLevel ? `Stockfish Lv.${data.players.white.aiLevel}` : 'Blancas');
+    (data.players?.white?.aiLevel ? `Stockfish Lv.${data.players.white.aiLevel}` : 'White');
   const blackName =
     data.players?.black?.user?.name ??
-    (data.players?.black?.aiLevel ? `Stockfish Lv.${data.players.black.aiLevel}` : 'Negras');
+    (data.players?.black?.aiLevel ? `Stockfish Lv.${data.players.black.aiLevel}` : 'Black');
 
   const result =
     data.winner === 'white'
@@ -230,10 +231,14 @@ export function lichessJsonToGameData(data: LichessApiGame): GameData {
 /**
  * Fetch a single public Lichess game by URL or ID, including existing Stockfish evals.
  */
-export async function fetchLichessGame(urlOrId: string): Promise<GameData> {
+export async function fetchLichessGame(
+  urlOrId: string,
+  lang: Language = 'en'
+): Promise<GameData> {
+  const errT = TRANSLATIONS[lang].errors;
   const id = extractLichessGameId(urlOrId);
   if (!id) {
-    throw new Error('No se reconoció un enlace o ID válido de Lichess (ej. lichess.org/abc12345).');
+    throw new Error(errT.invalidLichessUrl);
   }
 
   const res = await fetch(
@@ -244,10 +249,10 @@ export async function fetchLichessGame(urlOrId: string): Promise<GameData> {
   );
 
   if (res.status === 404) {
-    throw new Error(`Partida "${id}" no encontrada en Lichess (o es privada).`);
+    throw new Error(errT.gameNotFound(id));
   }
   if (!res.ok) {
-    throw new Error(`Error al consultar Lichess (HTTP ${res.status}).`);
+    throw new Error(errT.lichessHttpError(res.status));
   }
 
   const json = (await res.json()) as LichessApiGame;
@@ -259,11 +264,13 @@ export async function fetchLichessGame(urlOrId: string): Promise<GameData> {
  */
 export async function fetchLichessUserGames(
   username: string,
-  max = 15
+  max = 15,
+  lang: Language = 'en'
 ): Promise<LichessGameSummary[]> {
+  const errT = TRANSLATIONS[lang].errors;
   const clean = username.trim().replace(/^@/, '');
   if (!clean) {
-    throw new Error('Introduce un nombre de usuario de Lichess.');
+    throw new Error(errT.emptyUsername);
   }
 
   const res = await fetch(
@@ -274,10 +281,10 @@ export async function fetchLichessUserGames(
   );
 
   if (res.status === 404) {
-    throw new Error(`Usuario "${clean}" no encontrado en Lichess.`);
+    throw new Error(errT.userNotFound(clean));
   }
   if (!res.ok) {
-    throw new Error(`Error al consultar partidas de ${clean} (HTTP ${res.status}).`);
+    throw new Error(errT.lichessHttpError(res.status));
   }
 
   const text = await res.text();
@@ -295,11 +302,11 @@ export async function fetchLichessUserGames(
       rated: Boolean(g.rated),
       createdAt: g.createdAt ?? Date.now(),
       white: {
-        name: g.players?.white?.user?.name ?? 'Anónimo',
+        name: g.players?.white?.user?.name ?? 'Anonymous',
         rating: g.players?.white?.rating,
       },
       black: {
-        name: g.players?.black?.user?.name ?? 'Anónimo',
+        name: g.players?.black?.user?.name ?? 'Anonymous',
         rating: g.players?.black?.rating,
       },
       winner: g.winner,
@@ -334,12 +341,16 @@ function parseClockComment(comment: string): string | null {
 /**
  * Parse any standard PGN (including Lichess / Chess.com PGNs with [%eval] tags).
  */
-export function parsePgnToGameData(pgnText: string, source: 'pgn' | 'sample' = 'pgn'): GameData {
+export function parsePgnToGameData(
+  pgnText: string,
+  source: 'pgn' | 'sample' = 'pgn',
+  lang: Language = 'en'
+): GameData {
   const chess = new Chess();
   try {
     chess.loadPgn(pgnText.trim());
   } catch {
-    throw new Error('No se pudo parsear el PGN. Revisa que el formato de jugadas sea válido.');
+    throw new Error(TRANSLATIONS[lang].errors.invalidPgn);
   }
 
   const headers = chess.getHeaders();
@@ -431,11 +442,11 @@ export function parsePgnToGameData(pgnText: string, source: 'pgn' | 'sample' = '
     source,
     url: headers.Site?.startsWith('http') ? headers.Site : undefined,
     white: {
-      name: headers.White || 'Blancas',
+      name: headers.White || 'White',
       rating: headers.WhiteElo ? parseInt(headers.WhiteElo, 10) || undefined : undefined,
     },
     black: {
-      name: headers.Black || 'Negras',
+      name: headers.Black || 'Black',
       rating: headers.BlackElo ? parseInt(headers.BlackElo, 10) || undefined : undefined,
     },
     result: headers.Result || '*',
@@ -454,25 +465,25 @@ export function parsePgnToGameData(pgnText: string, source: 'pgn' | 'sample' = '
  * Built-in instructive sample game (Opera Game - Morphy vs Duke Karl & Count Isouard, 1858)
  * with pre-populated Stockfish evaluations so cAIssa works immediately on first load.
  */
-export const SAMPLE_OPERA_GAME_PGN = `[Event "Partida de ejemplo — La Ópera (1858)"]
+export const SAMPLE_OPERA_GAME_PGN = `[Event "Sample Game — The Opera Game (1858)"]
 [Site "https://lichess.org/sample-opera"]
 [White "Paul Morphy"]
-[Black "Duque de Brunswick y Conde Isouard"]
+[Black "Duke Karl & Count Isouard"]
 [WhiteElo "2600"]
 [BlackElo "1550"]
 [Result "1-0"]
 [ECO "C41"]
-[Opening "Defensa Philidor"]
+[Opening "Philidor Defense"]
 
 1. e4 { [%eval 0.20] } 1... e5 { [%eval 0.22] } 2. Nf3 { [%eval 0.25] } 2... d6 { [%eval 0.55] } 3. d4 { [%eval 0.52] } 3... Bg4 { [%eval 1.15] } 4. dxe5 { [%eval 1.10] } 4... Bxf3 { [%eval 1.25] } 5. Qxf3 { [%eval 1.20] } 5... dxe5 { [%eval 1.25] } 6. Bc4 { [%eval 1.20] } 6... Nf6 { [%eval 1.35] } 7. Qb3 { [%eval 1.30] } 7... Qe7 { [%eval 1.90] } 8. Nc3 { [%eval 1.45] } 8... c6 { [%eval 1.85] } 9. Bg5 { [%eval 1.75] } 9... b5 { [%eval 4.20] } 10. Nxb5 { [%eval 4.35] } 10... cxb5 { [%eval 4.50] } 11. Bxb5+ { [%eval 4.60] } 11... Nbd7 { [%eval 4.70] } 12. O-O-O { [%eval 4.85] } 12... Rd8 { [%eval 5.90] } 13. Rxd7 { [%eval 6.10] } 13... Rxd7 { [%eval 6.30] } 14. Rd1 { [%eval 6.40] } 14... Qe6 { [%eval #3] } 15. Bxd7+ { [%eval #2] } 15... Nxd7 { [%eval #2] } 16. Qb8+ { [%eval #1] } 16... Nxb8 { [%eval #1] } 17. Rd8# { [%eval #0] } 1-0`;
 
-export const SAMPLE_CLUB_GAME_PGN = `[Event "Partida de club (~1200 ELO) — Blunders instructivos"]
-[White "JugadorClubA"]
-[Black "JugadorClubB"]
+export const SAMPLE_CLUB_GAME_PGN = `[Event "Club Game (~1200 ELO) — Instructive Tactics"]
+[White "ClubPlayerA"]
+[Black "ClubPlayerB"]
 [WhiteElo "1220"]
 [BlackElo "1195"]
 [Result "1-0"]
 [ECO "C50"]
-[Opening "Apertura Italiana"]
+[Opening "Italian Game"]
 
 1. e4 { [%eval 0.20] } 1... e5 { [%eval 0.22] } 2. Nf3 { [%eval 0.25] } 2... Nc6 { [%eval 0.24] } 3. Bc4 { [%eval 0.20] } 3... Bc5 { [%eval 0.22] } 4. c3 { [%eval 0.18] } 4... Nf6 { [%eval 0.15] } 5. d4 { [%eval 0.12] } 5... exd4 { [%eval 0.15] } 6. cxd4 { [%eval 0.10] } 6... Bb4+ { [%eval 0.15] } 7. Bd2 { [%eval 0.05] } 7... Nxe4 { [%eval 1.45] } 8. Bxb4 { [%eval 1.50] } 8... Nxb4 { [%eval 1.60] } 9. Bxf7+ { [%eval 1.75] } 9... Kxf7 { [%eval 1.80] } 10. Qb3+ { [%eval 1.90] } 10... d5 { [%eval 2.10] } 11. Ne5+ { [%eval 1.20] } 11... Kf8 { [%eval 3.40] } 12. Qxb4+ { [%eval 3.50] } 12... Qe7 { [%eval 3.30] } 13. Qb3 { [%eval 1.10] } 13... c6 { [%eval 1.25] } 14. O-O { [%eval 1.20] } 14... Bf5 { [%eval 2.90] } 15. f3 { [%eval 3.10] } 15... Nf6 { [%eval 3.40] } 16. Nc3 { [%eval 3.30] } 16... g6 { [%eval 4.80] } 17. Rae1 { [%eval 4.90] } 17... Kg7 { [%eval 7.50] } 18. Nxg6 { [%eval 7.80] } 1-0`;

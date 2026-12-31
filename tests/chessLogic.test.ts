@@ -67,7 +67,7 @@ describe('Lichess URL & PGN parsing', () => {
   it('parses sample PGNs with eval annotations and computes accuracy', () => {
     const club = parsePgnToGameData(SAMPLE_CLUB_GAME_PGN, 'sample');
     expect(club.moves.length).toBeGreaterThan(30);
-    expect(club.opening?.name).toBe('Apertura Italiana');
+    expect(club.opening?.name).toBe('Italian Game');
     expect(computeSideAccuracy(club.moves, 'w')).toBeGreaterThan(60);
     expect(computeSideAccuracy(club.moves, 'b')).toBeLessThan(95);
 
@@ -101,10 +101,13 @@ describe('Anti-hallucination board facts extractor', () => {
     expect(facts.moveFlags.capturedPiece).toBe('p');
     expect(facts.materialDeltaForMover).toBe(1);
 
-    const context = buildCoachContextText(game, blunderMove, facts, 1200);
-    expect(context).toContain('CONTEXTO VERIFICADO POR STOCKFISH');
-    expect(context).toContain('Nxe4');
-    expect(context).toContain('~1200 ELO');
+    const contextEn = buildCoachContextText(game, blunderMove, facts, 1200, 'en');
+    expect(contextEn).toContain('VERIFIED CONTEXT FROM STOCKFISH');
+    expect(contextEn).toContain('Nxe4');
+    expect(contextEn).toContain('~1200 ELO');
+
+    const contextEs = buildCoachContextText(game, blunderMove, facts, 1200, 'es');
+    expect(contextEs).toContain('CONTEXTO VERIFICADO POR STOCKFISH');
   });
 
   it('detects undefended hanging pieces accurately', () => {

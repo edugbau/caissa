@@ -79,7 +79,7 @@ async function streamOpenAICompatible(
 
   if (!response.ok) {
     const errBody = await response.text().catch(() => '');
-    throw new Error(formatProviderError(config.provider, response.status, errBody));
+    throw new Error(formatProviderError(config.provider, response.status, errBody, config.language));
   }
 
   if (!response.body) {
@@ -162,7 +162,7 @@ async function streamAnthropic(
 
   if (!response.ok) {
     const errBody = await response.text().catch(() => '');
-    throw new Error(formatProviderError('anthropic', response.status, errBody));
+    throw new Error(formatProviderError('anthropic', response.status, errBody, config.language));
   }
 
   if (!response.body) {
@@ -209,7 +209,12 @@ async function streamAnthropic(
   return fullText;
 }
 
-function formatProviderError(provider: string, status: number, body: string): string {
+function formatProviderError(
+  provider: string,
+  status: number,
+  body: string,
+  lang: 'en' | 'es' = 'en'
+): string {
   let detail = '';
   try {
     const parsed = JSON.parse(body) as {
@@ -221,6 +226,15 @@ function formatProviderError(provider: string, status: number, body: string): st
     else if (parsed.message) detail = parsed.message;
   } catch {
     detail = body.slice(0, 180);
+  }
+  if (lang === 'en') {
+    if (status === 401 || status === 403) {
+      return `Invalid API Key or missing permissions for ${provider} (HTTP ${status}). ${detail}`;
+    }
+    if (status === 429) {
+      return `Rate limit / quota reached on ${provider} (HTTP 429). ${detail}`;
+    }
+    return `Provider error on ${provider} (HTTP ${status}): ${detail || 'Check model and endpoint.'}`;
   }
   if (status === 401 || status === 403) {
     return `API Key inválida o sin permisos en ${provider} (HTTP ${status}). ${detail}`;
@@ -385,7 +399,7 @@ export function buildStandaloneCoachPrompt(
   language: 'en' | 'es'
 ): string {
   const facts = extractBoardFacts(move);
-  const context = buildCoachContextText(game, move, facts, playerElo);
+  const context = buildCoachContextText(game, move, facts, playerElo, language);
   if (language === 'en') {
     return `Act as a friendly chess coach for a ~${playerElo} ELO player. Do NOT calculate your own lines or invent tactics — rely strictly on the verified Stockfish + chess.js data below. Explain clearly why **${move.san}** got this evaluation and the human idea behind the best move.\n\n${context}`;
   }
@@ -404,7 +418,7 @@ export async function streamMoveExplanation(params: {
 }): Promise<string> {
   const { config, game, move, onDelta, signal } = params;
   const facts = extractBoardFacts(move);
-  const context = buildCoachContextText(game, move, facts, config.playerElo);
+  const context = buildCoachContextText(game, move, facts, config.playerElo, config.language);
 
   const userPrompt =
     config.language === 'en'
@@ -442,7 +456,7 @@ export async function streamCoachFollowUp(params: {
 }): Promise<string> {
   const { config, game, move, history, question, whatIf, onDelta, signal } = params;
   const facts = extractBoardFacts(move);
-  const context = buildCoachContextText(game, move, facts, config.playerElo);
+  const context = buildCoachContextText(game, move, facts, config.playerElo, config.language);
 
   let extraBlock = '';
   if (whatIf) {

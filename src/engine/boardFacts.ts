@@ -21,6 +21,15 @@ const PIECE_NAMES_ES: Record<PieceSymbol, string> = {
   k: 'rey',
 };
 
+const PIECE_NAMES_EN: Record<PieceSymbol, string> = {
+  p: 'pawn',
+  n: 'knight',
+  b: 'bishop',
+  r: 'rook',
+  q: 'queen',
+  k: 'king',
+};
+
 export interface MaterialSummary {
   white: number;
   black: number;
@@ -290,16 +299,88 @@ export function buildCoachContextText(
   game: GameData,
   move: AnalyzedMove,
   facts: BoardFacts,
-  playerElo: number
+  playerElo: number,
+  language: 'en' | 'es' = 'en'
 ): string {
-  const sideLabel = move.color === 'w' ? 'Blancas' : 'Negras';
-  const opponentLabel = move.color === 'w' ? 'Negras' : 'Blancas';
-  const qualityMeta = move.quality ? MOVE_QUALITY_META[move.quality] : null;
-
   const recentMoves = game.moves
     .slice(Math.max(0, move.ply - 7), move.ply)
     .map((m) => (m.color === 'w' ? `${m.moveNumber}.${m.san}` : `${m.moveNumber}...${m.san}`))
     .join(' ');
+
+  const qualityMeta = move.quality ? MOVE_QUALITY_META[move.quality] : null;
+
+  if (language === 'en') {
+    const sideLabel = move.color === 'w' ? 'White' : 'Black';
+    const opponentLabel = move.color === 'w' ? 'Black' : 'White';
+    const hangingSummary =
+      facts.hangingPiecesAfter.length > 0
+        ? facts.hangingPiecesAfter
+            .map(
+              (h) =>
+                `${h.color === 'w' ? 'white' : 'black'} ${PIECE_NAMES_EN[h.piece]} on ${h.square} (${
+                  h.defenders.length === 0 ? 'undefended' : `attacked by ${h.attackers.join(',')}`
+                })`
+            )
+            .join('; ')
+        : 'No obvious hanging pieces detected';
+
+    const lines: string[] = [
+      `=== VERIFIED CONTEXT FROM STOCKFISH + CHESS.JS ===`,
+      `Target student level: ~${playerElo} ELO`,
+      `Opening: ${game.opening ? `${game.opening.eco ?? ''} ${game.opening.name}`.trim() : 'Unknown'} | Phase: ${facts.phase}`,
+      `Recent moves: ${recentMoves || '(start)'}`,
+      `Played move: Move ${move.moveNumber} by ${sideLabel}: **${move.san}** (UCI: ${move.uci})`,
+      `FEN before: ${move.fenBefore}`,
+      `FEN after: ${move.fenAfter}`,
+      `Computed classification: ${qualityMeta ? `${qualityMeta.id} (${qualityMeta.glyph})` : 'Unclassified'}`,
+      `Stockfish eval (White perspective): before ${formatScore(move.evalBefore)} → after ${formatScore(move.evalAfter)}`,
+      move.winProbBefore !== null && move.winProbAfter !== null
+        ? `${sideLabel} win probability: ${move.winProbBefore.toFixed(1)}% → ${move.winProbAfter.toFixed(1)}% (loss: ${(move.winProbLoss ?? 0).toFixed(1)}%)`
+        : `Win probability: unavailable`,
+      `Material balance after move (White - Black): ${facts.materialAfter.diffWhite >= 0 ? '+' : ''}${facts.materialAfter.diffWhite} (White ${facts.materialAfter.white}, Black ${facts.materialAfter.black})`,
+      `Properties of ${move.san}: piece=${PIECE_NAMES_EN[facts.moveFlags.movedPiece]}, capture=${
+        facts.moveFlags.capturedPiece ? PIECE_NAMES_EN[facts.moveFlags.capturedPiece] : 'no'
+      }, check=${facts.moveFlags.isCheck ? 'yes' : 'no'}, checkmate=${facts.moveFlags.isCheckmate ? 'yes' : 'no'}, castling=${
+        facts.moveFlags.isCastling ? 'yes' : 'no'
+      }, likely sacrifice=${facts.likelySacrifice ? 'yes' : 'no'}`,
+      `Attacked/hanging pieces after ${move.san}: ${hangingSummary}`,
+    ];
+
+    if (move.bestMoveSan) {
+      lines.push(
+        `Stockfish best move before: **${move.bestMoveSan}**${
+          facts.bestLineFormatted ? ` | Principal variation: ${facts.bestLineFormatted}` : ''
+        }${
+          facts.bestLineMaterialDeltaForMover !== null
+            ? ` (net material change for ${sideLabel} in line: ${
+                facts.bestLineMaterialDeltaForMover >= 0 ? '+' : ''
+              }${facts.bestLineMaterialDeltaForMover})`
+            : ''
+        }`
+      );
+    }
+    if (facts.secondBestLineFormatted) {
+      lines.push(`Stockfish 2nd best alternative: ${facts.secondBestLineFormatted}`);
+    }
+    if (facts.refutationFormatted) {
+      lines.push(
+        `Best reply / refutation by ${opponentLabel} after ${move.san}: ${facts.refutationFormatted}${
+          facts.refutationMaterialDeltaForMover !== null
+            ? ` (net material change for ${sideLabel} after sequence: ${
+                facts.refutationMaterialDeltaForMover >= 0 ? '+' : ''
+              }${facts.refutationMaterialDeltaForMover})`
+            : ''
+        }`
+      );
+    }
+    if (move.lichessComment) {
+      lines.push(`Lichess annotation: ${move.lichessComment}`);
+    }
+    return lines.join('\n');
+  }
+
+  const sideLabel = move.color === 'w' ? 'Blancas' : 'Negras';
+  const opponentLabel = move.color === 'w' ? 'Negras' : 'Blancas';
 
   const hangingSummary =
     facts.hangingPiecesAfter.length > 0

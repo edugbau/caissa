@@ -47,7 +47,7 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
     setLoading(true);
     try {
       saveLichessUsername(username);
-      const games = await fetchLichessUserGames(username, 15);
+      const games = await fetchLichessUserGames(username, 15, lang);
       setUserGames(games);
       if (games.length === 0) {
         setError(t.importModal.noGamesFound);
@@ -63,7 +63,7 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
     setError(null);
     setLoadingGameId(summary.id);
     try {
-      const game = await fetchLichessGame(summary.id);
+      const game = await fetchLichessGame(summary.id, lang);
       const lower = username.trim().toLowerCase();
       const orient = summary.black.name.toLowerCase() === lower ? 'black' : 'white';
       onGameLoaded(game, orient);
@@ -80,7 +80,7 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
     setError(null);
     setLoading(true);
     try {
-      const game = await fetchLichessGame(urlInput);
+      const game = await fetchLichessGame(urlInput, lang);
       const orient = urlInput.includes('/black') ? 'black' : 'white';
       onGameLoaded(game, orient);
       onClose();
@@ -95,7 +95,7 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
     e.preventDefault();
     setError(null);
     try {
-      const game = parsePgnToGameData(pgnInput, 'pgn');
+      const game = parsePgnToGameData(pgnInput, 'pgn', lang);
       onGameLoaded(game, 'white');
       onClose();
     } catch (err) {
