@@ -167,7 +167,7 @@ export function SettingsPopover({
         <div className="space-y-3 p-3.5">
           <div>
             <div
-              className="font-mono-num mb-2 text-[10px] font-semibold tracking-wider uppercase"
+              className="mb-2 text-xs font-medium"
               style={{ color: 'var(--text-muted)' }}
             >
               {t.popover.themeSection}
@@ -210,7 +210,7 @@ export function SettingsPopover({
 
           <div className="flex items-center justify-between gap-2">
             <span
-              className="font-mono-num text-[10px] font-semibold tracking-wider uppercase"
+              className="text-xs font-medium"
               style={{ color: 'var(--text-muted)' }}
             >
               {t.popover.languageSection}
@@ -252,7 +252,7 @@ export function SettingsPopover({
         {/* Engine & Arrows sliders (Lichess-style) */}
         <div className="space-y-1.5 p-3.5">
           <div
-            className="font-mono-num mb-1 text-[10px] font-semibold tracking-wider uppercase"
+            className="mb-1 text-xs font-medium"
             style={{ color: 'var(--text-muted)' }}
           >
             {t.popover.engineSection}
@@ -366,7 +366,7 @@ export function SettingsPopover({
         {/* Reading & Accessibility */}
         <div className="space-y-2.5 p-3.5">
           <div
-            className="font-mono-num text-[10px] font-semibold tracking-wider uppercase"
+            className="text-xs font-medium"
             style={{ color: 'var(--text-muted)' }}
           >
             {t.popover.readingSection}
@@ -442,7 +442,7 @@ export function SettingsPopover({
         {/* Board display toggles */}
         <div className="space-y-0.5 p-3.5">
           <div
-            className="font-mono-num mb-1 text-[10px] font-semibold tracking-wider uppercase"
+            className="mb-1 text-xs font-medium"
             style={{ color: 'var(--text-muted)' }}
           >
             {t.popover.boardSection}

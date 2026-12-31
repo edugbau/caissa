@@ -211,7 +211,7 @@ export function QuickModelPicker({
               style={{ borderTop: '1px solid var(--border)' }}
             >
               <div
-                className="font-mono-num text-[10px] font-semibold tracking-wider uppercase"
+                className="text-xs font-medium"
                 style={{ color: 'var(--text-muted)' }}
               >
                 {t.settingsModal.effortLabel}
