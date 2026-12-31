@@ -18,38 +18,38 @@ Chess game review with local Stockfish 19 (WASM) and an AI coach connected to yo
 
 ## Why this exists
 
-Chess.com's Game Review gives clear move ratings and plain-language explanations, but it sits behind a paywall and caps how many games you can review. Lichess lets you analyze every game for free with Stockfish, but seeing `-2.4` on the eval bar doesn't explain why a move failed or what plan the engine had in mind.
+Chess.com's Game Review gives clear move ratings and plain-language explanations, but it sits behind a paywall and caps how many games you can review. Lichess lets you analyze every game for free with Stockfish, but seeing `-2.4` on the eval bar doesn't tell you why a move failed or what plan the engine had in mind.
 
-cAIssa separates calculation from explanation. Stockfish 19 runs locally in your browser via a 1.8 MB single-threaded WASM worker (no COOP/COEP headers required, so it works over plain HTTP on a home network). Before any model is called, `chess.js` extracts the concrete facts of the position: material count, undefended pieces, game phase, Win% drop, and the material outcome of Stockfish's best line and refutation. The LLM translates that verified calculation into an explanation for your ELO (`800` to `2200+`), instead of guessing tactics from a raw FEN.
+cAIssa splits calculation from explanation. Stockfish 19 runs locally in your browser through a 1.8 MB single-threaded WASM worker (no COOP/COEP headers required, so it works over plain HTTP on a home network). Before any model is called, cAIssa extracts the concrete facts of the position: material balance, hanging pieces, tactical motifs (forks, pins, discovered attacks, back-rank threats), pawn structure, king safety, game phase, Win% drop, and the material outcome of Stockfish's best line and refutation. When 7 or fewer pieces remain, it pulls exact `WIN/DRAW/LOSS` verdicts from the Lichess Syzygy tablebase. The LLM translates those verified facts for your ELO (`800` to `2200+`) instead of guessing tactics from a raw FEN.
 
 ## Interactive coaching in action
 
-### Live streaming Coach, notation hover, and animated board steps
+### Live streaming coach, notation hover, and animated board steps
 
-Click **Explain** and cAIssa streams the structured coaching card live as tokens arrive (`--output-format stream-json` for `agy` and SSE for API providers) with a smooth 60 fps character reveal. Hovering any move (`Bxf7+`, `8.Bxb4`) or square (`f7`, `b4`) inside the explanation pulses that square on the board — and draws a preview arrow whenever the move is legal in the visible position. Clicking **Step 1**, **Step 2**, **Step 3**, or **Better plan** animates the sequence move by move (`480 ms` per ply) with rounded L-shaped knight arrows, theme-harmonized straight arrows, target square highlights, and live Stockfish updates while keeping the board fixed vertically.
+Click **Explain** and cAIssa streams the structured coaching card live as tokens arrive (native NDJSON streaming for `agy`, `claude`, and `codex`, plus SSE for API providers) with a smooth 60 fps reveal. Hovering any move (`Bxf7+`, `8.Bxb4`, `8.Axb4`, or figurines like `8.♝xb4`) or square (`f7`, `b4`) inside the explanation pulses that square on the board and draws a preview arrow whenever the move is legal in the visible position. Clicking **Step 1**, **Step 2**, **Step 3**, or **Better plan** animates the sequence move by move (`480 ms` per ply) with rounded L-shaped knight arrows, straight arrows, and square highlights while keeping the board fixed vertically.
 
 <p align="center">
   <img src="docs/assets/demo-end-to-end.gif" alt="Real cAIssa recording: live streaming AI Coach explanation, hover preview arrow and pulsing square, and multi-step board animation" width="100%" />
 </p>
 
-### Move-by-move game review & live Stockfish 19 analysis
+### Move-by-move review and live Stockfish 19 analysis
 
-Step through any Lichess game or PGN with keyboard arrows or the move list to watch the evaluation bar, advantage graph, vector move quality badges (`Brilliant !!`, `Great !`, `Best ★`, `Mistake ?`, `Blunder ??`), Stockfish 19 MultiPV lines, and rounded knight L-arrows update live in sync.
+Step through any game with keyboard arrows or the move list to watch the evaluation bar, advantage graph, vector move quality badges (`Brilliant !!`, `Great !`, `Best ★`, `Mistake ?`, `Blunder ??`), Stockfish 19 MultiPV lines, and knight L-arrows stay in sync.
 
 <p align="center">
   <img src="docs/assets/demo-game-review.gif" alt="Real cAIssa recording: stepping through moves in the Italian Game with live Stockfish 19 MultiPV, move quality badges, and evaluation graph" width="100%" />
 </p>
 
-You can also switch models or reasoning effort directly from the chat composer, save mistakes to your local notebook, or ask follow-up questions about any move. If Stockfish hasn't evaluated the move you ask about, the coach runs Stockfish on it via `evaluate_moves` before answering.
+You can switch models, reasoning effort, or **Socratic** coaching mode right from the chat composer, compare two candidate moves side by side, or ask follow-up questions about any position. If Stockfish hasn't evaluated the move you ask about, the coach calls `evaluate_moves` locally before answering.
 
 ## What you can do with it
 
-- Enter any **Lichess or Chess.com username or direct game URL** (no login needed) or paste any **PGN or FEN** from Chess.com, Lichess, or over-the-board games — or use the 1-click **Latest** header control with optional **Post-Game Auto-Watch (25s)** to pull and auto-analyze your latest finished game as soon as it ends — with **2-pass local Stockfish 19 analysis**, persistent **IndexedDB eval caching**, offline **CC0 ECO opening book** detection, **Syzygy 7-piece endgame tablebase** verdicts (`WIN/DRAW/LOSS` + DTZ/DTM), deterministic **tactical & positional motif detectors** (forks, pins, discovered attacks, back-rank risk, pawn structure, king safety), overall + **Opening / Middlegame / Endgame phase accuracy**, ACPL, clickable **critical moments**, a 1-click **AI Game Report**, live **clocks & time-trouble detection**, interactive advantage graph tooltips, **Copy FEN / Export annotated PGN**, and vector move quality badges (`Brilliant !!`, `Great !`, `Best ★`, `Excellent ✓`, `Good`, `Book`, `Inaccuracy ?!`, `Mistake ?`, `Miss ✕`, `Blunder ??`).
-- Drag consecutive pieces on the board (with an interactive 4-piece promotion picker on the 1st/8th rank) to build a **multi-move "What if" variation line** you can step back and forth through, use **Compare** in the Coach bar (*"Why is A better than B?"*) to contrast any two candidate moves with Stockfish, toggle **Socratic Coach mode** so cAIssa guides you with questions before giving away the answer, or click **Retry** on any Mistake, Miss, or Blunder to replay that position spoiler-free until you find a sound move verified by Stockfish.
-- Save blunders and mistakes to your local **Mistake Notebook** (`~/.caissa/notebook/`, stored as plain Markdown with YAML frontmatter plus an auto-updated `patterns.md`, isolated from personal vaults), or use the built-in **Multi-Game Scanner** to batch-scan your last **15–25 Lichess or Chess.com games** in parallel (with IndexedDB caching) and automatically surface recurring phase weaknesses, opening leaks, and clock habits. cAIssa summarizes your recurring mistake patterns back to the coach and runs spoiler-free **multi-move Board Drills** (2–3 ply sequences) plus a mixed **No-Hint drill** (combining mistakes with quiet/defensive positions) with spaced intervals (`1d → 3d → 7d → 14d`).
-- Opt into the **Human ELO Lens (Maia-3)** in settings (`maia3-5m.fp16.onnx`, lazy-downloaded ~11 MB and cached locally via strict-CSP SIMD WASM) to see what percentage of players at your ELO find the best move vs. engine-only subtleties and practical human alternatives — surfaced both in the review header/Facts tab and directly inside the AI Coach context.
-- Use the Lichess-style live analysis header to toggle Stockfish on or off, expand or collapse MultiPV lines (`1–5`), hover any line to preview its arrow, and tune arrow count (`0–5`), line count (`1–5`), and search depth (`d10–d20`).
-- Customize readability and visuals from the settings popover: switch between English and Spanish (auto-detected from your browser locale, defaulting to English), choose global chess notation (**`KQRBN`**, Spanish **`RDTAC`**, or **Figurines `♔♕♖♗♘`**) across PV lines, move lists, Coach prose, Drills, and Notebook cards, pick your target square highlight style (`Soft tint`, `Ring`, or `Corners`), scale Coach text (`Normal`, `Large`, `Extra`), choose between `Editorial` serif and `Clean Sans` reading fonts, and toggle reduced animations.
+- **Import from anywhere:** Pull games by Lichess or Chess.com username, paste a direct Lichess or Chess.com game URL (`/game/live/...`, `/game/daily/...`, `/analysis/game/live/...`), paste any PGN or standalone FEN, or use the **Latest** header button with optional 25s post-game **Auto-Watch** to load and analyze your newest game as soon as it ends.
+- **Fast local engine and facts:** Run 2-pass Stockfish 19 analysis with a persistent IndexedDB evaluation cache, offline CC0 ECO opening book detection, live clocks and time-trouble tracking, Opening/Middlegame/Endgame accuracy, ACPL, clickable critical moments, 1-click AI Game Reports, annotated PGN export (`[%eval]`, `[%clk]`), and 7-piece Syzygy tablebase verdicts. The **Facts** tab lists deterministic tactical motifs (forks, pins, discovered attacks, back-rank weakness) and pawn structure with hoverable squares.
+- **Explore and test ideas:** Drag consecutive pieces on the board (including a 4-piece promotion picker) to build a multi-move **What if** line you can step through with `←`/`→` and send to the coach. Open **Compare** in the chat bar to ask why one candidate move beats another, flip on **Socratic** mode so cAIssa asks guiding questions before giving away the refutation, or hit **Retry** on any mistake or blunder to replay the position spoiler-free.
+- **Mistake Notebook, Multi-Game Scanner, and Drills:** Open the **Notebook** tab to review saved mistakes stored locally in `~/.caissa/notebook/` (plain Markdown with YAML frontmatter plus an auto-updated `patterns.md`, isolated from personal vaults), or batch-scan your last 15–25 Lichess or Chess.com games in parallel to find phase leaks, recurring opening errors, and clock habits. Practice due positions with spaced-repetition **Board Drills** (`1d → 3d → 7d → 14d`) supporting 2–3 move tactical sequences and a mixed **No-Hint** mode that mixes blunders with quiet and defensive positions.
+- **Optional Human ELO Lens (Maia-3):** Turn on Maia-3 in settings (`maia3-5m.fp16.onnx`, ~11 MB downloaded on demand and cached locally via SIMD WASM) to see what percentage of players at your rating find the best move vs. engine-only subtleties and practical human alternatives, both in the UI and inside the coach prompt.
+- **Readable and configurable:** Tune Stockfish MultiPV lines (`1–5`), best-move arrows (`0–5`), and search depth (`d10–d20`) from the Lichess-style header. Switch English/Spanish (auto-detected from browser locale, defaulting to English), choose global piece notation (`KQRBN`, Spanish `RDTAC`, or solid figurines `♚♛♜♝♞`), pick target square highlights (`Soft tint`, `Ring`, `Corners`), scale coach text (`Normal`, `Large`, `Extra`), switch `Editorial` serif or `Clean Sans`, and toggle reduced motion.
 
 ## Themes
 
@@ -74,13 +74,13 @@ npm run dev
 
 The `postinstall` script copies `stockfish-19-lite-single.js` and `stockfish-19-lite-single.wasm` from `node_modules/stockfish` into `public/stockfish/`.
 
-Open `http://127.0.0.1:5173`. By default Vite binds to loopback (`127.0.0.1`) and locks `/api/local-cli/*` and `/api/notebook/*` to local same-origin requests so your host CLIs and notebook are never exposed to other devices on your network. To opt in on a trusted LAN (for example from a tablet on the same Wi-Fi), start with `CAISSA_HOST=0.0.0.0 CAISSA_ALLOW_LAN_API=1 npm run dev`.
+Open `http://127.0.0.1:5173`. By default Vite binds to loopback (`127.0.0.1`) and restricts `/api/local-cli/*`, `/api/notebook/*`, and `/api/chesscom/*` to local same-origin requests so host CLIs and your notebook are never exposed on the network. To allow a trusted LAN device (such as a tablet on the same Wi-Fi), start with `CAISSA_HOST=0.0.0.0 CAISSA_ALLOW_LAN_API=1 npm run dev`.
 
 ## Connecting an AI model
 
 ### 1. Local CLI bridge (use an existing subscription without an API key)
 
-When running locally with `npm run dev` or `npm run preview`, pick **Local CLI (Sub)** in **AI Settings** (or switch models directly from the chat composer once configured). cAIssa detects which official CLIs are installed on the host and streams their output to the coach panel. For Antigravity (`agy`), it queries `agy models` live and splits model family and reasoning effort into separate controls so you cannot pick an invalid combination.
+When running locally with `npm run dev` or `npm run preview`, pick **Local CLI (Sub)** in **AI Settings** (or switch models from the chat composer once configured). cAIssa detects installed official CLIs on the host and streams their output live (`agy`, `claude`, and `codex` via NDJSON streaming, plus `gemini`). For Antigravity (`agy`), it reads `agy models` live and splits model family and reasoning effort into separate selectors so you cannot pick an invalid combination.
 
 | Subscription | CLI | One-time setup on the host |
 | --- | --- | --- |
@@ -93,7 +93,7 @@ When running locally with `npm run dev` or `npm run preview`, pick **Local CLI (
 
 Keys stay in your browser's `localStorage` and go straight to the provider you choose:
 
-- **Google Gemini:** `gemini-2.5-flash` (free tier available in Google AI Studio), `gemini-2.5-pro`, `gemini-2.0-flash`
+- **Google Gemini:** `gemini-2.5-flash` (free tier in Google AI Studio), `gemini-2.5-pro`, `gemini-2.0-flash`
 - **OpenAI:** `gpt-4o-mini`, `gpt-4.1-mini`, `gpt-4.1`, `gpt-4o`, `o4-mini`
 - **Anthropic:** `claude-3-5-haiku-latest`, `claude-sonnet-4-20250514`, `claude-3-7-sonnet-latest`
 - **OpenRouter:** `google/gemini-2.5-flash`, `openai/gpt-4o-mini`, `anthropic/claude-3.5-haiku`, `deepseek/deepseek-chat`
@@ -108,13 +108,13 @@ Click **Copy prompt** on any move. cAIssa finishes Stockfish analysis on that po
 
 | Key | Action |
 | --- | --- |
-| `←` / `→` | Previous / Next move (or Previous / Next step during a Coach walkthrough) |
-| `Space` / `Shift+Space` | Next / Previous key moment |
+| `←` / `→` | Previous / Next move (or step inside a Coach walkthrough or multi-move What-If line) |
+| `Space` / `Shift+Space` | Next / Previous key moment (`Enter` / `Space` advances to the next Drill after solving) |
 | `E` | Explain current move with cAIssa |
 | `Home` / `↑` | Start position |
 | `End` / `↓` | Final move |
-| `F` | Flip board |
-| `Esc` | Exit active Coach walkthrough or close settings popover |
+| `F` | Flip board (works in Review and Drills) |
+| `Esc` | Exit active Coach walkthrough, What-If exploration, promotion picker, or popover |
 
 ## Tests
 
@@ -127,6 +127,7 @@ npm run build       # Production Vite bundle
 ## Further reading
 
 - [Roadmap](ROADMAP.md): completed milestones and upcoming phases
+- [Creative Ideas](docs/CREATIVE_IDEAS.md): post-Phase 4 pedagogy and product proposals combining Stockfish, Maia-3, and the AI Coach
 - [Architecture](docs/ARCHITECTURE.md): engine pipeline, progressive JSON streaming, multi-move step playback, local CLI bridge, and mistake notebook
 - [Contributing](CONTRIBUTING.md): project layout, adding themes or providers, and PR checks
 - [License](LICENSE): GNU AGPL-3.0
