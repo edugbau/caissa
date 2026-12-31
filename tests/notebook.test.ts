@@ -178,7 +178,7 @@ describe('Local Mistake & Pattern Notebook (filesystem plugin + analytics + memo
     expect(fs.existsSync(path.join(tmpDir, 'patterns.md'))).toBe(true);
     expect(fs.readFileSync(notePath, 'utf8')).toContain('best_move: Bxd2+');
 
-    // 2. PATCH /entries/:id/practice (solved = true)
+    // 2. PATCH /entries/:id/practice (solved = true -> streak 1, then failed -> streak resets to 0!)
     const patchRes = createMockRes();
     handlers.handleRequest(
       createMockReq('PATCH', `/entries/${encodeURIComponent(entry.id)}/practice`, { solved: true }),
@@ -190,8 +190,20 @@ describe('Local Mistake & Pattern Notebook (filesystem plugin + analytics + memo
     const patchJson = JSON.parse(patchOut.body);
     expect(patchJson.entry.practiceAttempts).toBe(1);
     expect(patchJson.entry.practiceSolved).toBe(1);
+    expect(patchJson.entry.practiceStreak).toBe(1);
     expect(patchJson.entry.nextReviewAt).toBeTruthy();
     expect(isMistakeDueForReview(patchJson.entry)).toBe(false);
+
+    // Failing a drill resets practiceStreak to 0 so next solve schedules 1d (not jumping to 14d)
+    const missRes = createMockRes();
+    handlers.handleRequest(
+      createMockReq('PATCH', `/entries/${encodeURIComponent(entry.id)}/practice`, { solved: false }),
+      missRes.res,
+      () => {}
+    );
+    const missJson = JSON.parse((await missRes.done).body);
+    expect(missJson.entry.practiceStreak).toBe(0);
+    expect(isMistakeDueForReview(missJson.entry)).toBe(true);
 
     // 3. GET / returns persisted entry
     const getRes = createMockRes();

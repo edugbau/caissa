@@ -6,11 +6,21 @@ import {
   scoreToWhiteWinProb,
 } from '../src/engine/classification';
 import {
+  exportAnnotatedPgn,
   extractLichessGameId,
+  isLikelyFen,
+  parseFenToGameData,
   parsePgnToGameData,
   SAMPLE_CLUB_GAME_PGN,
   SAMPLE_OPERA_GAME_PGN,
 } from '../src/engine/lichess';
+import { mapChessComGamesToSummaries, parseChessComOpeningName } from '../src/engine/chesscom';
+import {
+  computeGameSummary,
+  computeTimeSpentForMove,
+  formatClockCompact,
+  getClocksAtPly,
+} from '../src/engine/gameSummary';
 import { formatPvWithNumbers, parseUciInfoLine, StockfishEngine } from '../src/engine/stockfish';
 import { parsePartialCoachOutput } from '../src/ai/coachSchema';
 import { Chess } from 'chess.js';
@@ -358,5 +368,84 @@ describe('Local CLI subscription bridge (agy, claude, codex, gemini)', () => {
     const gemini = buildCliInvocation('gemini', '/usr/bin/gemini', prompt, 'gemini-2.5-flash');
     expect(gemini.args).toEqual(['-p', prompt, '-m', 'gemini-2.5-flash']);
     expect(gemini.stdinText).toBeNull();
+  });
+});
+
+describe('v0.2 Quick Wins: Chess.com, FEN/PGN export, clocks, and Game Summary', () => {
+  it('maps Chess.com archive games & opening slugs cleanly', () => {
+    expect(
+      parseChessComOpeningName('https://www.chess.com/openings/Italian-Game-Giuoco-Piano-4.c3-Nf6')
+    ).toBe('Italian Game Giuoco Piano');
+
+    const mapped = mapChessComGamesToSummaries([
+      {
+        url: 'https://www.chess.com/game/live/12345',
+        pgn: '[White "Alice"]\n[Black "Bob"]\n\n1. e4 e5 *',
+        time_class: 'rapid',
+        rated: true,
+        end_time: 1700000100,
+        rules: 'chess',
+        eco: 'https://www.chess.com/openings/Italian-Game',
+        white: { username: 'Alice', rating: 1450, result: 'win' },
+        black: { username: 'Bob', rating: 1420, result: 'resigned' },
+      },
+      {
+        url: 'https://www.chess.com/game/live/99999',
+        pgn: '1. e4 e5 *',
+        rules: 'chess960', // should be filtered out
+        end_time: 1700000200,
+      },
+    ]);
+
+    expect(mapped).toHaveLength(1);
+    expect(mapped[0].id).toBe('12345');
+    expect(mapped[0].platform).toBe('chesscom');
+    expect(mapped[0].opening?.name).toBe('Italian Game');
+    expect(mapped[0].winner).toBe('white');
+  });
+
+  it('loads standalone FEN positions and exports annotated PGN with [%eval] and [%clk]', () => {
+    const fen = 'r1bqk2r/pppp1ppp/2n5/2b5/2BPP3/5N2/PPP2PPP/RNBQK2R b KQkq - 0 5';
+    expect(isLikelyFen(fen)).toBe(true);
+    expect(isLikelyFen('1. e4 e5 2. Nf3')).toBe(false);
+
+    const fenGame = parseFenToGameData(fen, 'en');
+    expect(fenGame.source).toBe('fen');
+    expect(fenGame.initialFen).toBe(fen);
+    expect(fenGame.moves).toHaveLength(0);
+
+    const sample = parsePgnToGameData(SAMPLE_CLUB_GAME_PGN, 'sample');
+    const pgnOut = exportAnnotatedPgn(sample);
+    expect(pgnOut).toContain('[White "ClubPlayerA"]');
+    expect(pgnOut).toContain('[%eval ');
+    expect(pgnOut).toContain('7... Nxe4');
+  });
+
+  it('computes clocks, time spent, phase accuracy, ACPL, and critical moments', () => {
+    const pgnWithClocks = `[White "Alice"]
+[Black "Bob"]
+[Result "1-0"]
+
+1. e4 { [%eval 0.2] [%clk 0:05:00] } 1... e5 { [%eval 0.2] [%clk 0:05:00] }
+2. Nf3 { [%eval 0.3] [%clk 0:04:58] } 2... f6 { [%eval 2.8] [%clk 0:04:57] } 1-0`;
+
+    const game = parsePgnToGameData(pgnWithClocks, 'pgn');
+    expect(formatClockCompact('0:04:58')).toBe('4:58');
+    const clocks = getClocksAtPly(game.moves, 4);
+    expect(clocks.white).toBe('4:58');
+    expect(clocks.black).toBe('4:57');
+    expect(clocks.whiteLow).toBe(false);
+
+    // Move 4 (2...f6) spent 3s with 4:57 left -> flagged as rushed!
+    const timeStats = computeTimeSpentForMove(game, game.moves[3]);
+    expect(timeStats.spentSec).toBe(3);
+    expect(timeStats.isRushed).toBe(true);
+    expect(timeStats.isTimeTrouble).toBe(false);
+
+    const summary = computeGameSummary(game);
+    expect(summary.whiteAccuracy).toBeGreaterThan(90);
+    expect(summary.phaseAccuracy.opening.w).toBeGreaterThan(90);
+    expect(summary.blackAcpl).toBeGreaterThan(100);
+    expect(summary.criticalMoments.some((m) => m.san === 'f6')).toBe(true);
   });
 });

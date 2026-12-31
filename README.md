@@ -7,7 +7,7 @@ Chess game review with local Stockfish 19 (WASM) and an AI coach connected to yo
 ![Stockfish 19 WASM](https://img.shields.io/badge/Engine-Stockfish_19_NNUE_(WASM)-1f5c3a?style=flat-square)
 ![WCAG 2.1 AA](https://img.shields.io/badge/Accessibility-WCAG_2.1_AA-2563a6?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178c6?style=flat-square)
-![Tests](https://img.shields.io/badge/Tests-50_Passing-166534?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-53_Passing-166534?style=flat-square)
 ![License: MIT](https://img.shields.io/badge/License-MIT-524f48?style=flat-square)
 
 <br />
@@ -44,8 +44,8 @@ You can also switch models or reasoning effort directly from the chat composer, 
 
 ## What you can do with it
 
-- Enter any Lichess username (no login needed) or paste any PGN from Chess.com, Lichess, or over-the-board games to run local Stockfish 19 analysis with accuracy percentages, an advantage graph, and vector move quality badges (`Brilliant !!`, `Great !`, `Best ★`, `Excellent ✓`, `Good`, `Book`, `Inaccuracy ?!`, `Mistake ?`, `Miss ✕`, `Blunder ??`).
-- Drag any piece on the board to test a "What if" move you considered during the game. Stockfish evaluates the branch immediately, and **Ask cAIssa** explains whether the idea holds up or how the opponent refutes it.
+- Enter any **Lichess or Chess.com username** (no login needed) or paste any **PGN or FEN** from Chess.com, Lichess, or over-the-board games to run local Stockfish 19 analysis with overall + **Opening / Middlegame / Endgame phase accuracy**, ACPL, clickable **critical moments**, a 1-click **AI Game Report**, live **clocks & time-trouble detection**, interactive advantage graph tooltips, **Copy FEN / Export annotated PGN**, and vector move quality badges (`Brilliant !!`, `Great !`, `Best ★`, `Excellent ✓`, `Good`, `Book`, `Inaccuracy ?!`, `Mistake ?`, `Miss ✕`, `Blunder ??`).
+- Drag any piece on the board (with an interactive 4-piece promotion picker on the 1st/8th rank) to test a "What if" move you considered during the game. Stockfish evaluates the branch immediately, and **Ask cAIssa** explains whether the idea holds up or how the opponent refutes it.
 - Save blunders and mistakes to your local **Mistake Notebook** (`~/.caissa/notebook/`, stored as plain Markdown with YAML frontmatter plus an auto-updated `patterns.md`, isolated from personal vaults). cAIssa summarizes your recurring mistake patterns back to the coach and runs spoiler-free **Board Drills** with spaced intervals (`1d → 3d → 7d → 14d`) that accept both the #1 engine move and sound alternatives verified by Stockfish.
 - Use the Lichess-style live analysis header to toggle Stockfish on or off, expand or collapse MultiPV lines (`1–5`), hover any line to preview its arrow, and tune arrow count (`0–5`), line count (`1–5`), and search depth (`d10–d20`).
 - Customize readability and visuals from the settings popover: switch between English and Spanish (auto-detected from your browser locale, defaulting to English), pick your target square highlight style (`Soft tint`, `Ring`, or `Corners`), scale Coach text (`Normal`, `Large`, `Extra`), choose between `Editorial` serif and `Clean Sans` reading fonts, and toggle reduced animations.
@@ -108,6 +108,8 @@ Click **Copy prompt** on any move. cAIssa finishes Stockfish analysis on that po
 | Key | Action |
 | --- | --- |
 | `←` / `→` | Previous / Next move (or Previous / Next step during a Coach walkthrough) |
+| `Space` / `Shift+Space` | Next / Previous key moment |
+| `E` | Explain current move with cAIssa |
 | `Home` / `↑` | Start position |
 | `End` / `↓` | Final move |
 | `F` | Flip board |
@@ -117,7 +119,7 @@ Click **Copy prompt** on any move. cAIssa finishes Stockfish analysis on that po
 
 ```bash
 npm run typecheck   # TypeScript strict check across src/, server/, and tests/
-npm test            # 50 Vitest tests (engine & worker recovery, streaming JSON coach & tool loop, EN/ES notation hover, knight arrows, local notebook & security guards, mocked providers, mock CLIs, WCAG 2.1 AA)
+npm test            # 53 Vitest tests (engine & worker recovery, Chess.com/FEN/PGN export, clocks & game summary, streaming JSON coach & tool loop, EN/ES notation hover, knight arrows, local notebook & security guards, mocked providers, mock CLIs, WCAG 2.1 AA)
 npm run build       # Production Vite bundle
 ```
 
