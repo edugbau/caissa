@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest';
+import {
+  annotationsToDrawShapes,
+  buildVerifiedLineBundle,
+  extractJsonObject,
+  formatVerifiedLinesForPrompt,
+  parseCoachOutput,
+  resolveStepBoardState,
+} from '../src/ai/coachSchema';
+import { parsePgnToGameData, SAMPLE_CLUB_GAME_PGN } from '../src/engine/lichess';
+import type { AnalyzedMove } from '../src/types/chess';
+
+function getEnrichedSampleMove(): AnalyzedMove {
+  const game = parsePgnToGameData(SAMPLE_CLUB_GAME_PGN, 'sample');
+  const base = game.moves[13]; // 7...Nxe4
+  return {
+    ...base,
+    bestMoveUci: 'b4d2',
+    bestMoveSan: 'Bxd2+',
+    topLinesBefore: [
+      {
+        multipv: 1,
+        score: { type: 'cp', value: 10 },
+        depth: 14,
+        pvUci: ['b4d2', 'b1d2', 'd7d5', 'e4d5'],
+        pvSan: ['Bxd2+', 'Nbxd2', 'd5', 'exd5'],
+      },
+    ],
+    refutationLine: {
+      multipv: 1,
+      score: { type: 'cp', value: 150 },
+      depth: 14,
+      pvUci: ['d2b4', 'c6b4', 'c4f7', 'e8f7', 'd1b3'],
+      pvSan: ['Bxb4', 'Nxb4', 'Bxf7+', 'Kxf7', 'Qb3+'],
+    },
+  };
+}
+
+describe('Structured JSON Coach schema & parser', () => {
+  it('extracts JSON even when wrapped in markdown fences or CLI preamble', () => {
+    const wrapped = `Here is your JSON:\n\`\`\`json\n{"headline":"Nxe4 drops f7.","tags":["Fork"]}\n\`\`\``;
+    const obj = extractJsonObject(wrapped);
+    expect(obj?.headline).toBe('Nxe4 drops f7.');
+  });
+
+  it('validates steps against verified Stockfish lines, clamps plies, and strips invalid squares', () => {
+    const move = getEnrichedSampleMove();
+    const bundle = buildVerifiedLineBundle(move);
+
+    const raw = JSON.stringify({
+      headline: 'Nxe4 runs into the f7 fork.',
+      tags: ['Double attack', 'Weak f7'],
+      steps: [
+        {
+          lineId: 'L_REF',
+          fromPly: 0,
+          toPly: 1,
+          caption: 'Trades bishops and lures the knight to b4.',
+          squares: [
+            ['b4', 'yellow'],
+            ['z9', 'red'], // invalid square -> must be dropped
+          ],
+          arrows: [
+            ['d2', 'b4', 'red'],
+            ['e4', 'e4', 'green'], // self-arrow -> must be dropped
+          ],
+        },
+        {
+          lineId: 'L_REF',
+          fromPly: 2,
+          toPly: 99, // out of bounds -> must clamp to 4
+          caption: 'Bxf7+ exposes the king so Qb3+ forks king and knight.',
+          arrows: [['b3', 'f7', 'green'], ['b3', 'b4', 'green']],
+          squares: [['f7', 'red']],
+        },
+        {
+          lineId: 'L_INVENTED', // invalid line ID -> must be dropped
+          fromPly: 0,
+          toPly: 1,
+          caption: 'Hallucinated line',
+        },
+      ],
+      betterPlan: {
+        lineId: 'L_BEST',
+        caption: 'Trade on d2 first and strike the center with d5.',
+      },
+      hint: 'Check what happens on f7 after the bishops come off.',
+      followUps: ['What if 8...Nxd2 instead?', 'Why not 10...d5?'],
+    });
+
+    const parsed = parseCoachOutput(raw, bundle);
+    expect(parsed.kind).toBe('structured');
+    if (parsed.kind !== 'structured') return;
+
+    expect(parsed.data.headline).toBe('Nxe4 runs into the f7 fork.');
+    expect(parsed.data.tags).toEqual(['Double attack', 'Weak f7']);
+    expect(parsed.data.steps).toHaveLength(2);
+    expect(parsed.data.steps[0].squares).toEqual([{ square: 'b4', color: 'yellow' }]);
+    expect(parsed.data.steps[0].arrows).toEqual([{ from: 'd2', to: 'b4', color: 'red' }]);
+    expect(parsed.data.steps[1].toPly).toBe(4); // clamped cleanly
+    expect(parsed.data.betterPlan?.lineId).toBe('L_BEST');
+    expect(parsed.data.followUps).toHaveLength(2);
+
+    // Replay step 2 on chess.js and verify resulting board position & shapes
+    const resolved = resolveStepBoardState(parsed.data.steps[1], bundle);
+    expect(resolved).not.toBeNull();
+    expect(resolved?.lastFrom).toBe('d1');
+    expect(resolved?.lastTo).toBe('b3');
+    expect(resolved?.movesLabel).toContain('Bxf7+');
+    expect(resolved?.movesLabel).toContain('Qb3+');
+    expect(resolved?.shapes).toHaveLength(3); // 1 square + 2 arrows
+  });
+
+  it('detects evaluate_moves tool calls and falls back cleanly on plain text', () => {
+    const move = getEnrichedSampleMove();
+    const bundle = buildVerifiedLineBundle(move);
+
+    const toolRes = parseCoachOutput(
+      '{"tool":"evaluate_moves","from":"before","moves":["Bxd2+","Nbxd2"]}',
+      bundle
+    );
+    expect(toolRes.kind).toBe('tool_call');
+    if (toolRes.kind === 'tool_call') {
+      expect(toolRes.call.from).toBe('before');
+      expect(toolRes.call.moves).toEqual(['Bxd2+', 'Nbxd2']);
+    }
+
+    const fallback = parseCoachOutput('Just plain text from a small model.', bundle);
+    expect(fallback.kind).toBe('text');
+  });
+
+  it('formats verified Stockfish lines with 0-based indices and builds Chessground shapes', () => {
+    const move = getEnrichedSampleMove();
+    const bundle = buildVerifiedLineBundle(move);
+    const text = formatVerifiedLinesForPrompt(bundle);
+    expect(text).toContain('L_REF');
+    expect(text).toContain('[0]Bxb4');
+    expect(text).toContain('L_BEST');
+    expect(text).toContain('[0]Bxd2+');
+
+    const shapes = annotationsToDrawShapes(
+      [{ from: 'b3', to: 'f7', color: 'green' }],
+      [{ square: 'f7', color: 'red' }]
+    );
+    expect(shapes).toHaveLength(2);
+    expect(shapes[0]).toEqual({ orig: 'f7', brush: 'red' });
+    expect(shapes[1].orig).toBe('b3');
+    expect(shapes[1].dest).toBe('f7');
+  });
+});

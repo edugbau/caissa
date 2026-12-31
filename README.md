@@ -7,7 +7,7 @@ Chess game review with local Stockfish 19 (WASM) and an AI coach connected to yo
 ![Stockfish 19 WASM](https://img.shields.io/badge/Engine-Stockfish_19_NNUE_(WASM)-1f5c3a?style=flat-square)
 ![WCAG 2.1 AA](https://img.shields.io/badge/Accessibility-WCAG_2.1_AA-2563a6?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178c6?style=flat-square)
-![Tests](https://img.shields.io/badge/Tests-32_Passing-166534?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-37_Passing-166534?style=flat-square)
 ![License: MIT](https://img.shields.io/badge/License-MIT-524f48?style=flat-square)
 
 <br />
@@ -97,7 +97,7 @@ Click **Copy prompt** on any move. cAIssa finishes Stockfish analysis on that po
 
 ```bash
 npm run typecheck   # TypeScript strict check across src/, server/, and tests/
-npm test            # 32 Vitest tests (engine, mocked providers, mock CLI executables, WCAG 2.1 AA contrast)
+npm test            # 37 Vitest tests (engine, structured JSON coach & tool loop, mocked providers, mock CLIs, WCAG 2.1 AA)
 npm run build       # Production Vite bundle
 ```
 

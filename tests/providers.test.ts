@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AIConfig } from '../src/types/chess';
 import {
+  coachFollowUpStructured,
   fetchLocalCliStatus,
   streamCoachFollowUp,
   streamMoveExplanation,
@@ -315,6 +316,62 @@ describe('AI Provider adapters (mocked fetch)', () => {
     expect(sentBody.cli).toBe('claude');
     expect(sentBody.messages[1].content).toContain('Bxd2+');
     expect(sentBody.messages[1].content).toContain('Nbxd2');
+  });
+
+  it('executes the 1-step Stockfish evaluate_moves tool loop during follow-up chat', async () => {
+    // 1st LLM response requests Stockfish evaluation of an unanalyzed alternative move
+    fetchMock.mockResolvedValueOnce(
+      makeSseResponse([
+        'data: {"delta":"{\\"tool\\":\\"evaluate_moves\\",\\"from\\":\\"before\\",\\"moves\\":[\\"Bxd2+\\"]}"}\n\n',
+        'data: [DONE]\n\n',
+      ])
+    );
+    // 2nd LLM response returns the grounded structured JSON answer with arrows
+    fetchMock.mockResolvedValueOnce(
+      makeSseResponse([
+        'data: {"delta":"{\\"reply\\":\\"7...Bxd2+ stays equal because White has no f7 fork.\\",\\"arrows\\":[[\\"b4\\",\\"d2\\",\\"green\\"]],\\"squares\\":[[\\"f7\\",\\"green\\"]],\\"followUps\\":[\\"What after 8.Nbxd2?\\"]}"}\n\n',
+        'data: [DONE]\n\n',
+      ])
+    );
+
+    const toolEvents: string[][] = [];
+    const result = await coachFollowUpStructured({
+      config: {
+        provider: 'local-cli',
+        localCli: 'agy',
+        apiKey: '',
+        model: 'gemini-helium-low',
+        baseUrl: '/api/local-cli',
+        playerElo: 1200,
+        language: 'en',
+      },
+      game,
+      move,
+      history: [],
+      question: 'What if I play 7...Bxd2+ instead?',
+      onToolRunning: (moves) => toolEvents.push(moves),
+      analyzeFenFn: async () => [
+        {
+          multipv: 1,
+          score: { type: 'cp', value: 12 },
+          depth: 13,
+          pvUci: ['b1d2', 'd7d5'],
+          pvSan: ['Nbxd2', 'd5'],
+        },
+      ],
+    });
+
+    expect(toolEvents).toEqual([['Bxd2+']]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Second call must include the Stockfish-verified tool result
+    const secondBody = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
+    const lastUserMsg = secondBody.messages[secondBody.messages.length - 1].content;
+    expect(lastUserMsg).toContain('TOOL RESULT (evaluate_moves verified by Stockfish 19)');
+    expect(lastUserMsg).toContain('Nbxd2');
+
+    expect(result.structured?.reply).toContain('7...Bxd2+');
+    expect(result.structured?.arrows).toEqual([{ from: 'b4', to: 'd2', color: 'green' }]);
+    expect(result.structured?.squares).toEqual([{ square: 'f7', color: 'green' }]);
   });
 
   it('handles /api/local-cli/status gracefully when bridge is unavailable', async () => {
