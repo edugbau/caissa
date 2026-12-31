@@ -19,7 +19,7 @@ import type {
   GameData,
   Score,
 } from './types/chess';
-import { computeSideAccuracy, formatScore } from './engine/classification';
+import { computeSideAccuracy, formatScore, scoreToSideWinProb } from './engine/classification';
 import { parsePgnToGameData, SAMPLE_CLUB_GAME_PGN } from './engine/lichess';
 import {
   analyzeFullGameWithStockfish,
@@ -37,12 +37,12 @@ import {
 } from './ai/aiCoach';
 import {
   annotationsToDrawShapes,
-  buildVerifiedLineBundle,
   resolveStepBoardState,
   type BoardAnnotationArrow,
   type BoardAnnotationSquare,
   type CoachStep,
   type StructuredCoachResponse,
+  type VerifiedLineBundle,
 } from './ai/coachSchema';
 import {
   applyLanguageToDocument,
@@ -76,6 +76,7 @@ import {
   type BoardOverlayPreview,
 } from './components/board/ChessBoardPanel';
 import { ReviewPanel } from './components/review/ReviewPanel';
+import { DrillPanel } from './components/review/DrillPanel';
 import { SettingsPopover } from './components/modals/SettingsPopover';
 import { ImportModal } from './components/modals/ImportModal';
 import { AISettingsModal } from './components/modals/AISettingsModal';
@@ -106,12 +107,20 @@ interface DrillSessionState {
   queue: MistakeEntry[];
   index: number;
   status: 'solving' | 'solved' | 'revealed';
+  checking: boolean;
   feedback: string | null;
   hintVisible: boolean;
   displayFen: string;
   lastFrom: string | null;
   lastTo: string | null;
   resetNonce: number;
+}
+
+interface ActiveWalkthroughState {
+  keyPrefix: string;
+  steps: CoachStep[];
+  index: number;
+  bundle: VerifiedLineBundle;
 }
 
 export function App() {
@@ -175,6 +184,7 @@ export function App() {
   const [coachError, setCoachError] = useState<string | null>(null);
   const [coachShapes, setCoachShapes] = useState<DrawShape[]>([]);
   const [activeStepKey, setActiveStepKey] = useState<string | null>(null);
+  const [activeWalkthrough, setActiveWalkthrough] = useState<ActiveWalkthroughState | null>(null);
   const coachAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -236,16 +246,19 @@ export function App() {
     const cached = getCachedExplanation(cacheKey);
     if (cached) {
       let structured: StructuredCoachResponse | undefined;
+      let lineBundle: VerifiedLineBundle | undefined;
       let content = cached;
       try {
         const parsed = JSON.parse(cached) as {
           __caissa_v2?: boolean;
           rawText?: string;
           structured?: StructuredCoachResponse;
+          lineBundle?: VerifiedLineBundle;
         };
         if (parsed && parsed.__caissa_v2) {
           content = parsed.rawText ?? '';
           structured = parsed.structured;
+          lineBundle = parsed.lineBundle;
         }
       } catch {
         // Legacy plain-text cached entry
@@ -256,6 +269,7 @@ export function App() {
           role: 'assistant',
           content,
           structured,
+          lineBundle,
           createdAt: 0,
         },
       ];
@@ -291,6 +305,7 @@ export function App() {
   const clearCoachOverlay = useCallback(() => {
     setCoachShapes([]);
     setActiveStepKey(null);
+    setActiveWalkthrough(null);
     setExploration((prev) => (prev?.mode === 'coach' ? null : prev));
   }, []);
 
@@ -320,6 +335,7 @@ export function App() {
       setHoveredPvUci(null);
       setCoachShapes([]);
       setActiveStepKey(null);
+      setActiveWalkthrough(null);
       stopCoachStream();
       setCoachError(null);
       setCurrentPly(clamped);
@@ -327,7 +343,32 @@ export function App() {
     [game.moves, currentPly, prefs.soundEnabled, stopCoachStream]
   );
 
-  // Keyboard navigation
+  const applyWalkthroughStep = useCallback(
+    (keyPrefix: string, steps: CoachStep[], index: number, bundle: VerifiedLineBundle) => {
+      const step = steps[index];
+      if (!step) return;
+      const resolved = resolveStepBoardState(step, bundle);
+      if (!resolved) return;
+
+      if (prefs.soundEnabled) playChessSound('move');
+      setHoveredPvUci(null);
+      setActiveStepKey(`${keyPrefix}:${index}`);
+      setActiveWalkthrough({ keyPrefix, steps, index, bundle });
+      setCoachShapes(resolved.shapes);
+      setExploration({
+        mode: 'coach',
+        baseFen: bundle[step.lineId]?.startFen ?? currentMove?.fenAfter ?? game.initialFen,
+        fenAfter: resolved.fen,
+        label: resolved.movesLabel,
+        from: resolved.lastFrom,
+        to: resolved.lastTo,
+        initialScore: resolved.score,
+      });
+    },
+    [prefs.soundEnabled, currentMove?.fenAfter, game.initialFen]
+  );
+
+  // Keyboard navigation (also steps through active Coach walkthrough with ←/→ and exits with Esc)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (importOpen || settingsOpen || notebookOpen || drillSession) return;
@@ -339,6 +380,37 @@ export function App() {
           target.isContentEditable)
       ) {
         return;
+      }
+      if (activeWalkthrough) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          clearCoachOverlay();
+          return;
+        }
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          if (activeWalkthrough.index > 0) {
+            applyWalkthroughStep(
+              activeWalkthrough.keyPrefix,
+              activeWalkthrough.steps,
+              activeWalkthrough.index - 1,
+              activeWalkthrough.bundle
+            );
+          }
+          return;
+        }
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          if (activeWalkthrough.index + 1 < activeWalkthrough.steps.length) {
+            applyWalkthroughStep(
+              activeWalkthrough.keyPrefix,
+              activeWalkthrough.steps,
+              activeWalkthrough.index + 1,
+              activeWalkthrough.bundle
+            );
+          }
+          return;
+        }
       }
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
@@ -358,7 +430,18 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentPly, game.moves.length, handleGoToPly, importOpen, settingsOpen, notebookOpen, drillSession]);
+  }, [
+    currentPly,
+    game.moves.length,
+    handleGoToPly,
+    importOpen,
+    settingsOpen,
+    notebookOpen,
+    drillSession,
+    activeWalkthrough,
+    clearCoachOverlay,
+    applyWalkthroughStep,
+  ]);
 
   // Lichess-style live Stockfish analysis on the EXACT `displayFen` currently on the board.
   // Debounced slightly (140ms) so fast move scrubbing stays silky-smooth at 60fps.
@@ -398,15 +481,22 @@ export function App() {
           setLiveAnalysis({ fen: displayFen, lines });
           setIsEngineThinking(false);
 
-          // Cache computed refutation / next-move lines onto the game move cleanly
-          if (!exploration && lines.length > 0) {
+          // Cache computed refutation / next-move lines only when missing or strictly deeper
+          if (!exploration && !drillSession && lines.length > 0) {
             setGame((prev) => {
               if (prev.id !== game.id) return prev;
               const nextMoves = prev.moves.map((m) => {
-                if (m.fenAfter === displayFen) {
+                if (
+                  m.fenAfter === displayFen &&
+                  (!m.refutationLine || lines[0].depth > m.refutationLine.depth)
+                ) {
                   return { ...m, refutationLine: lines[0] };
                 }
-                if (m.fenBefore === displayFen) {
+                if (
+                  m.fenBefore === displayFen &&
+                  (m.topLinesBefore.length === 0 ||
+                    lines[0].depth > (m.topLinesBefore[0]?.depth ?? 0))
+                ) {
                   return {
                     ...m,
                     topLinesBefore: lines,
@@ -484,6 +574,7 @@ export function App() {
     setHoveredPvUci(null);
     setCoachShapes([]);
     setActiveStepKey(null);
+    setActiveWalkthrough(null);
     stopCoachStream();
     setCoachError(null);
     setGame(newGame);
@@ -531,6 +622,9 @@ export function App() {
       if (!lastFrom) return;
       if (prefs.soundEnabled) playChessSound('move');
       setHoveredPvUci(null);
+      setCoachShapes([]);
+      setActiveStepKey(null);
+      setActiveWalkthrough(null);
       setExploration({
         mode: 'pv',
         baseFen: fenStart,
@@ -551,6 +645,7 @@ export function App() {
     setExploration(null);
     setHoveredPvUci(null);
     setActiveStepKey(null);
+    setActiveWalkthrough(null);
     setCoachShapes([]);
     stopCoachStream();
     setOrientation(first.side === 'w' ? 'white' : 'black');
@@ -558,6 +653,7 @@ export function App() {
       queue: entries,
       index: 0,
       status: 'solving',
+      checking: false,
       feedback: null,
       hintVisible: false,
       displayFen: first.fenBefore,
@@ -611,6 +707,7 @@ export function App() {
       queue: drillSession.queue,
       index: nextIdx,
       status: 'solving',
+      checking: false,
       feedback: null,
       hintVisible: false,
       displayFen: nextEntry.fenBefore,
@@ -688,7 +785,7 @@ export function App() {
 
   const handleUserMove = (from: string, to: string) => {
     if (drillSession) {
-      if (drillSession.status !== 'solving') return;
+      if (drillSession.status !== 'solving' || drillSession.checking) return;
       const entry = drillSession.queue[drillSession.index];
       try {
         const chess = new Chess(entry.fenBefore);
@@ -700,6 +797,9 @@ export function App() {
         const move = chess.move({ from, to, promotion });
         if (!move) return;
         const playedUci = `${move.from}${move.to}${move.promotion ?? ''}`;
+        const afterFen = chess.fen();
+
+        // 1. Exact Stockfish #1 move -> instant solve!
         if (playedUci === entry.bestMoveUci || move.san === entry.bestMoveSan) {
           if (prefs.soundEnabled) playChessSound('brilliant');
           setCoachShapes(
@@ -711,24 +811,103 @@ export function App() {
           setDrillSession({
             ...drillSession,
             status: 'solved',
+            checking: false,
             feedback: t.notebook.drillSolved(entry.bestMoveSan),
-            displayFen: chess.fen(),
+            displayFen: afterFen,
             lastFrom: move.from,
             lastTo: move.to,
           });
           void recordMistakePractice(entry.id, true).then(setNotebook);
-        } else {
+          return;
+        }
+
+        // 2. Repeated the exact original blunder -> immediate specific nudge!
+        if (playedUci === entry.playedUci || move.san === entry.playedSan) {
           if (prefs.soundEnabled) playChessSound('blunder');
-          // Reset piece back to fenBefore and let user retry
           setDrillSession({
             ...drillSession,
-            feedback: t.notebook.drillWrong(move.san),
+            checking: false,
+            feedback: t.notebook.drillRepeatedBlunder(move.san),
             displayFen: entry.fenBefore,
             lastFrom: null,
             lastTo: null,
             resetNonce: drillSession.resetNonce + 1,
           });
+          return;
         }
+
+        // 3. Another legal move -> fast Stockfish check so equally sound moves are accepted!
+        setDrillSession((prev) =>
+          prev ? { ...prev, checking: true, feedback: null, displayFen: afterFen } : null
+        );
+        const expectedEntryId = entry.id;
+        void (async () => {
+          try {
+            const engine = getStockfishEngine();
+            const [beforeLines, attemptLines] = await Promise.all([
+              engine.analyzePosition(entry.fenBefore, { depth: 10, multipv: 1 }),
+              engine.analyzePosition(afterFen, { depth: 10, multipv: 1 }),
+            ]);
+            const beforeScore = beforeLines[0]?.score ?? null;
+            const attemptScore = attemptLines[0]?.score ?? null;
+            const winBefore = beforeScore ? scoreToSideWinProb(beforeScore, entry.side) : 50;
+            const winAfter = attemptScore ? scoreToSideWinProb(attemptScore, entry.side) : 0;
+            const loss = Math.max(0, winBefore - winAfter);
+            const isSound = loss <= 5.0;
+
+            setDrillSession((prev) => {
+              if (!prev || prev.queue[prev.index]?.id !== expectedEntryId) return prev;
+              if (isSound) {
+                if (prefs.soundEnabled) playChessSound('brilliant');
+                const bestFrom = entry.bestMoveUci.slice(0, 2);
+                const bestTo = entry.bestMoveUci.slice(2, 4);
+                setCoachShapes(
+                  annotationsToDrawShapes(
+                    [
+                      { from: move.from, to: move.to, color: 'green' },
+                      { from: bestFrom, to: bestTo, color: 'blue' },
+                    ],
+                    [{ square: move.to, color: 'green' }]
+                  )
+                );
+                void recordMistakePractice(entry.id, true).then(setNotebook);
+                return {
+                  ...prev,
+                  status: 'solved',
+                  checking: false,
+                  feedback: t.notebook.drillGoodAlt(move.san, entry.bestMoveSan),
+                  displayFen: afterFen,
+                  lastFrom: move.from,
+                  lastTo: move.to,
+                };
+              }
+              if (prefs.soundEnabled) playChessSound('blunder');
+              return {
+                ...prev,
+                checking: false,
+                feedback: t.notebook.drillWrong(move.san, formatScore(attemptScore)),
+                displayFen: entry.fenBefore,
+                lastFrom: null,
+                lastTo: null,
+                resetNonce: prev.resetNonce + 1,
+              };
+            });
+          } catch {
+            setDrillSession((prev) =>
+              prev && prev.queue[prev.index]?.id === expectedEntryId
+                ? {
+                    ...prev,
+                    checking: false,
+                    feedback: t.notebook.drillWrong(move.san),
+                    displayFen: entry.fenBefore,
+                    lastFrom: null,
+                    lastTo: null,
+                    resetNonce: prev.resetNonce + 1,
+                  }
+                : prev
+            );
+          }
+        })();
       } catch {
         // ignore illegal drill move
       }
@@ -749,6 +928,9 @@ export function App() {
       }
 
       setHoveredPvUci(null);
+      setCoachShapes([]);
+      setActiveStepKey(null);
+      setActiveWalkthrough(null);
       setExploration({
         mode: 'whatif',
         baseFen,
@@ -835,20 +1017,25 @@ export function App() {
             ...prev,
             [chatKey]: list.map((m) =>
               m.id === assistantMsgId
-                ? { ...m, content: result.rawText, structured: result.structured }
+                ? {
+                    ...m,
+                    content: result.rawText,
+                    structured: result.structured,
+                    lineBundle: result.lineBundle,
+                  }
                 : m
             ),
           };
         });
 
-        // Paint top-level pedagogical annotations immediately if provided
+        // If this move is already saved in the notebook, enrich its note with the Coach's tags, headline, betterPlan & hint!
         if (result.structured) {
-          const shapes = annotationsToDrawShapes(
-            result.structured.arrows,
-            result.structured.squares
-          );
-          if (shapes.length > 0) {
-            setCoachShapes(shapes);
+          const savedId = makeMistakeId(game.id, enriched.ply);
+          if (notebook.entries.some((e) => e.id === savedId)) {
+            const updatedEntry = buildMistakeEntryFromMove(game, enriched, result.structured);
+            if (updatedEntry) {
+              void saveMistakeEntries([updatedEntry]).then(setNotebook);
+            }
           }
         }
 
@@ -858,6 +1045,7 @@ export function App() {
             __caissa_v2: true,
             rawText: result.rawText,
             structured: result.structured,
+            lineBundle: result.lineBundle,
           })
         );
       }
@@ -959,20 +1147,16 @@ export function App() {
             ...prev,
             [chatKey]: list.map((m) =>
               m.id === assistantMsgId
-                ? { ...m, content: result.rawText, structured: result.structured }
+                ? {
+                    ...m,
+                    content: result.rawText,
+                    structured: result.structured,
+                    lineBundle: result.lineBundle,
+                  }
                 : m
             ),
           };
         });
-        if (result.structured) {
-          const shapes = annotationsToDrawShapes(
-            result.structured.arrows,
-            result.structured.squares
-          );
-          if (shapes.length > 0) {
-            setCoachShapes(shapes);
-          }
-        }
       }
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
@@ -1019,29 +1203,19 @@ export function App() {
     }
   };
 
-  const handleActivateCoachStep = (stepKey: string, step: CoachStep) => {
+  const handleActivateCoachStep = (
+    stepKey: string,
+    steps: CoachStep[],
+    index: number,
+    bundle: VerifiedLineBundle
+  ) => {
     if (!currentMove) return;
     if (activeStepKey === stepKey) {
       clearCoachOverlay();
       return;
     }
-    const bundle = buildVerifiedLineBundle(currentMove);
-    const resolved = resolveStepBoardState(step, bundle);
-    if (!resolved) return;
-
-    if (prefs.soundEnabled) playChessSound('move');
-    setHoveredPvUci(null);
-    setActiveStepKey(stepKey);
-    setCoachShapes(resolved.shapes);
-    setExploration({
-      mode: 'coach',
-      baseFen: bundle[step.lineId]?.startFen ?? currentMove.fenAfter,
-      fenAfter: resolved.fen,
-      label: resolved.movesLabel,
-      from: resolved.lastFrom,
-      to: resolved.lastTo,
-      initialScore: resolved.score,
-    });
+    const keyPrefix = stepKey.replace(/:\d+$/, '');
+    applyWalkthroughStep(keyPrefix, steps, index, bundle);
   };
 
   const handleShowAnnotations = (
@@ -1049,6 +1223,7 @@ export function App() {
     squares: BoardAnnotationSquare[]
   ) => {
     setActiveStepKey(null);
+    setActiveWalkthrough(null);
     setExploration((prev) => (prev?.mode === 'coach' ? null : prev));
     setCoachShapes(annotationsToDrawShapes(arrows, squares));
   };
@@ -1074,18 +1249,10 @@ export function App() {
         return {
           index: drillSession.index,
           total: drillSession.queue.length,
-          moveLabel: `${entry.moveNumber}${entry.side === 'w' ? '.' : '...'}${entry.playedSan}`,
+          side: entry.side,
           opening: entry.opening,
           status: drillSession.status,
-          feedback: drillSession.feedback,
-          hint: entry.hint,
-          hintVisible: drillSession.hintVisible,
           resetNonce: drillSession.resetNonce,
-          caption: entry.betterPlanCaption || entry.headline,
-          onShowHint: () =>
-            setDrillSession((prev) => (prev ? { ...prev, hintVisible: true } : null)),
-          onRevealSolution: handleDrillReveal,
-          onNext: handleDrillNext,
           onExit: () => {
             setDrillSession(null);
             setCoachShapes([]);
@@ -1113,6 +1280,28 @@ export function App() {
           to: exploration.to,
           evalScore: syncedLiveLines[0]?.score ?? exploration.initialScore,
           loading: prefs.engineEnabled && isEngineThinking && syncedLiveLines.length === 0,
+          stepIndex: activeWalkthrough?.index,
+          stepTotal: activeWalkthrough?.steps.length,
+          onPrevStep:
+            activeWalkthrough && activeWalkthrough.index > 0
+              ? () =>
+                  applyWalkthroughStep(
+                    activeWalkthrough.keyPrefix,
+                    activeWalkthrough.steps,
+                    activeWalkthrough.index - 1,
+                    activeWalkthrough.bundle
+                  )
+              : undefined,
+          onNextStep:
+            activeWalkthrough && activeWalkthrough.index + 1 < activeWalkthrough.steps.length
+              ? () =>
+                  applyWalkthroughStep(
+                    activeWalkthrough.keyPrefix,
+                    activeWalkthrough.steps,
+                    activeWalkthrough.index + 1,
+                    activeWalkthrough.bundle
+                  )
+              : undefined,
         }
       : null;
 
@@ -1339,6 +1528,7 @@ export function App() {
               setHoveredPvUci(null);
               setCoachShapes([]);
               setActiveStepKey(null);
+              setActiveWalkthrough(null);
             }}
             onAskAboutWhatIf={handleAskAboutWhatIf}
             onGoToPly={handleGoToPly}
@@ -1348,43 +1538,63 @@ export function App() {
         </section>
 
         <section className="h-[640px] lg:sticky lg:top-[68px] lg:h-[calc(100vh-88px)]">
-          <ReviewPanel
-            lang={lang}
-            isDarkTheme={THEMES[theme].isDark}
-            game={game}
-            currentPly={currentPly}
-            currentMove={currentMove}
-            displayFen={displayFen}
-            displayScore={displayScore}
-            liveEngineLines={prefs.engineEnabled ? syncedLiveLines : []}
-            isEngineThinking={isEngineThinking}
-            prefs={prefs}
-            onToggleEngine={(engineEnabled) =>
-              handlePrefsChange({ ...prefs, engineEnabled })
-            }
-            onOpenPopoverSettings={() => setPopoverOpen((o) => !o)}
-            onHoverPvMove={setHoveredPvUci}
-            aiConfig={aiConfig}
-            messages={currentMessages}
-            coachStatus={coachStatus}
-            coachToolLabel={coachToolLabel}
-            coachError={coachError}
-            activeStepKey={activeStepKey}
-            hasActiveCoachAnnotations={coachShapes.length > 0 || activeStepKey !== null}
-            isCurrentMoveSaved={isCurrentMoveSaved}
-            isSavingMistake={isSavingMistake}
-            onSaveCurrentMove={() => void handleSaveCurrentMoveToNotebook()}
-            onSelectPly={handleGoToPly}
-            onPreviewPvStep={handlePreviewPvStep}
-            onActivateCoachStep={handleActivateCoachStep}
-            onShowAnnotations={handleShowAnnotations}
-            onClearAnnotations={clearCoachOverlay}
-            onExplainMove={handleExplainMove}
-            onCopyPrompt={handleCopyPrompt}
-            onSendQuestion={(q) => void handleSendQuestion(q)}
-            onStopStreaming={stopCoachStream}
-            onOpenAiSettings={() => setSettingsOpen(true)}
-          />
+          {drillSession ? (
+            <DrillPanel
+              lang={lang}
+              entry={drillSession.queue[drillSession.index]}
+              index={drillSession.index}
+              total={drillSession.queue.length}
+              status={drillSession.status}
+              checking={drillSession.checking}
+              feedback={drillSession.feedback}
+              hintVisible={drillSession.hintVisible}
+              onShowHint={() =>
+                setDrillSession((prev) => (prev ? { ...prev, hintVisible: true } : null))
+              }
+              onRevealSolution={handleDrillReveal}
+              onNext={handleDrillNext}
+              onExit={() => {
+                setDrillSession(null);
+                setCoachShapes([]);
+              }}
+            />
+          ) : (
+            <ReviewPanel
+              lang={lang}
+              isDarkTheme={THEMES[theme].isDark}
+              game={game}
+              currentPly={currentPly}
+              currentMove={currentMove}
+              displayFen={displayFen}
+              displayScore={displayScore}
+              liveEngineLines={prefs.engineEnabled ? syncedLiveLines : []}
+              isEngineThinking={isEngineThinking}
+              prefs={prefs}
+              onToggleEngine={(engineEnabled) =>
+                handlePrefsChange({ ...prefs, engineEnabled })
+              }
+              onOpenPopoverSettings={() => setPopoverOpen((o) => !o)}
+              onHoverPvMove={setHoveredPvUci}
+              aiConfig={aiConfig}
+              messages={currentMessages}
+              coachStatus={coachStatus}
+              coachToolLabel={coachToolLabel}
+              coachError={coachError}
+              activeStepKey={activeStepKey}
+              isCurrentMoveSaved={isCurrentMoveSaved}
+              isSavingMistake={isSavingMistake}
+              onSaveCurrentMove={() => void handleSaveCurrentMoveToNotebook()}
+              onSelectPly={handleGoToPly}
+              onPreviewPvStep={handlePreviewPvStep}
+              onActivateCoachStep={handleActivateCoachStep}
+              onShowAnnotations={handleShowAnnotations}
+              onExplainMove={handleExplainMove}
+              onCopyPrompt={handleCopyPrompt}
+              onSendQuestion={(q) => void handleSendQuestion(q)}
+              onStopStreaming={stopCoachStream}
+              onOpenAiSettings={() => setSettingsOpen(true)}
+            />
+          )}
         </section>
       </main>
 

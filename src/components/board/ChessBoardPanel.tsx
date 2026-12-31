@@ -9,9 +9,7 @@ import {
   ChevronLast,
   ChevronLeft,
   ChevronRight,
-  Eye,
   FlipVertical2,
-  Lightbulb,
   RotateCcw,
   Sparkles,
   Target,
@@ -29,22 +27,20 @@ export interface BoardOverlayPreview {
   to: string;
   evalScore: Score | null;
   loading: boolean;
+  caption?: string;
+  stepIndex?: number;
+  stepTotal?: number;
+  onPrevStep?: () => void;
+  onNextStep?: () => void;
 }
 
 export interface BoardDrillView {
   index: number;
   total: number;
-  moveLabel: string;
+  side: 'w' | 'b';
   opening?: string;
   status: 'solving' | 'solved' | 'revealed';
-  feedback: string | null;
-  hint?: string;
-  hintVisible: boolean;
   resetNonce?: number;
-  caption?: string;
-  onShowHint: () => void;
-  onRevealSolution: () => void;
-  onNext: () => void;
   onExit: () => void;
 }
 
@@ -351,45 +347,13 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
 
   return (
     <div className="caissa-board-column mx-auto flex flex-col gap-2.5 lg:mx-0">
-      {/* Top player strip */}
-      <div className="flex items-center justify-between px-0.5 text-sm">
-        <div className="flex items-center gap-2">
-          <span
-            aria-hidden="true"
-            className="h-3 w-3 rounded-[2px]"
-            style={{
-              backgroundColor: orientation === 'white' ? '#1c1917' : '#ffffff',
-              border: '1px solid var(--border-strong)',
-            }}
-          />
-          <span className="font-semibold tracking-tight">{topPlayer.name}</span>
-          {topPlayer.rating && (
-            <span className="font-mono-num text-xs" style={{ color: 'var(--text-muted)' }}>
-              {topPlayer.rating}
-            </span>
-          )}
-        </div>
-        {topAcc !== null && (
-          <span className="font-mono-num text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-            {topAcc.toFixed(1)}%
-          </span>
-        )}
-      </div>
-
-      {/* Live Blunder Drill banner */}
-      {drillView && (
-        <div
-          className="space-y-2 px-3 py-2.5 text-xs"
-          style={{
-            backgroundColor: 'var(--surface)',
-            border: '1px solid var(--highlight)',
-            borderRadius: 'var(--radius)',
-          }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
+      {/* Fixed-height top bar (h-9): NEVER shifts the chessboard vertically when switching modes */}
+      <div className="flex h-9 items-center justify-between gap-2 px-0.5 text-sm">
+        {drillView ? (
+          <>
+            <div className="flex min-w-0 items-center gap-2">
               <span
-                className="font-mono-num px-1.5 py-0.5 text-[10px] font-bold tracking-wider uppercase"
+                className="font-mono-num shrink-0 px-1.5 py-0.5 text-[10px] font-bold tracking-wider uppercase"
                 style={{
                   backgroundColor: 'var(--accent)',
                   color: 'var(--accent-fg)',
@@ -398,163 +362,146 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
               >
                 {t.notebook.drillTag(drillView.index, drillView.total)}
               </span>
-              <span className="font-semibold">
-                {t.notebook.drillPrompt(drillView.moveLabel)}
+              <span className="truncate font-semibold tracking-tight">
+                {t.notebook.drillPlayingAs(drillView.side === 'w' ? 'white' : 'black')}
               </span>
-              {drillView.opening && (
-                <span style={{ color: 'var(--text-muted)' }}>· {drillView.opening}</span>
+            </div>
+            {drillView.opening && (
+              <span className="truncate text-xs" style={{ color: 'var(--text-muted)' }}>
+                {drillView.opening}
+              </span>
+            )}
+          </>
+        ) : overlayPreview ? (
+          <div
+            className="flex h-9 w-full items-center justify-between gap-2 px-2.5 text-xs"
+            style={{
+              backgroundColor: 'var(--surface)',
+              border:
+                overlayPreview.mode === 'coach'
+                  ? '1px solid var(--highlight)'
+                  : '1px solid var(--border-strong)',
+              borderRadius: 'var(--radius)',
+            }}
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                className="font-mono-num shrink-0 text-[10px] font-bold tracking-wider uppercase"
+                style={{ color: 'var(--highlight)' }}
+              >
+                {overlayPreview.mode === 'whatif'
+                  ? t.board.whatIfTag
+                  : overlayPreview.mode === 'coach'
+                    ? overlayPreview.stepTotal
+                      ? `${t.review.stepLabel(overlayPreview.stepIndex ?? 0)}/${overlayPreview.stepTotal}`
+                      : t.review.walkthroughBanner
+                    : t.board.pvTag}
+              </span>
+              <span className="font-mono-num truncate font-semibold">{overlayPreview.label}</span>
+              {overlayPreview.mode !== 'coach' && (
+                <span
+                  className="font-mono-num shrink-0 text-[11px]"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {overlayPreview.loading ? t.board.calculating : formatScore(overlayPreview.evalScore)}
+                </span>
               )}
             </div>
-            <div className="flex items-center gap-1.5">
-              {drillView.status === 'solving' && drillView.hint && !drillView.hintVisible && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              {overlayPreview.mode === 'coach' &&
+                overlayPreview.stepTotal &&
+                overlayPreview.stepTotal > 1 && (
+                  <div className="flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={overlayPreview.onPrevStep}
+                      disabled={(overlayPreview.stepIndex ?? 0) <= 0}
+                      className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded transition hover:opacity-80 disabled:cursor-default disabled:opacity-35"
+                      style={{
+                        backgroundColor: 'var(--surface-2)',
+                        color: 'var(--text)',
+                      }}
+                      title={t.review.stepPrevTitle}
+                      aria-label={t.review.stepPrevTitle}
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={overlayPreview.onNextStep}
+                      disabled={(overlayPreview.stepIndex ?? 0) >= overlayPreview.stepTotal - 1}
+                      className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded transition hover:opacity-80 disabled:cursor-default disabled:opacity-35"
+                      style={{
+                        backgroundColor: 'var(--surface-2)',
+                        color: 'var(--text)',
+                      }}
+                      title={t.review.stepNextTitle}
+                      aria-label={t.review.stepNextTitle}
+                    >
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+              {overlayPreview.mode === 'whatif' && (
                 <button
                   type="button"
-                  onClick={drillView.onShowHint}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium transition hover:opacity-80"
-                  style={{
-                    backgroundColor: 'var(--surface-2)',
-                    color: 'var(--highlight)',
-                    borderRadius: 'var(--radius)',
-                  }}
-                >
-                  <Lightbulb className="h-3 w-3" />
-                  {t.notebook.drillHintBtn}
-                </button>
-              )}
-              {drillView.status === 'solving' && (
-                <button
-                  type="button"
-                  onClick={drillView.onRevealSolution}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium transition hover:opacity-80"
-                  style={{
-                    backgroundColor: 'var(--surface-2)',
-                    color: 'var(--text)',
-                    borderRadius: 'var(--radius)',
-                  }}
-                >
-                  <Eye className="h-3 w-3" />
-                  {t.notebook.drillRevealBtn}
-                </button>
-              )}
-              {drillView.status !== 'solving' && (
-                <button
-                  type="button"
-                  onClick={drillView.onNext}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold transition hover:opacity-90"
+                  onClick={onAskAboutWhatIf}
+                  disabled={overlayPreview.loading}
+                  className="inline-flex cursor-pointer items-center gap-1 px-2.5 py-1 text-xs font-semibold transition disabled:opacity-50"
                   style={{
                     backgroundColor: 'var(--accent)',
                     color: 'var(--accent-fg)',
                     borderRadius: 'var(--radius)',
                   }}
                 >
-                  {drillView.index + 1 < drillView.total
-                    ? t.notebook.drillNextBtn
-                    : t.notebook.drillFinishBtn}
+                  <Sparkles className="h-3 w-3" />
+                  {t.board.askCaissa}
                 </button>
               )}
               <button
                 type="button"
-                onClick={drillView.onExit}
-                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium transition hover:opacity-80"
+                onClick={onExitOverlay}
+                className="inline-flex cursor-pointer items-center gap-1 px-2 py-1 text-xs font-semibold transition hover:opacity-80"
                 style={{
                   backgroundColor: 'var(--surface-2)',
-                  color: 'var(--text-muted)',
+                  color: 'var(--text)',
                   borderRadius: 'var(--radius)',
                 }}
               >
                 <RotateCcw className="h-3 w-3" />
-                {t.notebook.drillExitBtn}
+                {t.board.backToGame}
               </button>
             </div>
           </div>
-
-          {drillView.hintVisible && drillView.hint && (
-            <div className="flex items-start gap-1.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
-              <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: 'var(--highlight)' }} />
-              <span>{drillView.hint}</span>
-            </div>
-          )}
-
-          {drillView.feedback && (
-            <div
-              className="text-xs font-semibold"
-              style={{
-                color:
-                  drillView.status === 'solved'
-                    ? 'var(--status-ok)'
-                    : drillView.status === 'revealed'
-                      ? 'var(--highlight)'
-                      : 'var(--status-error-fg)',
-              }}
-            >
-              {drillView.feedback}
-              {drillView.status !== 'solving' && drillView.caption && (
-                <span className="ml-1.5 font-normal" style={{ color: 'var(--text-secondary)' }}>
-                  — {drillView.caption}
+        ) : (
+          <>
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                aria-hidden="true"
+                className="h-3 w-3 shrink-0 rounded-[2px]"
+                style={{
+                  backgroundColor: orientation === 'white' ? '#1c1917' : '#ffffff',
+                  border: '1px solid var(--border-strong)',
+                }}
+              />
+              <span className="truncate font-semibold tracking-tight">{topPlayer.name}</span>
+              {topPlayer.rating && (
+                <span className="font-mono-num text-xs" style={{ color: 'var(--text-muted)' }}>
+                  {topPlayer.rating}
                 </span>
               )}
             </div>
-          )}
-        </div>
-      )}
-
-      {/* Preview / What-If banner */}
-      {!drillView && overlayPreview && (
-        <div
-          className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
-          style={{
-            backgroundColor: 'var(--surface)',
-            border: '1px solid var(--border-strong)',
-            borderRadius: 'var(--radius)',
-          }}
-        >
-          <div className="flex items-center gap-2">
-            <span
-              className="font-mono-num text-[10px] font-bold tracking-wider uppercase"
-              style={{ color: 'var(--highlight)' }}
-            >
-              {overlayPreview.mode === 'whatif'
-                ? t.board.whatIfTag
-                : overlayPreview.mode === 'coach'
-                  ? t.review.walkthroughBanner
-                  : t.board.pvTag}
-            </span>
-            <span className="font-mono-num font-semibold">{overlayPreview.label}</span>
-            <span className="font-mono-num text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              {overlayPreview.loading ? t.board.calculating : formatScore(overlayPreview.evalScore)}
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            {overlayPreview.mode === 'whatif' && (
-              <button
-                onClick={onAskAboutWhatIf}
-                disabled={overlayPreview.loading}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold transition disabled:opacity-50"
-                style={{
-                  backgroundColor: 'var(--accent)',
-                  color: 'var(--accent-fg)',
-                  borderRadius: 'var(--radius)',
-                }}
+            {topAcc !== null && (
+              <span
+                className="font-mono-num shrink-0 text-xs font-semibold"
+                style={{ color: 'var(--text-muted)' }}
               >
-                <Sparkles className="h-3 w-3" />
-                {t.board.askCaissa}
-              </button>
+                {topAcc.toFixed(1)}%
+              </span>
             )}
-            <button
-              onClick={onExitOverlay}
-              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium transition hover:opacity-80"
-              style={{
-                backgroundColor: 'var(--surface-2)',
-                color: 'var(--text)',
-                borderRadius: 'var(--radius)',
-              }}
-            >
-              <RotateCcw className="h-3 w-3" />
-              {t.board.backToGame}
-            </button>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </div>
 
       {/* Docked EvalBar + Chessboard */}
       <div
@@ -592,93 +539,24 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
         </div>
       </div>
 
-      {/* Bottom player strip */}
-      <div className="flex items-center justify-between px-0.5 text-sm">
-        <div className="flex items-center gap-2">
-          <span
-            className="h-2.5 w-2.5 rounded-[2px]"
-            style={{
-              backgroundColor: orientation === 'white' ? '#ffffff' : '#1c1917',
-              border: '1px solid var(--border-strong)',
-            }}
-          />
-          <span className="font-semibold tracking-tight">{bottomPlayer.name}</span>
-          {bottomPlayer.rating && (
-            <span className="font-mono-num text-xs" style={{ color: 'var(--text-muted)' }}>
-              {bottomPlayer.rating}
-            </span>
-          )}
-        </div>
-        {bottomAcc !== null && (
-          <span className="font-mono-num text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-            {bottomAcc.toFixed(1)}%
-          </span>
-        )}
-      </div>
-
-      {/* Minimal transport bar */}
-      <div
-        className="flex items-center justify-between gap-2 pt-2"
-        style={{ borderTop: '1px solid var(--border)' }}
-      >
-        <div className="flex items-center gap-1">
+      {/* Bottom strip & transport bar (hidden during Drill so you can't accidentally abort) */}
+      {drillView ? (
+        <div
+          className="flex items-center justify-between gap-2 pt-2"
+          style={{ borderTop: '1px solid var(--border)' }}
+        >
           <button
-            onClick={() => onGoToPly(0)}
-            disabled={currentPly === 0 && !overlayPreview}
-            className="inline-flex h-9 w-9 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35"
-            title={t.board.firstMove}
-            aria-label={t.board.firstMove}
-          >
-            <ChevronFirst className="h-4 w-4" />
-          </button>
-          <button
-            onClick={() => onGoToPly(Math.max(0, currentPly - 1))}
-            disabled={currentPly === 0 && !overlayPreview}
-            className="inline-flex h-9 w-9 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35"
-            title={t.board.prevMove}
-            aria-label={t.board.prevMove}
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <span
-            className="font-mono-num min-w-[60px] text-center text-sm font-medium"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            {currentPly}/{game.moves.length}
-          </span>
-          <button
-            onClick={() => onGoToPly(Math.min(game.moves.length, currentPly + 1))}
-            disabled={currentPly >= game.moves.length && !overlayPreview}
-            className="inline-flex h-9 w-9 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35"
-            title={t.board.nextMove}
-            aria-label={t.board.nextMove}
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
-          <button
-            onClick={() => onGoToPly(game.moves.length)}
-            disabled={currentPly >= game.moves.length && !overlayPreview}
-            className="inline-flex h-9 w-9 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35"
-            title={t.board.lastMove}
-            aria-label={t.board.lastMove}
-          >
-            <ChevronLast className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={onNextKeyMoment}
-            className="inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition hover:opacity-80"
+            type="button"
+            onClick={drillView.onExit}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium transition hover:opacity-80"
             style={{
               backgroundColor: 'var(--surface-2)',
-              color: 'var(--text)',
+              color: 'var(--text-muted)',
               borderRadius: 'var(--radius)',
             }}
-            title={t.board.keyMomentTitle}
           >
-            <Target className="h-4 w-4" />
-            {t.board.keyMoment}
+            <RotateCcw className="h-3.5 w-3.5" />
+            {t.notebook.drillExitBtn}
           </button>
           <button
             onClick={onFlipBoard}
@@ -694,7 +572,111 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
             <FlipVertical2 className="h-4 w-4" />
           </button>
         </div>
-      </div>
+      ) : (
+        <>
+          <div className="flex items-center justify-between px-0.5 text-sm">
+            <div className="flex items-center gap-2">
+              <span
+                className="h-2.5 w-2.5 rounded-[2px]"
+                style={{
+                  backgroundColor: orientation === 'white' ? '#ffffff' : '#1c1917',
+                  border: '1px solid var(--border-strong)',
+                }}
+              />
+              <span className="font-semibold tracking-tight">{bottomPlayer.name}</span>
+              {bottomPlayer.rating && (
+                <span className="font-mono-num text-xs" style={{ color: 'var(--text-muted)' }}>
+                  {bottomPlayer.rating}
+                </span>
+              )}
+            </div>
+            {bottomAcc !== null && (
+              <span className="font-mono-num text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                {bottomAcc.toFixed(1)}%
+              </span>
+            )}
+          </div>
+
+          <div
+            className="flex items-center justify-between gap-2 pt-2"
+            style={{ borderTop: '1px solid var(--border)' }}
+          >
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => onGoToPly(0)}
+                disabled={currentPly === 0 && !overlayPreview}
+                className="inline-flex h-9 w-9 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35"
+                title={t.board.firstMove}
+                aria-label={t.board.firstMove}
+              >
+                <ChevronFirst className="h-4 w-4" />
+              </button>
+              <button
+                onClick={() => onGoToPly(Math.max(0, currentPly - 1))}
+                disabled={currentPly === 0 && !overlayPreview}
+                className="inline-flex h-9 w-9 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35"
+                title={t.board.prevMove}
+                aria-label={t.board.prevMove}
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span
+                className="font-mono-num min-w-[60px] text-center text-sm font-medium"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {currentPly}/{game.moves.length}
+              </span>
+              <button
+                onClick={() => onGoToPly(Math.min(game.moves.length, currentPly + 1))}
+                disabled={currentPly >= game.moves.length && !overlayPreview}
+                className="inline-flex h-9 w-9 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35"
+                title={t.board.nextMove}
+                aria-label={t.board.nextMove}
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+              <button
+                onClick={() => onGoToPly(game.moves.length)}
+                disabled={currentPly >= game.moves.length && !overlayPreview}
+                className="inline-flex h-9 w-9 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35"
+                title={t.board.lastMove}
+                aria-label={t.board.lastMove}
+              >
+                <ChevronLast className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                onClick={onNextKeyMoment}
+                className="inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition hover:opacity-80"
+                style={{
+                  backgroundColor: 'var(--surface-2)',
+                  color: 'var(--text)',
+                  borderRadius: 'var(--radius)',
+                }}
+                title={t.board.keyMomentTitle}
+              >
+                <Target className="h-4 w-4" />
+                {t.board.keyMoment}
+              </button>
+              <button
+                onClick={onFlipBoard}
+                className="inline-flex h-9 w-9 items-center justify-center transition hover:opacity-75"
+                style={{
+                  backgroundColor: 'var(--surface-2)',
+                  color: 'var(--text)',
+                  borderRadius: 'var(--radius)',
+                }}
+                title={t.board.flipBoard}
+                aria-label={t.board.flipBoard}
+              >
+                <FlipVertical2 className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 });

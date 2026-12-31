@@ -4,11 +4,11 @@ import {
   Bookmark,
   BookmarkCheck,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Eye,
-  Lightbulb,
   Play,
-  RotateCcw,
   Send,
   Settings2,
   SlidersHorizontal,
@@ -68,7 +68,6 @@ interface ReviewPanelProps {
   coachToolLabel: string | null;
   coachError: string | null;
   activeStepKey: string | null;
-  hasActiveCoachAnnotations: boolean;
   isCurrentMoveSaved: boolean;
   isSavingMistake: boolean;
   onSaveCurrentMove: () => void;
@@ -79,9 +78,13 @@ interface ReviewPanelProps {
     stepIndex: number,
     score: EngineLine['score']
   ) => void;
-  onActivateCoachStep: (stepKey: string, step: CoachStep) => void;
+  onActivateCoachStep: (
+    stepKey: string,
+    steps: CoachStep[],
+    index: number,
+    bundle: VerifiedLineBundle
+  ) => void;
   onShowAnnotations: (arrows: BoardAnnotationArrow[], squares: BoardAnnotationSquare[]) => void;
-  onClearAnnotations: () => void;
   onExplainMove: () => void;
   onCopyPrompt: () => Promise<boolean>;
   onSendQuestion: (question: string) => void;
@@ -221,6 +224,10 @@ function StructuredCoachCard({
   bundle,
   lang,
   activeStepKey,
+  canSaveToNotebook,
+  isSavedToNotebook,
+  isSavingMistake,
+  onSaveToNotebook,
   onActivateStep,
   onPreviewBetterPlan,
   onShowAnnotations,
@@ -230,16 +237,24 @@ function StructuredCoachCard({
   bundle: VerifiedLineBundle;
   lang: Language;
   activeStepKey: string | null;
-  onActivateStep: (stepKey: string, step: CoachStep) => void;
-  onPreviewBetterPlan: (lineId: 'L_BEST' | 'L_ALT') => void;
+  canSaveToNotebook: boolean;
+  isSavedToNotebook: boolean;
+  isSavingMistake: boolean;
+  onSaveToNotebook: () => void;
+  onActivateStep: (
+    stepKey: string,
+    steps: CoachStep[],
+    index: number,
+    bundle: VerifiedLineBundle
+  ) => void;
+  onPreviewBetterPlan: (lineId: 'L_BEST' | 'L_ALT', bundle: VerifiedLineBundle) => void;
   onShowAnnotations: (arrows: BoardAnnotationArrow[], squares: BoardAnnotationSquare[]) => void;
 }) {
   const t = TRANSLATIONS[lang];
-  const [hintRevealed, setHintRevealed] = useState(false);
   const hasBoardHighlights = data.arrows.length > 0 || data.squares.length > 0;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3.5">
       {/* Direct punchy headline or follow-up reply */}
       {data.headline && (
         <h3 className="font-display text-lg leading-snug font-semibold tracking-tight">
@@ -259,11 +274,10 @@ function StructuredCoachCard({
           {data.tags.map((tag) => (
             <span
               key={tag}
-              className="font-mono-num px-2 py-0.5 text-[11px] font-semibold"
+              className="font-mono-num px-2 py-0.5 text-[11px] font-medium"
               style={{
                 backgroundColor: 'var(--surface-2)',
-                color: 'var(--text)',
-                border: '1px solid var(--border)',
+                color: 'var(--text-muted)',
                 borderRadius: 'var(--radius)',
               }}
             >
@@ -273,147 +287,141 @@ function StructuredCoachCard({
         </div>
       )}
 
-      {/* Optional spoiler-free hint pill */}
-      {data.hint && (
-        <div
-          className="p-2.5 text-xs"
-          style={{
-            backgroundColor: 'var(--surface-2)',
-            borderRadius: 'var(--radius)',
-          }}
-        >
-          {hintRevealed ? (
-            <div className="flex items-start gap-2">
-              <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: 'var(--highlight)' }} />
-              <span style={{ color: 'var(--text-secondary)' }}>{data.hint}</span>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setHintRevealed(true)}
-              className="inline-flex items-center gap-1.5 font-semibold transition hover:opacity-80"
-              style={{ color: 'var(--highlight)' }}
-            >
-              <Lightbulb className="h-3.5 w-3.5" />
-              {t.review.showHintBtn}
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Interactive walkthrough steps linked strictly to verified Stockfish lines */}
+      {/* Interactive walkthrough timeline with crisp real playback buttons */}
       {data.steps.length > 0 && (
-        <div className="space-y-1.5">
+        <ol className="space-y-2.5">
           {data.steps.map((step, idx) => {
             const stepKey = `${msgId}:step:${idx}`;
             const isActive = activeStepKey === stepKey;
             const movesLabel = formatStepMovesLabel(step, bundle);
-            const hasShapes = step.arrows.length > 0 || step.squares.length > 0;
             return (
-              <button
+              <li
                 key={stepKey}
-                type="button"
-                onClick={() => onActivateStep(stepKey, step)}
-                className="flex w-full flex-col gap-1 p-2.5 text-left transition hover:opacity-90"
+                className="flex items-start gap-2.5 pl-2.5"
                 style={{
-                  backgroundColor: isActive ? 'var(--accent-soft)' : 'var(--surface-2)',
-                  border: isActive
-                    ? '1px solid var(--highlight)'
-                    : '1px solid var(--border)',
-                  borderRadius: 'var(--radius)',
+                  borderLeft: isActive
+                    ? '2px solid var(--highlight)'
+                    : '2px solid var(--border)',
                 }}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5">
-                    <Play
-                      className="h-3 w-3 shrink-0"
-                      style={{ color: isActive ? 'var(--highlight)' : 'var(--text-muted)' }}
-                    />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span
-                      className="font-mono-num text-[11px] font-bold uppercase"
+                      className="font-mono-num text-[11px] font-semibold uppercase"
                       style={{ color: isActive ? 'var(--highlight)' : 'var(--text-muted)' }}
                     >
                       {t.review.stepLabel(idx)}
                     </span>
-                    {movesLabel && (
-                      <code
-                        className="font-mono-num text-xs font-semibold"
-                        style={{ color: 'var(--text)' }}
-                      >
-                        {movesLabel}
-                      </code>
-                    )}
-                  </span>
-                  {hasShapes && (
-                    <Eye className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} />
-                  )}
+                    <button
+                      type="button"
+                      onClick={() => onActivateStep(stepKey, data.steps, idx, bundle)}
+                      aria-pressed={isActive}
+                      className="font-mono-num inline-flex cursor-pointer items-center gap-1.5 px-2.5 py-1 text-xs font-semibold shadow-xs transition hover:opacity-90 active:scale-[0.98]"
+                      style={{
+                        backgroundColor: isActive ? 'var(--accent)' : 'var(--surface-2)',
+                        color: isActive ? 'var(--accent-fg)' : 'var(--text)',
+                        border: isActive
+                          ? '1px solid transparent'
+                          : '1px solid var(--border-strong)',
+                        borderRadius: 'var(--radius)',
+                      }}
+                    >
+                      <Play className="h-3 w-3 shrink-0 fill-current" />
+                      <span>{movesLabel || t.review.previewLineBtn}</span>
+                    </button>
+                  </div>
+                  <p
+                    className="font-coach text-sm leading-relaxed"
+                    style={{ color: isActive ? 'var(--text)' : 'var(--text-secondary)' }}
+                  >
+                    {step.caption}
+                  </p>
                 </div>
-                <p
-                  className="font-coach text-sm leading-snug"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  {step.caption}
-                </p>
-              </button>
+              </li>
             );
           })}
-        </div>
+        </ol>
       )}
 
-      {/* Better Plan card */}
+      {/* Better Plan card with a real solid button */}
       {data.betterPlan && bundle[data.betterPlan.lineId] && (
         <div
-          className="flex items-start justify-between gap-3 p-2.5"
+          className="flex items-start justify-between gap-3 p-3"
           style={{
             backgroundColor: 'var(--surface-2)',
             borderLeft: '3px solid var(--highlight)',
             borderRadius: 'var(--radius)',
           }}
         >
-          <div className="space-y-0.5">
+          <div className="min-w-0 space-y-1">
             <div
               className="font-mono-num text-[11px] font-bold tracking-wide uppercase"
               style={{ color: 'var(--highlight)' }}
             >
-              {t.review.betterPlanHeading}: {bundle[data.betterPlan.lineId]!.pvSan[0]}
+              {t.review.betterPlanHeading}
             </div>
-            <p className="font-coach text-sm leading-snug" style={{ color: 'var(--text-secondary)' }}>
+            <p className="font-coach text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
               {data.betterPlan.caption}
             </p>
           </div>
           <button
             type="button"
-            onClick={() => onPreviewBetterPlan(data.betterPlan!.lineId)}
-            className="inline-flex shrink-0 items-center gap-1 px-2 py-1 text-xs font-semibold transition hover:opacity-85"
+            onClick={() => onPreviewBetterPlan(data.betterPlan!.lineId, bundle)}
+            className="font-mono-num inline-flex shrink-0 cursor-pointer items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold shadow-xs transition hover:opacity-90 active:scale-[0.98]"
             style={{
               backgroundColor: 'var(--surface)',
               color: 'var(--text)',
-              border: '1px solid var(--border)',
+              border: '1px solid var(--border-strong)',
               borderRadius: 'var(--radius)',
             }}
           >
-            <Play className="h-3 w-3" />
-            {t.review.previewLineBtn}
+            <Play className="h-3 w-3 fill-current" />
+            {bundle[data.betterPlan.lineId]!.pvSan[0]}
           </button>
         </div>
       )}
 
-      {/* Show top-level board annotations button (useful on follow-up replies) */}
-      {hasBoardHighlights && data.steps.length === 0 && (
-        <button
-          type="button"
-          onClick={() => onShowAnnotations(data.arrows, data.squares)}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold transition hover:opacity-85"
-          style={{
-            backgroundColor: 'var(--surface-2)',
-            color: 'var(--highlight)',
-            border: '1px solid var(--border)',
-            borderRadius: 'var(--radius)',
-          }}
-        >
-          <Eye className="h-3.5 w-3.5" />
-          {t.review.showAnnotationsBtn}
-        </button>
+      {/* Card footer actions: clearly labeled Save to Notebook + optional Show on board */}
+      {(canSaveToNotebook || (hasBoardHighlights && data.steps.length === 0)) && (
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          {canSaveToNotebook && (
+            <button
+              type="button"
+              onClick={onSaveToNotebook}
+              disabled={isSavingMistake}
+              className="inline-flex cursor-pointer items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold transition hover:opacity-85 disabled:opacity-50"
+              style={{
+                backgroundColor: isSavedToNotebook ? 'var(--accent-soft)' : 'var(--surface-2)',
+                color: isSavedToNotebook ? 'var(--highlight)' : 'var(--text)',
+                border: '1px solid var(--border-strong)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              {isSavedToNotebook ? (
+                <BookmarkCheck className="h-3.5 w-3.5" />
+              ) : (
+                <Bookmark className="h-3.5 w-3.5" />
+              )}
+              {isSavedToNotebook ? t.review.savedToNotebookBtn : t.review.saveToNotebookBtn}
+            </button>
+          )}
+          {hasBoardHighlights && data.steps.length === 0 && (
+            <button
+              type="button"
+              onClick={() => onShowAnnotations(data.arrows, data.squares)}
+              className="inline-flex cursor-pointer items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold transition hover:opacity-85"
+              style={{
+                backgroundColor: 'var(--surface-2)',
+                color: 'var(--highlight)',
+                border: '1px solid var(--border-strong)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              {t.review.showAnnotationsBtn}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
@@ -439,7 +447,6 @@ export function ReviewPanel({
   coachToolLabel,
   coachError,
   activeStepKey,
-  hasActiveCoachAnnotations,
   isCurrentMoveSaved,
   isSavingMistake,
   onSaveCurrentMove,
@@ -447,7 +454,6 @@ export function ReviewPanel({
   onPreviewPvStep,
   onActivateCoachStep,
   onShowAnnotations,
-  onClearAnnotations,
   onExplainMove,
   onCopyPrompt,
   onSendQuestion,
@@ -456,6 +462,7 @@ export function ReviewPanel({
 }: ReviewPanelProps) {
   const t = TRANSLATIONS[lang];
   const [tab, setTab] = useState<PanelTab>('review');
+  const [linesExpanded, setLinesExpanded] = useState(false);
   const [question, setQuestion] = useState('');
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -600,19 +607,43 @@ export function ReviewPanel({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenPopoverSettings}
-          className="inline-flex h-8 w-8 items-center justify-center rounded transition hover:opacity-75"
-          style={{ color: 'var(--text-muted)' }}
-          title={t.header.menuTitle}
-          aria-label={t.header.menuTitle}
-        >
-          <SlidersHorizontal className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-1">
+          {prefs.engineEnabled && prefs.multiPv > 1 && liveEngineLines.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setLinesExpanded((e) => !e)}
+              className="font-mono-num inline-flex h-7 items-center gap-1 px-2 text-[11px] font-medium transition hover:opacity-80"
+              style={{
+                backgroundColor: 'var(--surface)',
+                color: 'var(--text-muted)',
+                border: '1px solid var(--border)',
+                borderRadius: 'var(--radius)',
+              }}
+              title={linesExpanded ? t.review.collapseLinesTitle : t.review.expandLinesTitle}
+              aria-expanded={linesExpanded}
+            >
+              <span>{linesExpanded ? `${prefs.multiPv}/${prefs.multiPv}` : `1/${prefs.multiPv}`}</span>
+              {linesExpanded ? (
+                <ChevronUp className="h-3 w-3" />
+              ) : (
+                <ChevronDown className="h-3 w-3" />
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenPopoverSettings}
+            className="inline-flex h-8 w-8 items-center justify-center rounded transition hover:opacity-75"
+            style={{ color: 'var(--text-muted)' }}
+            title={t.header.menuTitle}
+            aria-label={t.header.menuTitle}
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
-      {/* LICHESS-STYLE LIVE MULTIPV LINES (always visible & synced to `displayFen`) */}
+      {/* LICHESS-STYLE LIVE MULTIPV LINES (1 compact line by default in Coach tab for reading room; expandable) */}
       <div
         className="shrink-0 divide-y"
         style={{
@@ -636,7 +667,9 @@ export function ReviewPanel({
             {t.board.calculating}
           </div>
         ) : (
-          liveEngineLines.slice(0, prefs.multiPv).map((line) => (
+          liveEngineLines
+            .slice(0, linesExpanded ? prefs.multiPv : 1)
+            .map((line) => (
             <div
               key={line.multipv}
               onMouseEnter={() => onHoverPvMove(line.pvUci[0] ?? null)}
@@ -790,38 +823,6 @@ export function ReviewPanel({
 
                 {/* Action CTAs */}
                 <div className="flex shrink-0 items-center gap-1.5">
-                  {currentMove.quality &&
-                    ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(currentMove.quality) && (
-                      <button
-                        type="button"
-                        onClick={onSaveCurrentMove}
-                        disabled={isSavingMistake}
-                        className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium transition hover:opacity-80 disabled:opacity-50"
-                        style={{
-                          backgroundColor: isCurrentMoveSaved
-                            ? 'var(--accent-soft)'
-                            : 'var(--surface-2)',
-                          color: isCurrentMoveSaved ? 'var(--highlight)' : 'var(--text)',
-                          borderRadius: 'var(--radius)',
-                        }}
-                        title={
-                          isCurrentMoveSaved
-                            ? t.review.savedToNotebookBtn
-                            : t.review.saveToNotebookBtn
-                        }
-                      >
-                        {isCurrentMoveSaved ? (
-                          <BookmarkCheck className="h-3.5 w-3.5" />
-                        ) : (
-                          <Bookmark className="h-3.5 w-3.5" />
-                        )}
-                        <span className="hidden xl:inline">
-                          {isCurrentMoveSaved
-                            ? t.review.savedToNotebookBtn
-                            : t.review.saveToNotebookBtn}
-                        </span>
-                      </button>
-                    )}
                   <button
                     onClick={() => void handleCopyPromptClick()}
                     disabled={isBusy}
@@ -937,24 +938,6 @@ export function ReviewPanel({
               </div>
             )}
 
-            {hasActiveCoachAnnotations && (
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={onClearAnnotations}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium transition hover:opacity-80"
-                  style={{
-                    backgroundColor: 'var(--surface-2)',
-                    color: 'var(--text-muted)',
-                    borderRadius: 'var(--radius)',
-                  }}
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  {t.review.clearAnnotationsBtn}
-                </button>
-              </div>
-            )}
-
             {messages.map((msg, msgIdx) =>
               msg.role === 'assistant' ? (
                 <div key={msg.id} className="space-y-1.5">
@@ -976,12 +959,20 @@ export function ReviewPanel({
                     <StructuredCoachCard
                       msgId={msg.id}
                       data={msg.structured}
-                      bundle={lineBundle}
+                      bundle={msg.lineBundle ?? lineBundle}
                       lang={lang}
                       activeStepKey={activeStepKey}
+                      canSaveToNotebook={Boolean(
+                        msgIdx === 0 &&
+                          currentMove?.quality &&
+                          ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(currentMove.quality)
+                      )}
+                      isSavedToNotebook={isCurrentMoveSaved}
+                      isSavingMistake={isSavingMistake}
+                      onSaveToNotebook={onSaveCurrentMove}
                       onActivateStep={onActivateCoachStep}
-                      onPreviewBetterPlan={(lineId) => {
-                        const line = lineBundle[lineId];
+                      onPreviewBetterPlan={(lineId, msgBundle) => {
+                        const line = msgBundle[lineId];
                         if (line) {
                           onPreviewPvStep(line.startFen, line.pvUci, 0, line.score);
                         }

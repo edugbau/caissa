@@ -151,6 +151,10 @@ export interface TranslationDict {
     walkthroughBanner: string;
     saveToNotebookBtn: string;
     savedToNotebookBtn: string;
+    expandLinesTitle: string;
+    collapseLinesTitle: string;
+    stepPrevTitle: string;
+    stepNextTitle: string;
   };
   notebook: {
     title: string;
@@ -175,7 +179,11 @@ export interface TranslationDict {
     dueBadge: string;
     drillTag: (idx: number, total: number) => string;
     drillPrompt: (moveLabel: string) => string;
-    drillWrong: (playedSan: string) => string;
+    drillPlayingAs: (side: 'white' | 'black') => string;
+    drillChecking: string;
+    drillRepeatedBlunder: (san: string) => string;
+    drillWrong: (playedSan: string, evalText?: string) => string;
+    drillGoodAlt: (playedSan: string, bestSan: string) => string;
     drillSolved: (bestSan: string) => string;
     drillRevealed: (bestSan: string) => string;
     drillHintBtn: string;
@@ -183,6 +191,8 @@ export interface TranslationDict {
     drillNextBtn: string;
     drillFinishBtn: string;
     drillExitBtn: string;
+    drillReturnAnalysis: string;
+    drillPlayedInGame: string;
   };
   qualities: Record<MoveQuality, { label: string; shortLabel: string }>;
   phases: Record<'opening' | 'middlegame' | 'endgame', string>;
@@ -343,8 +353,12 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       showAnnotationsBtn: 'Show on board',
       clearAnnotationsBtn: 'Reset board',
       walkthroughBanner: 'Coach step',
-      saveToNotebookBtn: 'Save mistake',
-      savedToNotebookBtn: 'Saved',
+      saveToNotebookBtn: 'Save to notebook',
+      savedToNotebookBtn: 'Saved in notebook',
+      expandLinesTitle: 'Show all engine lines',
+      collapseLinesTitle: 'Show top line only',
+      stepPrevTitle: 'Previous step (←)',
+      stepNextTitle: 'Next step (→)',
     },
     notebook: {
       title: 'Mistake Notebook',
@@ -362,7 +376,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       allPatternsBtn: 'All',
       emptyTitle: 'No mistakes saved yet',
       emptyDesc:
-        'Click “Save mistake” after reviewing a blunder, or import the mistakes from the current game to build your personal pattern profile.',
+        'Click “Save to notebook” after explaining a mistake, or import the mistakes from the current game to build your personal pattern profile.',
       betterLabel: 'Better:',
       practiceBtn: 'Practice',
       deleteTitle: 'Remove from notebook',
@@ -370,14 +384,21 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       dueBadge: 'Due',
       drillTag: (idx, total) => `Drill ${idx + 1}/${total}`,
       drillPrompt: (moveLabel) => `Find a better move than ${moveLabel}`,
-      drillWrong: (san) => `${san} isn’t the best move — try again.`,
-      drillSolved: (best) => `Correct! ${best} fixes the blunder.`,
+      drillPlayingAs: (side) => (side === 'white' ? 'White to move' : 'Black to move'),
+      drillChecking: 'Checking move with Stockfish…',
+      drillRepeatedBlunder: (san) => `That’s the exact mistake (${san}) from your game — try another idea.`,
+      drillWrong: (san, evalText) =>
+        evalText ? `${san} still loses ground (${evalText}) — try again.` : `${san} isn’t strong enough — try again.`,
+      drillGoodAlt: (played, best) => `Sound move! ${played} avoids the blunder (engine #1: ${best}).`,
+      drillSolved: (best) => `Spot on! ${best} fixes the mistake.`,
       drillRevealed: (best) => `Solution: ${best}`,
-      drillHintBtn: 'Hint',
-      drillRevealBtn: 'Solution',
-      drillNextBtn: 'Next',
-      drillFinishBtn: 'Done',
-      drillExitBtn: 'Exit',
+      drillHintBtn: 'Show hint',
+      drillRevealBtn: 'Show solution',
+      drillNextBtn: 'Next mistake',
+      drillFinishBtn: 'Finish drill',
+      drillExitBtn: 'Exit drill',
+      drillReturnAnalysis: 'Back to game analysis',
+      drillPlayedInGame: 'In the game you played',
     },
     qualities: {
       book: { label: 'Book', shortLabel: 'Book' },
@@ -582,8 +603,12 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       showAnnotationsBtn: 'Ver en tablero',
       clearAnnotationsBtn: 'Restaurar tablero',
       walkthroughBanner: 'Paso del Coach',
-      saveToNotebookBtn: 'Guardar error',
-      savedToNotebookBtn: 'Guardado',
+      saveToNotebookBtn: 'Guardar en cuaderno',
+      savedToNotebookBtn: 'Guardado en cuaderno',
+      expandLinesTitle: 'Ver todas las líneas del motor',
+      collapseLinesTitle: 'Ver solo la línea principal',
+      stepPrevTitle: 'Paso anterior (←)',
+      stepNextTitle: 'Paso siguiente (→)',
     },
     notebook: {
       title: 'Cuaderno de errores',
@@ -601,7 +626,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       allPatternsBtn: 'Todos',
       emptyTitle: 'Todavía no hay errores guardados',
       emptyDesc:
-        'Pulsa «Guardar error» tras revisar un blunder o importa los errores de la partida actual para crear tu perfil de patrones.',
+        'Pulsa «Guardar en cuaderno» tras explicar un error o importa los errores de la partida actual para crear tu perfil de patrones.',
       betterLabel: 'Mejor:',
       practiceBtn: 'Practicar',
       deleteTitle: 'Eliminar del cuaderno',
@@ -609,14 +634,21 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       dueBadge: 'Pendiente',
       drillTag: (idx, total) => `Práctica ${idx + 1}/${total}`,
       drillPrompt: (moveLabel) => `Encuentra una jugada mejor que ${moveLabel}`,
-      drillWrong: (san) => `${san} no es la mejor jugada — inténtalo de nuevo.`,
-      drillSolved: (best) => `¡Correcto! ${best} corrige el error.`,
+      drillPlayingAs: (side) => (side === 'white' ? 'Juegan blancas' : 'Juegan negras'),
+      drillChecking: 'Comprobando jugada con Stockfish…',
+      drillRepeatedBlunder: (san) => `Esa es justo la jugada errónea (${san}) de tu partida — prueba otra idea.`,
+      drillWrong: (san, evalText) =>
+        evalText ? `${san} sigue perdiendo ventaja (${evalText}) — inténtalo de nuevo.` : `${san} no basta aquí — inténtalo de nuevo.`,
+      drillGoodAlt: (played, best) => `¡Buena jugada! ${played} evita el error (motor #1: ${best}).`,
+      drillSolved: (best) => `¡Exacto! ${best} corrige el error.`,
       drillRevealed: (best) => `Solución: ${best}`,
-      drillHintBtn: 'Pista',
-      drillRevealBtn: 'Solución',
-      drillNextBtn: 'Siguiente',
-      drillFinishBtn: 'Terminar',
+      drillHintBtn: 'Ver pista',
+      drillRevealBtn: 'Ver solución',
+      drillNextBtn: 'Siguiente error',
+      drillFinishBtn: 'Terminar práctica',
       drillExitBtn: 'Salir',
+      drillReturnAnalysis: 'Volver al análisis de la partida',
+      drillPlayedInGame: 'En la partida jugaste',
     },
     qualities: {
       book: { label: 'Libro', shortLabel: 'Libro' },
