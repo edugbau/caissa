@@ -49,3 +49,9 @@ This roadmap tracks completed milestones and planned phases for **cAIssa** (Stoc
 9. **Notebook Analytics Dashboard + Weekly AI Study Plan + Printable PDF / Markdown Report Export** styled like an annotated chess book.
 10. **«Play From Here» vs. Calibrated Stockfish (`UCI_LimitStrength` + `UCI_Elo`)** to practice converting winning positions or defending mistakes at your target ELO.
 11. **100 % Offline PWA + Board Studio (independent piece sets & board editor) + Shareable PNG Cards** for `!!` / `??` moments.
+
+---
+
+## Creative Backlog
+
+See [docs/CREATIVE_IDEAS.md](docs/CREATIVE_IDEAS.md) for the curated creative product and pedagogy proposals (Human Trap & Above-Your-ELO Radar, Maia-3 ELO Ladder, Clock vs. Cliff, Notebook Déjà Vu, Practical Expectation in Compare, Spoiler-Free Post-Game Autopsy, ELO Nemesis Sparring, Playing-Style X-Ray, Calculation-Fog Visualization Drills, and Engine vs. Human Master margin notes).
