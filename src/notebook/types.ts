@@ -27,6 +27,8 @@ export interface MistakeEntry {
   hint?: string;
   practiceAttempts: number;
   practiceSolved: number;
+  /** Consecutive correct solves (resets to 0 on miss for honest spaced repetition) */
+  practiceStreak?: number;
   lastPracticedAt?: string;
   nextReviewAt?: string;
 }

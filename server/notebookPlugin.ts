@@ -206,8 +206,20 @@ function removeMistakeFile(baseDir: string, entry: MistakeEntry) {
   }
 }
 
-export function computeNextReviewIso(practiceSolved: number, solved: boolean, now = new Date()): string {
-  const days = !solved ? 0 : practiceSolved <= 1 ? 1 : practiceSolved === 2 ? 3 : practiceSolved === 3 ? 7 : 14;
+export function computeNextReviewIso(
+  practiceStreak: number,
+  solved: boolean,
+  now = new Date()
+): string {
+  const days = !solved
+    ? 0
+    : practiceStreak <= 1
+      ? 1
+      : practiceStreak === 2
+        ? 3
+        : practiceStreak === 3
+          ? 7
+          : 14;
   return new Date(now.getTime() + days * 24 * 60 * 60 * 1000).toISOString();
 }
 
@@ -284,6 +296,10 @@ function sanitizeMistakeEntry(raw: unknown): MistakeEntry | null {
     hint: clampStr(e.hint, 280) || undefined,
     practiceAttempts: Math.round(clampFinite(e.practiceAttempts, 0, 100_000, 0)),
     practiceSolved: Math.round(clampFinite(e.practiceSolved, 0, 100_000, 0)),
+    practiceStreak:
+      typeof e.practiceStreak === 'number'
+        ? Math.round(clampFinite(e.practiceStreak, 0, 100_000, 0))
+        : undefined,
     lastPracticedAt: clampStr(e.lastPracticedAt, 40) || undefined,
     nextReviewAt: clampStr(e.nextReviewAt, 40) || undefined,
   };
@@ -424,12 +440,15 @@ export function createNotebookHandlers(deps: NotebookMiddlewareDeps = {}) {
             const prev = existing[idx];
             const now = new Date();
             const nextSolved = prev.practiceSolved + (solved ? 1 : 0);
+            const prevStreak = prev.practiceStreak ?? prev.practiceSolved;
+            const nextStreak = solved ? prevStreak + 1 : 0;
             const updated: MistakeEntry = {
               ...prev,
               practiceAttempts: prev.practiceAttempts + 1,
               practiceSolved: nextSolved,
+              practiceStreak: nextStreak,
               lastPracticedAt: now.toISOString(),
-              nextReviewAt: computeNextReviewIso(nextSolved, solved, now),
+              nextReviewAt: computeNextReviewIso(nextStreak, solved, now),
             };
 
             const nextEntries = [...existing];

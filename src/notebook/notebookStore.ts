@@ -25,8 +25,16 @@ function writeBrowserEntries(entries: MistakeEntry[]): void {
   }
 }
 
-function computeNextReviewBrowser(practiceSolved: number, solved: boolean, now = new Date()): string {
-  const days = !solved ? 0 : practiceSolved <= 1 ? 1 : practiceSolved === 2 ? 3 : practiceSolved === 3 ? 7 : 14;
+function computeNextReviewBrowser(practiceStreak: number, solved: boolean, now = new Date()): string {
+  const days = !solved
+    ? 0
+    : practiceStreak <= 1
+      ? 1
+      : practiceStreak === 2
+        ? 3
+        : practiceStreak === 3
+          ? 7
+          : 14;
   return new Date(now.getTime() + days * 24 * 60 * 60 * 1000).toISOString();
 }
 
@@ -293,12 +301,15 @@ export async function recordMistakePractice(
   const entries = existing.map((e) => {
     if (e.id !== id) return e;
     const nextSolved = e.practiceSolved + (solved ? 1 : 0);
+    const prevStreak = e.practiceStreak ?? e.practiceSolved;
+    const nextStreak = solved ? prevStreak + 1 : 0;
     return {
       ...e,
       practiceAttempts: e.practiceAttempts + 1,
       practiceSolved: nextSolved,
+      practiceStreak: nextStreak,
       lastPracticedAt: now.toISOString(),
-      nextReviewAt: computeNextReviewBrowser(nextSolved, solved, now),
+      nextReviewAt: computeNextReviewBrowser(nextStreak, solved, now),
     };
   });
   writeBrowserEntries(entries);
