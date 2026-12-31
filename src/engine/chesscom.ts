@@ -105,7 +105,8 @@ export function mapChessComGamesToSummaries(
 export async function fetchChessComUserGames(
   username: string,
   max = 15,
-  lang: Language = 'en'
+  lang: Language = 'en',
+  signal?: AbortSignal
 ): Promise<LichessGameSummary[]> {
   const cleanUser = username.trim().toLowerCase();
   if (!cleanUser) {
@@ -114,7 +115,7 @@ export async function fetchChessComUserGames(
 
   const archivesRes = await fetch(
     `https://api.chess.com/pub/player/${encodeURIComponent(cleanUser)}/games/archives`,
-    { headers: { Accept: 'application/json' } }
+    { headers: { Accept: 'application/json' }, signal }
   );
 
   if (archivesRes.status === 404) {
@@ -148,7 +149,7 @@ export async function fetchChessComUserGames(
       continue;
     }
 
-    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    const res = await fetch(url, { headers: { Accept: 'application/json' }, signal });
     if (!res.ok) continue;
     const monthData = (await res.json()) as ChessComMonthlyResponse;
     if (Array.isArray(monthData.games)) {

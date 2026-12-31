@@ -131,6 +131,7 @@ export class StockfishEngine {
   private errorListeners = new Set<(err: Error) => void>();
   private queue: Promise<void> = Promise.resolve();
   private currentMultiPv = 1;
+  private generation = 0;
   private workerFactory: () => Worker;
 
   constructor(workerFactory?: () => Worker) {
@@ -139,6 +140,7 @@ export class StockfishEngine {
   }
 
   private resetWorker(reason?: Error) {
+    this.generation += 1;
     const err = reason ?? new Error('Stockfish worker terminated.');
     for (const onErr of Array.from(this.errorListeners)) {
       onErr(err);
@@ -160,6 +162,14 @@ export class StockfishEngine {
 
     const initPromise = new Promise<void>((resolve, reject) => {
       let settled = false;
+      const onInitReset = (err: Error) => {
+        if (!settled) {
+          settled = true;
+          reject(err);
+        }
+      };
+      this.errorListeners.add(onInitReset);
+
       try {
         const worker = this.workerFactory();
         this.worker = worker;
@@ -176,6 +186,7 @@ export class StockfishEngine {
               worker.postMessage('isready');
             } else if (uciOk && line === 'readyok') {
               worker.removeEventListener('message', onInitMsg);
+              this.errorListeners.delete(onInitReset);
               settled = true;
               resolve();
             }
@@ -291,14 +302,21 @@ export class StockfishEngine {
       ]);
     }
 
+    const gen = this.generation;
     const task = this.queue.then(async () => {
       if (signal?.aborted) {
         throw new DOMException('Aborted', 'AbortError');
+      }
+      if (gen !== this.generation) {
+        throw new Error('Stockfish worker terminated.');
       }
 
       await this.init();
       if (signal?.aborted) {
         throw new DOMException('Aborted', 'AbortError');
+      }
+      if (gen !== this.generation) {
+        throw new Error('Stockfish worker terminated.');
       }
 
       // Always drain pending stop/bestmove unconditionally so stray readyok never leaks to the next task

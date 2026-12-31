@@ -98,9 +98,17 @@ export function getClocksAtPly(
   };
 }
 
+function parsePgnIncrementSeconds(pgn?: string): number {
+  if (!pgn) return 0;
+  const match = pgn.match(/\[TimeControl\s+"(\d+)\+(\d+)"\]/);
+  if (!match) return 0;
+  const inc = parseInt(match[2], 10);
+  return Number.isFinite(inc) && inc >= 0 ? inc : 0;
+}
+
 /**
  * Compute time remaining & time spent on a specific move by comparing against the
- * mover's previous clock reading (ignoring negative deltas caused by increment).
+ * mover's previous clock reading (accounting for any PGN `[TimeControl "base+inc"]` increment).
  */
 export function computeTimeSpentForMove(game: GameData, move: AnalyzedMove): MoveTimeStats {
   const remainingSec = parseClockSeconds(move.clock);
@@ -117,8 +125,11 @@ export function computeTimeSpentForMove(game: GameData, move: AnalyzedMove): Mov
     }
   }
 
+  const incrementSec = parsePgnIncrementSeconds(game.pgn);
   const spentSec =
-    prevSameSideSec !== null ? Math.max(0, Math.round(prevSameSideSec - remainingSec)) : null;
+    prevSameSideSec !== null
+      ? Math.max(0, Math.round(prevSameSideSec + incrementSec - remainingSec))
+      : null;
 
   const isTimeTrouble = remainingSec <= 30;
   const isRushed = spentSec !== null && spentSec <= 4 && remainingSec >= 120;
