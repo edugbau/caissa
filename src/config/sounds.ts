@@ -22,7 +22,9 @@ const SAMPLE_URLS: Record<SampleKey, string> = {
   error: errorUrl,
 };
 
-const MASTER_VOLUME = 0.85;
+export const DEFAULT_SOUND_VOLUME = 70;
+
+let masterVolume = DEFAULT_SOUND_VOLUME / 100;
 
 let audioCtx: AudioContext | null = null;
 let masterGain: GainNode | null = null;
@@ -30,6 +32,17 @@ const decodedBuffers: Partial<Record<SampleKey, AudioBuffer>> = {};
 const rawArrayBuffers: Partial<Record<SampleKey, ArrayBuffer>> = {};
 let preloadStarted = false;
 let unlockListenersAttached = false;
+
+/**
+ * Set master chess sound volume (0..100 percentage).
+ */
+export function setChessSoundVolume(percent: number): void {
+  const clamped = Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : DEFAULT_SOUND_VOLUME;
+  masterVolume = clamped / 100;
+  if (audioCtx && masterGain) {
+    masterGain.gain.setValueAtTime(masterVolume, audioCtx.currentTime);
+  }
+}
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -40,7 +53,7 @@ function getAudioContext(): AudioContext | null {
     if (!Ctx) return null;
     audioCtx = new Ctx();
     masterGain = audioCtx.createGain();
-    masterGain.gain.setValueAtTime(MASTER_VOLUME, audioCtx.currentTime);
+    masterGain.gain.setValueAtTime(masterVolume, audioCtx.currentTime);
     masterGain.connect(audioCtx.destination);
   }
   return audioCtx;
@@ -119,10 +132,10 @@ function playBuffer(
 }
 
 function playHtmlFallback(key: SampleKey, volume = 1): void {
-  if (typeof Audio === 'undefined') return;
+  if (typeof Audio === 'undefined' || masterVolume <= 0) return;
   try {
     const el = new Audio(SAMPLE_URLS[key]);
-    el.volume = Math.max(0, Math.min(1, volume * MASTER_VOLUME));
+    el.volume = Math.max(0, Math.min(1, volume * masterVolume));
     void el.play().catch(() => {
       // Ignore autoplay blocks prior to user gesture
     });
@@ -182,6 +195,7 @@ function scheduleSound(ctx: AudioContext, kind: ChessSoundKind): void {
  * Preloaded into Web Audio AudioBuffers for zero-latency polyphonic playback with HTMLAudio fallback.
  */
 export function playChessSound(kind: ChessSoundKind): void {
+  if (masterVolume <= 0) return;
   const ctx = getAudioContext();
   preloadSamples();
   if (!ctx) {

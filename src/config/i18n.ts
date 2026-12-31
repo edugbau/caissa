@@ -86,6 +86,7 @@ export interface TranslationDict {
     badgesToggle: string;
     coordinatesToggle: string;
     soundsToggle: string;
+    soundVolumeLabel: string;
     highlightStyleLabel: string;
     highlightStyleOptions: Record<'tint' | 'ring' | 'corners', string>;
     readingSection: string;
@@ -300,6 +301,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       badgesToggle: 'Move quality badges',
       coordinatesToggle: 'Coordinates',
       soundsToggle: 'Move sounds',
+      soundVolumeLabel: 'Sound volume',
       highlightStyleLabel: 'Square highlights',
       highlightStyleOptions: { tint: 'Soft tint', ring: 'Ring', corners: 'Corners' },
       readingSection: 'Reading & Accessibility',
@@ -566,6 +568,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       badgesToggle: 'Insignias de jugada',
       coordinatesToggle: 'Coordenadas',
       soundsToggle: 'Sonidos',
+      soundVolumeLabel: 'Volumen',
       highlightStyleLabel: 'Resaltado de casillas',
       highlightStyleOptions: { tint: 'Suave', ring: 'Anillo', corners: 'Esquinas' },
       readingSection: 'Lectura y accesibilidad',

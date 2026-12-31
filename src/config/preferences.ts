@@ -20,6 +20,8 @@ export interface AnalysisPreferences {
   showCoordinates: boolean;
   showQualityBadges: boolean;
   soundEnabled: boolean;
+  /** Master chess sound volume percentage (0..100) */
+  soundVolume: number;
   /** Board highlight style for coach target squares */
   highlightStyle: HighlightStyleOption;
   /** Accessibility reading scale for Coach & chat text */
@@ -49,6 +51,7 @@ export const DEFAULT_ANALYSIS_PREFS: AnalysisPreferences = {
   showCoordinates: true,
   showQualityBadges: true,
   soundEnabled: true,
+  soundVolume: 70,
   highlightStyle: 'tint',
   textScale: 'normal',
   coachFont: 'editorial',
@@ -104,6 +107,7 @@ export function loadAnalysisPrefs(): AnalysisPreferences {
         typeof parsed.soundEnabled === 'boolean'
           ? parsed.soundEnabled
           : DEFAULT_ANALYSIS_PREFS.soundEnabled,
+      soundVolume: clampInt(parsed.soundVolume, 0, 100, DEFAULT_ANALYSIS_PREFS.soundVolume),
       highlightStyle,
       textScale,
       coachFont,

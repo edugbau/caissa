@@ -1,7 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { ChevronRight, KeyRound } from 'lucide-react';
 import type { AnalysisPreferences } from '../../config/preferences';
-import { playChessSound } from '../../config/sounds';
+import { playChessSound, setChessSoundVolume } from '../../config/sounds';
 import type { Maia3Status } from '../../engine/maia3';
 import { THEME_ORDER, THEMES, type ThemeId } from '../../config/themes';
 import { TRANSLATIONS, type Language } from '../../config/i18n';
@@ -67,7 +67,9 @@ function SliderRow({
   valueLabel,
   min,
   max,
+  step = 1,
   onChange,
+  onCommit,
 }: {
   id: string;
   label: string;
@@ -75,7 +77,9 @@ function SliderRow({
   valueLabel: string;
   min: number;
   max: number;
+  step?: number;
   onChange: (val: number) => void;
+  onCommit?: (val: number) => void;
 }) {
   return (
     <div className="space-y-1.5 py-1.5">
@@ -90,10 +94,12 @@ function SliderRow({
         type="range"
         min={min}
         max={max}
-        step={1}
+        step={step}
         value={value}
         aria-label={label}
         onChange={(e) => onChange(parseInt(e.target.value, 10))}
+        onPointerUp={(e) => onCommit?.(parseInt(e.currentTarget.value, 10))}
+        onKeyUp={(e) => onCommit?.(parseInt(e.currentTarget.value, 10))}
         className="h-1.5 w-full cursor-pointer appearance-none rounded-full"
         style={{
           backgroundColor: 'var(--surface-2)',
@@ -538,9 +544,30 @@ export function SettingsPopover({
             checked={prefs.soundEnabled}
             onChange={(soundEnabled) => {
               update({ soundEnabled });
-              if (soundEnabled) playChessSound('move');
+              if (soundEnabled) {
+                setChessSoundVolume(prefs.soundVolume);
+                playChessSound('move');
+              }
             }}
           />
+          {prefs.soundEnabled && (
+            <SliderRow
+              id="caissa-slider-volume"
+              label={t.popover.soundVolumeLabel}
+              value={prefs.soundVolume}
+              valueLabel={`${prefs.soundVolume}%`}
+              min={0}
+              max={100}
+              step={5}
+              onChange={(soundVolume) => {
+                setChessSoundVolume(soundVolume);
+                update({ soundVolume });
+              }}
+              onCommit={(vol) => {
+                if (vol > 0) playChessSound('move');
+              }}
+            />
+          )}
           <div className="flex items-center justify-between gap-2 pt-1.5">
             <span className="text-sm">{t.popover.highlightStyleLabel}</span>
             <div
