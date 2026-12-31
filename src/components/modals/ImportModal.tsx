@@ -16,7 +16,11 @@ import {
   SAMPLE_CLUB_GAME_PGN,
   SAMPLE_OPERA_GAME_PGN,
 } from '../../engine/lichess';
-import { fetchChessComUserGames } from '../../engine/chesscom';
+import {
+  extractChessComGameRef,
+  fetchChessComGameByUrl,
+  fetchChessComUserGames,
+} from '../../engine/chesscom';
 import {
   loadSavedChessComUsername,
   loadSavedLichessUsername,
@@ -117,6 +121,13 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
     setError(null);
     setLoading(true);
     try {
+      const chessComRef = extractChessComGameRef(urlInput);
+      if (chessComRef) {
+        const game = await fetchChessComGameByUrl(chessComRef, lang);
+        onGameLoaded(game, 'white');
+        onClose();
+        return;
+      }
       const game = await fetchLichessGame(urlInput, lang);
       const orient = urlInput.includes('/black') ? 'black' : 'white';
       onGameLoaded(game, orient);
@@ -126,8 +137,8 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
         err instanceof Error
           ? err.message
           : lang === 'es'
-            ? 'Error importando URL de Lichess.'
-            : 'Failed to import Lichess URL.'
+            ? 'Error importando el enlace de la partida.'
+            : 'Failed to import game URL.'
       );
     } finally {
       setLoading(false);
@@ -348,7 +359,11 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
                 type="text"
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
-                placeholder={t.importModal.urlPlaceholder}
+                placeholder={
+                  lang === 'es'
+                    ? 'https://lichess.org/AbCd1234 o https://www.chess.com/game/live/123456789'
+                    : 'https://lichess.org/AbCd1234 or https://www.chess.com/game/live/123456789'
+                }
                 className="w-full bg-transparent px-3 py-2 text-xs focus:outline-none"
                 style={{
                   border: '1px solid var(--border)',

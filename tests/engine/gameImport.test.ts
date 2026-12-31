@@ -9,7 +9,14 @@ import {
   SAMPLE_CLUB_GAME_PGN,
   SAMPLE_OPERA_GAME_PGN,
 } from '../../src/engine/lichess';
-import { mapChessComGamesToSummaries, parseChessComOpeningName } from '../../src/engine/chesscom';
+import {
+  buildPgnFromChessComCallback,
+  decodeChessComTcnMoves,
+  extractChessComGameRef,
+  fetchChessComGameByUrl,
+  mapChessComGamesToSummaries,
+  parseChessComOpeningName,
+} from '../../src/engine/chesscom';
 import { fetchLatestGameForUser } from '../../src/engine/latestGame';
 
 describe('engine/lichess, engine/chesscom & engine/latestGame', () => {
@@ -170,5 +177,63 @@ describe('engine/lichess, engine/chesscom & engine/latestGame', () => {
     expect(result.userSide).toBe('w');
     expect(result.game.moves.length).toBe(4);
     expect(result.game.url).toBe('https://www.chess.com/game/live/99887766');
+  });
+
+  it('extracts Chess.com game refs from all URL variants and decodes TCN callback moves + clocks', async () => {
+    expect(extractChessComGameRef('https://www.chess.com/game/live/191440040566')).toEqual({
+      id: '191440040566',
+      type: 'live',
+    });
+    expect(extractChessComGameRef('https://www.chess.com/game/daily/987654321')).toEqual({
+      id: '987654321',
+      type: 'daily',
+    });
+    expect(extractChessComGameRef('https://www.chess.com/analysis/game/live/191440040566?tab=review')).toEqual({
+      id: '191440040566',
+      type: 'live',
+    });
+    expect(extractChessComGameRef('https://www.chess.com/live/game/191440040566')).toEqual({
+      id: '191440040566',
+      type: 'live',
+    });
+    expect(extractChessComGameRef('https://lichess.org/AbCd1234')).toBeNull();
+
+    // TCN decode: e2e4 (12='m', 28='C') then e7e5 (52='0', 36='K')
+    const decoded = decodeChessComTcnMoves('mC0K');
+    expect(decoded).toEqual([
+      { from: 'e2', to: 'e4', promotion: undefined },
+      { from: 'e7', to: 'e5', promotion: undefined },
+    ]);
+
+    const pgn = buildPgnFromChessComCallback({
+      moveList: 'mC0K',
+      moveTimestamps: '1800,1795',
+      pgnHeaders: { White: 'Alice', Black: 'Bob', Result: '*' },
+    });
+    expect(pgn).toContain('1. e4 { [%clk 0:03:00] } e5 { [%clk 0:02:59.5] }');
+
+    // Mock local /api/chesscom/game endpoint
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        id: '191440040566',
+        type: 'live',
+        url: 'https://www.chess.com/game/live/191440040566',
+        pgn: null,
+        callbackGame: {
+          moveList: 'mC0K',
+          moveTimestamps: '1800,1795',
+          pgnHeaders: { White: 'Alice', Black: 'Bob', Result: '*' },
+          typeName: 'blitz',
+        },
+      }),
+    }) as unknown as typeof fetch;
+
+    const loaded = await fetchChessComGameByUrl('https://www.chess.com/game/live/191440040566', 'en');
+    expect(loaded.id).toBe('cc-191440040566');
+    expect(loaded.source).toBe('chesscom');
+    expect(loaded.moves.map((m) => m.san)).toEqual(['e4', 'e5']);
+    expect(loaded.moves[0].clock).toBe('0:03:00');
   });
 });
