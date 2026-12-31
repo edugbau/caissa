@@ -62,7 +62,7 @@ export interface PlayerInfo {
 
 export interface GameData {
   id: string;
-  source: 'lichess' | 'pgn' | 'sample';
+  source: 'lichess' | 'chesscom' | 'pgn' | 'fen' | 'sample';
   url?: string;
   white: PlayerInfo;
   black: PlayerInfo;
@@ -90,6 +90,9 @@ export interface LichessGameSummary {
   status: string;
   opening?: { eco?: string; name: string };
   hasAnalysis: boolean;
+  platform?: 'lichess' | 'chesscom';
+  /** Embedded PGN when already provided by the platform API (e.g. Chess.com archives) */
+  pgn?: string;
 }
 
 export type LocalCliId = 'agy' | 'claude' | 'codex' | 'gemini';

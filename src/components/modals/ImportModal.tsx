@@ -16,7 +16,13 @@ import {
   SAMPLE_CLUB_GAME_PGN,
   SAMPLE_OPERA_GAME_PGN,
 } from '../../engine/lichess';
-import { loadSavedLichessUsername, saveLichessUsername } from '../../config/storage';
+import { fetchChessComUserGames } from '../../engine/chesscom';
+import {
+  loadSavedChessComUsername,
+  loadSavedLichessUsername,
+  saveChessComUsername,
+  saveLichessUsername,
+} from '../../config/storage';
 import { TRANSLATIONS, type Language } from '../../config/i18n';
 import { ModalDialog } from './ModalDialog';
 
@@ -28,10 +34,12 @@ interface ImportModalProps {
 }
 
 type ImportTab = 'user' | 'url' | 'pgn';
+type UserPlatform = 'lichess' | 'chesscom';
 
 export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalProps) {
   const t = TRANSLATIONS[lang];
   const [tab, setTab] = useState<ImportTab>('user');
+  const [platform, setPlatform] = useState<UserPlatform>('lichess');
   const [username, setUsername] = useState(() => loadSavedLichessUsername());
   const [userGames, setUserGames] = useState<LichessGameSummary[]>([]);
   const [urlInput, setUrlInput] = useState('');
@@ -42,13 +50,26 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
 
   if (!open) return null;
 
+  const handlePlatformSwitch = (next: UserPlatform) => {
+    setPlatform(next);
+    setUserGames([]);
+    setError(null);
+    setUsername(next === 'chesscom' ? loadSavedChessComUsername() : loadSavedLichessUsername());
+  };
+
   const handleFetchUserGames = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
     try {
-      saveLichessUsername(username);
-      const games = await fetchLichessUserGames(username, 15, lang);
+      let games: LichessGameSummary[];
+      if (platform === 'chesscom') {
+        saveChessComUsername(username);
+        games = await fetchChessComUserGames(username, 15, lang);
+      } else {
+        saveLichessUsername(username);
+        games = await fetchLichessUserGames(username, 15, lang);
+      }
       setUserGames(games);
       if (games.length === 0) {
         setError(t.importModal.noGamesFound);
@@ -64,9 +85,18 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
     setError(null);
     setLoadingGameId(summary.id);
     try {
-      const game = await fetchLichessGame(summary.id, lang);
       const lower = username.trim().toLowerCase();
       const orient = summary.black.name.toLowerCase() === lower ? 'black' : 'white';
+      const game =
+        summary.platform === 'chesscom' && summary.pgn
+          ? parsePgnToGameData(summary.pgn, 'chesscom', lang)
+          : await fetchLichessGame(summary.id, lang);
+      if (summary.platform === 'chesscom' && summary.opening && !game.opening) {
+        game.opening = summary.opening;
+      }
+      if (summary.platform === 'chesscom' && summary.url && !game.url) {
+        game.url = summary.url;
+      }
       onGameLoaded(game, orient);
       onClose();
     } catch (err) {
@@ -152,9 +182,9 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
           style={{ borderBottom: '1px solid var(--border)' }}
         >
           {[
-            { id: 'user' as const, label: t.importModal.tabUser, icon: User },
+            { id: 'user' as const, label: lang === 'es' ? 'Usuario' : 'Username', icon: User },
             { id: 'url' as const, label: t.importModal.tabUrl, icon: Link2 },
-            { id: 'pgn' as const, label: t.importModal.tabPgn, icon: ClipboardPaste },
+            { id: 'pgn' as const, label: 'PGN / FEN', icon: ClipboardPaste },
           ].map(({ id, label, icon: Icon }) => {
             const active = tab === id;
             return (
@@ -199,12 +229,51 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
 
           {tab === 'user' && (
             <div className="space-y-3">
+              {/* Platform switcher: Lichess | Chess.com */}
+              <div
+                className="inline-flex p-0.5 text-xs font-medium"
+                style={{
+                  backgroundColor: 'var(--surface-2)',
+                  borderRadius: 'var(--radius)',
+                }}
+              >
+                {(
+                  [
+                    { id: 'lichess' as const, label: 'Lichess' },
+                    { id: 'chesscom' as const, label: 'Chess.com' },
+                  ] as const
+                ).map((p) => {
+                  const active = platform === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => handlePlatformSwitch(p.id)}
+                      className="cursor-pointer px-3 py-1 transition"
+                      style={{
+                        backgroundColor: active ? 'var(--surface)' : 'transparent',
+                        color: active ? 'var(--text)' : 'var(--text-muted)',
+                        borderRadius: 'var(--radius)',
+                      }}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
+
               <form onSubmit={handleFetchUserGames} className="flex gap-2">
                 <input
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder={t.importModal.userPlaceholder}
+                  placeholder={
+                    platform === 'chesscom'
+                      ? lang === 'es'
+                        ? 'Usuario de Chess.com (ej. hikaru)'
+                        : 'Chess.com username (e.g. hikaru)'
+                      : t.importModal.userPlaceholder
+                  }
                   className="flex-1 bg-transparent px-3 py-2 text-xs focus:outline-none"
                   style={{
                     border: '1px solid var(--border)',
@@ -308,7 +377,11 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
                 rows={6}
                 value={pgnInput}
                 onChange={(e) => setPgnInput(e.target.value)}
-                placeholder={t.importModal.pgnPlaceholder}
+                placeholder={
+                  lang === 'es'
+                    ? 'Pega aquí cualquier PGN (Lichess, Chess.com…) o una posición FEN…'
+                    : 'Paste any PGN (Lichess, Chess.com…) or a standalone FEN position…'
+                }
                 className="font-mono-num w-full bg-transparent p-3 text-xs focus:outline-none"
                 style={{
                   border: '1px solid var(--border)',
@@ -325,7 +398,7 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
                   borderRadius: 'var(--radius)',
                 }}
               >
-                {t.importModal.loadPgnBtn}
+                {lang === 'es' ? 'Cargar PGN / FEN' : 'Load PGN / FEN'}
               </button>
             </form>
           )}

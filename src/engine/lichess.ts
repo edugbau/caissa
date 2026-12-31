@@ -344,13 +344,113 @@ function parseClockComment(comment: string): string | null {
 }
 
 /**
- * Parse any standard PGN (including Lichess / Chess.com PGNs with [%eval] tags).
+ * Detect whether a pasted string looks like a standalone FEN position (4-6 space-separated fields).
+ */
+export function isLikelyFen(input: string): boolean {
+  const trimmed = input.trim();
+  if (!trimmed || trimmed.includes('\n')) return false;
+  const parts = trimmed.split(/\s+/);
+  if (parts.length < 4 || parts.length > 6) return false;
+  return (
+    parts[0].split('/').length === 8 &&
+    (parts[1] === 'w' || parts[1] === 'b')
+  );
+}
+
+/**
+ * Load a standalone FEN position as a playable/analyzable GameData object.
+ */
+export function parseFenToGameData(fenText: string, lang: Language = 'en'): GameData {
+  const trimmed = fenText.trim();
+  let chess: Chess;
+  try {
+    chess = new Chess(trimmed);
+  } catch {
+    throw new Error(
+      lang === 'es' ? 'FEN inválido. Revisa la posición.' : 'Invalid FEN position.'
+    );
+  }
+
+  return {
+    id: `fen-${Date.now()}`,
+    source: 'fen',
+    white: { name: 'White' },
+    black: { name: 'Black' },
+    result: '*',
+    opening: { name: lang === 'es' ? 'Posición FEN' : 'Custom FEN Position' },
+    pgn: `[SetUp "1"]\n[FEN "${chess.fen()}"]\n\n*`,
+    initialFen: chess.fen(),
+    moves: [],
+  };
+}
+
+/**
+ * Export a GameData object as a clean annotated PGN with `[%eval ...]` and `[%clk ...]`
+ * tags compatible with Lichess Studies and ChessBase.
+ */
+export function exportAnnotatedPgn(game: GameData): string {
+  const headers: string[] = [
+    `[Event "cAIssa Game Review"]`,
+    game.url ? `[Site "${game.url}"]` : `[Site "cAIssa Local"]`,
+    `[White "${game.white.name.replace(/"/g, '')}"]`,
+    `[Black "${game.black.name.replace(/"/g, '')}"]`,
+    game.white.rating ? `[WhiteElo "${game.white.rating}"]` : '',
+    game.black.rating ? `[BlackElo "${game.black.rating}"]` : '',
+    `[Result "${game.result || '*'}"]`,
+    game.opening?.eco ? `[ECO "${game.opening.eco}"]` : '',
+    game.opening?.name ? `[Opening "${game.opening.name.replace(/"/g, '')}"]` : '',
+  ].filter(Boolean);
+
+  const defaultStartFen = new Chess().fen();
+  if (game.initialFen && game.initialFen !== defaultStartFen) {
+    headers.push('[SetUp "1"]', `[FEN "${game.initialFen}"]`);
+  }
+
+  const tokens: string[] = [];
+  let prevHadComment = false;
+  for (const m of game.moves) {
+    if (m.color === 'w') {
+      tokens.push(`${m.moveNumber}. ${m.san}`);
+    } else if (m.ply === 1 || prevHadComment) {
+      tokens.push(`${m.moveNumber}... ${m.san}`);
+    } else {
+      tokens.push(m.san);
+    }
+
+    const annotations: string[] = [];
+    if (m.evalAfter) {
+      if (m.evalAfter.type === 'mate') {
+        annotations.push(`[%eval #${m.evalAfter.value}]`);
+      } else {
+        annotations.push(`[%eval ${(m.evalAfter.value / 100).toFixed(2)}]`);
+      }
+    }
+    if (m.clock) {
+      annotations.push(`[%clk ${m.clock}]`);
+    }
+    if (annotations.length > 0) {
+      tokens.push(`{ ${annotations.join(' ')} }`);
+      prevHadComment = true;
+    } else {
+      prevHadComment = false;
+    }
+  }
+
+  tokens.push(game.result || '*');
+  return `${headers.join('\n')}\n\n${tokens.join(' ')}\n`;
+}
+
+/**
+ * Parse any standard PGN (including Lichess / Chess.com PGNs with [%eval] tags) or standalone FEN.
  */
 export function parsePgnToGameData(
   pgnText: string,
-  source: 'pgn' | 'sample' = 'pgn',
+  source: GameData['source'] = 'pgn',
   lang: Language = 'en'
 ): GameData {
+  if (isLikelyFen(pgnText)) {
+    return parseFenToGameData(pgnText, lang);
+  }
   const chess = new Chess();
   try {
     chess.loadPgn(pgnText.trim());

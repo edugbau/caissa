@@ -1,10 +1,12 @@
-import type { AIConfig, AIProviderId, LocalCliId } from '../types/chess';
+import type { AIConfig, AIProviderId, GameData, LocalCliId } from '../types/chess';
 import { loadSavedLanguage } from './i18n';
 
 const AI_CONFIG_KEY = 'caissa:ai-config:v1';
 const AI_KEY_STORAGE_MODE_KEY = 'caissa:ai-key-session-only:v1';
 const AI_SESSION_API_KEY = 'caissa:ai-api-key:session:v1';
 const LICHESS_USER_KEY = 'caissa:lichess-username:v1';
+const CHESSCOM_USER_KEY = 'caissa:chesscom-username:v1';
+const LAST_GAME_KEY = 'caissa:last-game:v1';
 const EXPLANATION_CACHE_KEY = 'caissa:explanation-cache:v1';
 
 export interface ProviderPreset {
@@ -222,6 +224,75 @@ export function saveLichessUsername(username: string): void {
     localStorage.setItem(LICHESS_USER_KEY, username.trim());
   } catch {
     // Ignore
+  }
+}
+
+export function loadSavedChessComUsername(): string {
+  try {
+    return localStorage.getItem(CHESSCOM_USER_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveChessComUsername(username: string): void {
+  try {
+    localStorage.setItem(CHESSCOM_USER_KEY, username.trim());
+  } catch {
+    // Ignore
+  }
+}
+
+export interface PersistedGameState {
+  game: GameData;
+  currentPly: number;
+  orientation: 'white' | 'black';
+}
+
+export function loadLastGameState(): PersistedGameState | null {
+  try {
+    const raw = localStorage.getItem(LAST_GAME_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedGameState>;
+    if (
+      !parsed.game ||
+      typeof parsed.game.id !== 'string' ||
+      typeof parsed.game.initialFen !== 'string' ||
+      !Array.isArray(parsed.game.moves)
+    ) {
+      return null;
+    }
+    const orientation: 'white' | 'black' = parsed.orientation === 'black' ? 'black' : 'white';
+    const currentPly =
+      typeof parsed.currentPly === 'number' && Number.isFinite(parsed.currentPly)
+        ? Math.max(0, Math.min(parsed.game.moves.length, Math.round(parsed.currentPly)))
+        : 0;
+    return { game: parsed.game, currentPly, orientation };
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastGameState(state: PersistedGameState): void {
+  try {
+    // Trim heavy topLinesBefore beyond top 1 PV so localStorage stays fast and well under quota
+    const compactGame: GameData = {
+      ...state.game,
+      moves: state.game.moves.map((m) => ({
+        ...m,
+        topLinesBefore: m.topLinesBefore.slice(0, 2),
+      })),
+    };
+    localStorage.setItem(
+      LAST_GAME_KEY,
+      JSON.stringify({
+        game: compactGame,
+        currentPly: state.currentPly,
+        orientation: state.orientation,
+      })
+    );
+  } catch {
+    // Ignore quota errors
   }
 }
 
