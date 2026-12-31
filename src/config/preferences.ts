@@ -1,3 +1,5 @@
+import type { NotationStyle } from '../engine/notation';
+
 export type TextScaleOption = 'normal' | 'large' | 'xlarge';
 export type CoachFontOption = 'editorial' | 'sans';
 export type HighlightStyleOption = 'tint' | 'ring' | 'corners';
@@ -21,6 +23,8 @@ export interface AnalysisPreferences {
   textScale: TextScaleOption;
   /** Coach reading font: theme editorial serif vs clean sans-serif */
   coachFont: CoachFontOption;
+  /** Chess notation display style across move list, live PV, drills, and notebook */
+  notationStyle: NotationStyle;
   /** Disable step playback animations & pulsing indicators */
   reduceMotion: boolean;
 }
@@ -44,6 +48,7 @@ export const DEFAULT_ANALYSIS_PREFS: AnalysisPreferences = {
   highlightStyle: 'tint',
   textScale: 'normal',
   coachFont: 'editorial',
+  notationStyle: 'san-en',
   reduceMotion: false,
 };
 
@@ -61,6 +66,10 @@ export function loadAnalysisPrefs(): AnalysisPreferences {
     const textScale: TextScaleOption =
       parsed.textScale === 'large' || parsed.textScale === 'xlarge' ? parsed.textScale : 'normal';
     const coachFont: CoachFontOption = parsed.coachFont === 'sans' ? 'sans' : 'editorial';
+    const notationStyle: NotationStyle =
+      parsed.notationStyle === 'san-es' || parsed.notationStyle === 'figurine'
+        ? parsed.notationStyle
+        : 'san-en';
     const highlightStyle: HighlightStyleOption =
       parsed.highlightStyle === 'ring' || parsed.highlightStyle === 'corners'
         ? parsed.highlightStyle
@@ -92,6 +101,7 @@ export function loadAnalysisPrefs(): AnalysisPreferences {
       highlightStyle,
       textScale,
       coachFont,
+      notationStyle,
       reduceMotion:
         typeof parsed.reduceMotion === 'boolean' ? parsed.reduceMotion : sysReduceMotion,
     };

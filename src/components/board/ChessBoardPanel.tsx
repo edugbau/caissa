@@ -20,6 +20,7 @@ import type { AnalyzedMove, EngineLine, GameData, Score } from '../../types/ches
 import type { Language } from '../../config/i18n';
 import { TRANSLATIONS } from '../../config/i18n';
 import { formatScore } from '../../engine/classification';
+import { formatMoveSequence, type NotationStyle } from '../../engine/notation';
 import { getClocksAtPly } from '../../engine/gameSummary';
 import type { HighlightStyleOption } from '../../config/preferences';
 import type { HoverBoardAnnotation } from '../../ai/notationHover';
@@ -81,6 +82,7 @@ interface ChessBoardPanelProps {
   /** Active blunder drill session (hides spoilers while solving) */
   drillView?: BoardDrillView | null;
   highlightStyle?: HighlightStyleOption;
+  notationStyle?: NotationStyle;
   showCoordinates: boolean;
   showQualityBadges: boolean;
   orientation: 'white' | 'black';
@@ -212,6 +214,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
   hoverAnnotation = null,
   drillView,
   highlightStyle = 'tint',
+  notationStyle = 'san-en',
   showCoordinates,
   showQualityBadges,
   orientation,
@@ -445,12 +448,14 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
                         borderRadius: 'var(--radius)',
                       }}
                     >
-                      {frame.label}
+                      {formatMoveSequence(frame.label, notationStyle)}
                     </button>
                   ))}
                 </div>
               ) : (
-                <span className="font-mono-num truncate font-semibold">{overlayPreview.label}</span>
+                <span className="font-mono-num truncate font-semibold">
+                  {formatMoveSequence(overlayPreview.label, notationStyle)}
+                </span>
               )}
               {overlayPreview.mode !== 'coach' && (
                 <span

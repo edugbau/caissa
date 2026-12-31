@@ -432,6 +432,43 @@ export function SettingsPopover({
             </div>
           </div>
 
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm">{lang === 'es' ? 'Notación' : 'Notation'}</span>
+            <div
+              className="inline-flex p-0.5"
+              style={{
+                backgroundColor: 'var(--surface-2)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              {(
+                [
+                  { id: 'san-en', label: 'KQRBN' },
+                  { id: 'san-es', label: 'RDTAC' },
+                  { id: 'figurine', label: '♚♛♜' },
+                ] as const
+              ).map((opt) => {
+                const active = prefs.notationStyle === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => update({ notationStyle: opt.id })}
+                    className="font-mono-num cursor-pointer px-2 py-1 text-xs font-medium transition-colors duration-150"
+                    style={{
+                      backgroundColor: active ? 'var(--surface)' : 'transparent',
+                      color: active ? 'var(--text)' : 'var(--text-muted)',
+                      borderRadius: 'var(--radius)',
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <ToggleRow
             label={t.popover.reduceMotionToggle}
             checked={prefs.reduceMotion}

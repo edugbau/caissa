@@ -39,6 +39,7 @@ import {
 import { extractBoardFacts } from '../../engine/boardFacts';
 import { computeGameSummary } from '../../engine/gameSummary';
 import { exportAnnotatedPgn } from '../../engine/lichess';
+import { formatMoveSequence, formatSan, type NotationStyle } from '../../engine/notation';
 import type { Maia3Status } from '../../engine/maia3';
 import type { HumanLensAssessment } from '../../engine/maia3Codec';
 import { validateAIConfig } from '../../ai/aiCoach';
@@ -133,10 +134,15 @@ type HoverNotationHandler = (token: { kind: 'move' | 'square'; text: string } | 
  * cleanly inline. Hovering any token spotlights that square (and draws a preview arrow if the move
  * is legal on the visible board) without changing the board position.
  */
-function renderChessProse(text: string, onHoverNotation?: HoverNotationHandler) {
+function renderChessProse(
+  text: string,
+  onHoverNotation?: HoverNotationHandler,
+  notationStyle: NotationStyle = 'san-en'
+) {
   const tokens = tokenizeChessProse(text);
   return tokens.map((tok, idx) => {
     if (tok.type === 'move') {
+      const displayMove = formatSan(tok.text, notationStyle);
       return (
         <code
           key={idx}
@@ -152,7 +158,7 @@ function renderChessProse(text: string, onHoverNotation?: HoverNotationHandler) 
             borderRadius: 'var(--radius)',
           }}
         >
-          {tok.text}
+          {displayMove}
         </code>
       );
     }
@@ -179,9 +185,11 @@ function renderChessProse(text: string, onHoverNotation?: HoverNotationHandler) 
 function FormattedCoachText({
   content,
   onHoverNotation,
+  notationStyle = 'san-en',
 }: {
   content: string;
   onHoverNotation?: HoverNotationHandler;
+  notationStyle?: NotationStyle;
 }) {
   const lines = content.split('\n');
 
@@ -191,7 +199,7 @@ function FormattedCoachText({
       if (tok.startsWith('**') && tok.endsWith('**')) {
         return (
           <strong key={i} className="font-semibold" style={{ color: 'var(--text)' }}>
-            {renderChessProse(tok.slice(2, -2), onHoverNotation)}
+            {renderChessProse(tok.slice(2, -2), onHoverNotation, notationStyle)}
           </strong>
         );
       }
@@ -210,7 +218,7 @@ function FormattedCoachText({
           </code>
         );
       }
-      return <span key={i}>{renderChessProse(tok, onHoverNotation)}</span>;
+      return <span key={i}>{renderChessProse(tok, onHoverNotation, notationStyle)}</span>;
     });
   };
 
@@ -247,12 +255,14 @@ function StreamingCoachCard({
   partial,
   bundle,
   lang,
+  notationStyle,
   showBetterPlan,
   onSkipReveal,
 }: {
   partial: PartialStructuredCoach;
   bundle: VerifiedLineBundle;
   lang: Language;
+  notationStyle: NotationStyle;
   showBetterPlan: boolean;
   onSkipReveal?: () => void;
 }) {
@@ -261,7 +271,7 @@ function StreamingCoachCard({
     <div className="space-y-3.5">
       {partial.headline && (
         <h3 className="font-display caissa-coach-headline font-semibold tracking-tight">
-          {partial.headline}
+          {renderChessProse(partial.headline, undefined, notationStyle)}
           {partial.activeField === 'headline' && <span className="caissa-stream-caret" />}
         </h3>
       )}
@@ -271,7 +281,7 @@ function StreamingCoachCard({
           className="font-coach caissa-coach-text"
           style={{ color: 'var(--text-secondary)' }}
         >
-          {renderChessProse(partial.reply)}
+          {renderChessProse(partial.reply, undefined, notationStyle)}
           {partial.activeField === 'reply' && <span className="caissa-stream-caret" />}
         </p>
       )}
@@ -297,7 +307,7 @@ function StreamingCoachCard({
       {partial.steps.length > 0 && (
         <ol className="space-y-2.5">
           {partial.steps.map((step, idx) => {
-            const movesLabel = formatStepMovesLabel(step, bundle);
+            const movesLabel = formatMoveSequence(formatStepMovesLabel(step, bundle), notationStyle);
             const isTypingThisStep =
               partial.activeField === 'step' && partial.streamingStepIndex === idx;
             return (
@@ -331,7 +341,7 @@ function StreamingCoachCard({
                     className="font-coach caissa-coach-step"
                     style={{ color: 'var(--text-secondary)' }}
                   >
-                    {renderChessProse(step.caption)}
+                    {renderChessProse(step.caption, undefined, notationStyle)}
                     {isTypingThisStep && <span className="caissa-stream-caret" />}
                   </p>
                 </div>
@@ -358,7 +368,7 @@ function StreamingCoachCard({
               {t.review.betterPlanHeading}
             </div>
             <p className="font-coach caissa-coach-step" style={{ color: 'var(--text-secondary)' }}>
-              {renderChessProse(partial.betterPlan.caption)}
+              {renderChessProse(partial.betterPlan.caption, undefined, notationStyle)}
               {partial.activeField === 'betterPlan' && <span className="caissa-stream-caret" />}
             </p>
           </div>
@@ -372,7 +382,7 @@ function StreamingCoachCard({
             }}
           >
             <Play className="h-3 w-3 fill-current" />
-            {bundle[partial.betterPlan.lineId]!.pvSan[0]}
+            {formatSan(bundle[partial.betterPlan.lineId]!.pvSan[0], notationStyle)}
           </span>
         </div>
       )}
@@ -406,6 +416,7 @@ function AssistantMessageBlock({
   coachToolLabel,
   bundle,
   lang,
+  notationStyle,
   reduceMotion,
   activeStepKey,
   showBetterPlan,
@@ -427,6 +438,7 @@ function AssistantMessageBlock({
   coachToolLabel: string | null;
   bundle: VerifiedLineBundle;
   lang: Language;
+  notationStyle: NotationStyle;
   reduceMotion: boolean;
   activeStepKey: string | null;
   showBetterPlan: boolean;
@@ -563,6 +575,7 @@ function AssistantMessageBlock({
             data={msg.structured}
             bundle={bundle}
             lang={lang}
+            notationStyle={notationStyle}
             activeStepKey={activeStepKey}
             showBetterPlan={showBetterPlan}
             canSaveToNotebook={canSaveToNotebook}
@@ -579,6 +592,7 @@ function AssistantMessageBlock({
             partial={partialStream.data}
             bundle={bundle}
             lang={lang}
+            notationStyle={notationStyle}
             showBetterPlan={showBetterPlan}
             onSkipReveal={() => setSkipped(true)}
           />
@@ -602,7 +616,11 @@ function AssistantMessageBlock({
             </span>
           </div>
         ) : (
-          <FormattedCoachText content={msg.content || '…'} onHoverNotation={onHoverNotation} />
+          <FormattedCoachText
+            content={msg.content || '…'}
+            onHoverNotation={onHoverNotation}
+            notationStyle={notationStyle}
+          />
         )}
       </div>
     </div>
@@ -615,12 +633,14 @@ function AssistantMessageBlock({
 function ClickablePvLine({
   fenStart,
   line,
+  notationStyle,
   maxPlies = 8,
   hintTitle,
   onClickMove,
 }: {
   fenStart: string;
   line: EngineLine;
+  notationStyle: NotationStyle;
   maxPlies?: number;
   hintTitle: string;
   onClickMove: (
@@ -644,7 +664,7 @@ function ClickablePvLine({
       side = 'w';
       moveNum++;
     }
-    return { idx, label: `${prefix}${san}` };
+    return { idx, label: `${prefix}${formatSan(san, notationStyle)}` };
   });
 
   return (
@@ -673,6 +693,7 @@ function StructuredCoachCard({
   data,
   bundle,
   lang,
+  notationStyle,
   activeStepKey,
   showBetterPlan,
   canSaveToNotebook,
@@ -688,6 +709,7 @@ function StructuredCoachCard({
   data: StructuredCoachResponse;
   bundle: VerifiedLineBundle;
   lang: Language;
+  notationStyle: NotationStyle;
   activeStepKey: string | null;
   showBetterPlan: boolean;
   canSaveToNotebook: boolean;
@@ -712,7 +734,7 @@ function StructuredCoachCard({
       {/* Direct punchy headline or follow-up reply */}
       {data.headline && (
         <h3 className="font-display caissa-coach-headline font-semibold tracking-tight">
-          {renderChessProse(data.headline, onHoverNotation)}
+          {renderChessProse(data.headline, onHoverNotation, notationStyle)}
         </h3>
       )}
 
@@ -721,7 +743,7 @@ function StructuredCoachCard({
           className="font-coach caissa-coach-text"
           style={{ color: 'var(--text-secondary)' }}
         >
-          {renderChessProse(data.reply, onHoverNotation)}
+          {renderChessProse(data.reply, onHoverNotation, notationStyle)}
         </p>
       )}
 
@@ -750,7 +772,7 @@ function StructuredCoachCard({
           {data.steps.map((step, idx) => {
             const stepKey = `${msgId}:step:${idx}`;
             const isActive = activeStepKey === stepKey;
-            const movesLabel = formatStepMovesLabel(step, bundle);
+            const movesLabel = formatMoveSequence(formatStepMovesLabel(step, bundle), notationStyle);
             return (
               <li
                 key={stepKey}
@@ -791,7 +813,7 @@ function StructuredCoachCard({
                     className="font-coach caissa-coach-step"
                     style={{ color: isActive ? 'var(--text)' : 'var(--text-secondary)' }}
                   >
-                    {renderChessProse(step.caption, onHoverNotation)}
+                    {renderChessProse(step.caption, onHoverNotation, notationStyle)}
                   </p>
                 </div>
               </li>
@@ -818,7 +840,7 @@ function StructuredCoachCard({
               {t.review.betterPlanHeading}
             </div>
             <p className="font-coach caissa-coach-step" style={{ color: 'var(--text-secondary)' }}>
-              {renderChessProse(data.betterPlan.caption, onHoverNotation)}
+              {renderChessProse(data.betterPlan.caption, onHoverNotation, notationStyle)}
             </p>
           </div>
           <button
@@ -833,7 +855,7 @@ function StructuredCoachCard({
             }}
           >
             <Play className="h-3 w-3 fill-current" />
-            {bundle[data.betterPlan.lineId]!.pvSan[0]}
+            {formatSan(bundle[data.betterPlan.lineId]!.pvSan[0], notationStyle)}
           </button>
         </div>
       )}
@@ -1230,6 +1252,7 @@ export function ReviewPanel({
                   <ClickablePvLine
                     fenStart={displayFen}
                     line={line}
+                    notationStyle={prefs.notationStyle}
                     maxPlies={8}
                     hintTitle={t.review.clickMoveHint}
                     onClickMove={onPreviewPvStep}
@@ -1307,7 +1330,8 @@ export function ReviewPanel({
                     <div className="flex items-baseline gap-2">
                       <h2 className="font-display truncate text-xl leading-none font-semibold tracking-tight sm:text-2xl">
                         {currentMove.moveNumber}
-                        {currentMove.color === 'w' ? '.' : '...'} {currentMove.san}
+                        {currentMove.color === 'w' ? '.' : '...'}{' '}
+                        {formatSan(currentMove.san, prefs.notationStyle)}
                       </h2>
                       {qualityMeta && (
                         <span
@@ -1354,7 +1378,7 @@ export function ReviewPanel({
                             title={t.review.previewBetterTitle}
                           >
                             {t.review.bestBeforeLabel}{' '}
-                            <strong>{currentMove.bestMoveSan}</strong>
+                            <strong>{formatSan(currentMove.bestMoveSan, prefs.notationStyle)}</strong>
                           </button>
                         )}
                     </div>
@@ -1386,10 +1410,15 @@ export function ReviewPanel({
                       currentMove.quality &&
                       ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(currentMove.quality) &&
                       (humanLens.source === 'maia3' || humanLens.practicalAlternative) && (() => {
-                        const resolvedBestSan =
+                        const rawBestSan =
                           currentMove.bestMoveSan ??
                           currentMove.topLinesBefore[0]?.pvSan[0] ??
-                          (lang === 'es' ? 'la mejor' : 'best');
+                          null;
+                        const resolvedBestSan = rawBestSan
+                          ? formatSan(rawBestSan, prefs.notationStyle)
+                          : lang === 'es'
+                            ? 'la mejor'
+                            : 'best';
                         const verdictLabel =
                           humanLens.verdict === 'findable'
                             ? lang === 'es'
@@ -1420,8 +1449,8 @@ export function ReviewPanel({
                               {humanLens.source === 'maia3' && humanLens.bestMoveHumanProb !== null
                                 ? `Maia-3 (${humanLens.targetElo}): ${Math.round(humanLens.bestMoveHumanProb * 100)}% ${resolvedBestSan} · ${verdictLabel}`
                                 : lang === 'es'
-                                  ? `Alternativa práctica: ${humanLens.practicalAlternative?.san}`
-                                  : `Practical choice: ${humanLens.practicalAlternative?.san}`}
+                                  ? `Alternativa práctica: ${formatSan(humanLens.practicalAlternative?.san ?? '', prefs.notationStyle)}`
+                                  : `Practical choice: ${formatSan(humanLens.practicalAlternative?.san ?? '', prefs.notationStyle)}`}
                             </span>
                             {humanLens.source === 'maia3' && humanLens.practicalAlternative && (
                               <span
@@ -1430,7 +1459,7 @@ export function ReviewPanel({
                               >
                                 {lang === 'es' ? 'Práctica:' : 'Practical:'}{' '}
                                 <strong style={{ color: 'var(--text)' }}>
-                                  {humanLens.practicalAlternative.san}
+                                  {formatSan(humanLens.practicalAlternative.san, prefs.notationStyle)}
                                 </strong>
                                 {humanLens.practicalAlternative.humanProb !== null
                                   ? ` (${Math.round(humanLens.practicalAlternative.humanProb * 100)}%)`
@@ -1598,6 +1627,7 @@ export function ReviewPanel({
                     coachToolLabel={coachToolLabel}
                     bundle={msg.lineBundle ?? lineBundle}
                     lang={lang}
+                    notationStyle={prefs.notationStyle}
                     reduceMotion={prefs.reduceMotion}
                     activeStepKey={activeStepKey}
                     showBetterPlan={showBetterPlanForMove}
@@ -1857,7 +1887,7 @@ export function ReviewPanel({
                       <span>
                         {cm.moveNumber}
                         {cm.color === 'w' ? '.' : '...'}
-                        {cm.san}
+                        {formatSan(cm.san, prefs.notationStyle)}
                       </span>
                     </button>
                   ))}
@@ -1945,6 +1975,7 @@ export function ReviewPanel({
                       <FormattedCoachText
                         content={gameReportText}
                         onHoverNotation={onHoverNotation}
+                        notationStyle={prefs.notationStyle}
                       />
                     </div>
                   )}
@@ -2044,7 +2075,7 @@ export function ReviewPanel({
                               label={t.qualities[meta.id].label}
                             />
                           )}
-                          {m.san}
+                          {formatSan(m.san, prefs.notationStyle)}
                         </span>
                         {m.evalAfter && (
                           <span
@@ -2101,7 +2132,9 @@ export function ReviewPanel({
                 {boardFacts.refutationFormatted && (
                   <>
                     <dt style={{ color: 'var(--text-muted)' }}>{t.review.refutationLabel}</dt>
-                    <dd className="font-mono-num text-right">{boardFacts.refutationFormatted}</dd>
+                    <dd className="font-mono-num text-right">
+                      {formatMoveSequence(boardFacts.refutationFormatted, prefs.notationStyle)}
+                    </dd>
                   </>
                 )}
               </dl>
@@ -2162,7 +2195,7 @@ export function ReviewPanel({
                             {lang === 'es' ? 'Jugada humana #1' : 'Top human move'}
                           </dt>
                           <dd className="font-mono-num text-right font-semibold">
-                            {humanLens.topHumanMove.san} ({Math.round(humanLens.topHumanMove.prob * 100)}%)
+                            {formatSan(humanLens.topHumanMove.san, prefs.notationStyle)} ({Math.round(humanLens.topHumanMove.prob * 100)}%)
                           </dd>
                         </>
                       )}

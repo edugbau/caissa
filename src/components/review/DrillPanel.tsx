@@ -1,10 +1,12 @@
 import { ArrowRight, BookMarked, CheckCircle2, Eye, Lightbulb, Loader2, RotateCcw } from 'lucide-react';
 import type { MistakeEntry } from '../../notebook/types';
+import { formatSan, type NotationStyle } from '../../engine/notation';
 import { MoveQualityBadge } from '../board/MoveQualityBadge';
 import { TRANSLATIONS, type Language } from '../../config/i18n';
 
 interface DrillPanelProps {
   lang: Language;
+  notationStyle?: NotationStyle;
   entry: MistakeEntry;
   index: number;
   total: number;
@@ -20,6 +22,7 @@ interface DrillPanelProps {
 
 export function DrillPanel({
   lang,
+  notationStyle = 'san-en',
   entry,
   index,
   total,
@@ -33,7 +36,8 @@ export function DrillPanel({
   onExit,
 }: DrillPanelProps) {
   const t = TRANSLATIONS[lang];
-  const moveLabel = `${entry.moveNumber}${entry.side === 'w' ? '.' : '...'}${entry.playedSan}`;
+  const moveLabel = `${entry.moveNumber}${entry.side === 'w' ? '.' : '...'}${formatSan(entry.playedSan, notationStyle)}`;
+  const bestLabel = formatSan(entry.bestMoveSan, notationStyle);
   const isDone = status !== 'solving';
 
   return (
@@ -224,7 +228,7 @@ export function DrillPanel({
                   className="font-mono-num text-[11px] font-bold tracking-wide uppercase"
                   style={{ color: 'var(--highlight)' }}
                 >
-                  {t.notebook.betterLabel} {entry.bestMoveSan}
+                  {t.notebook.betterLabel} {bestLabel}
                 </div>
                 <p className="font-coach text-base leading-relaxed" style={{ color: 'var(--text)' }}>
                   {entry.betterPlanCaption || entry.headline}

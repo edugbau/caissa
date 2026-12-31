@@ -17,12 +17,12 @@ export interface HoverBoardAnnotation {
 }
 
 /**
- * Matches international SAN (`KQRBN`) AND Spanish SAN (`RDTAC`) chess moves
- * (with optional move numbers like `8.Bxb4`, `8.Axb4`, `7...Cxd2+`, `O-O`, `Nxb4`, `exd5`)
+ * Matches international SAN (`KQRBN`), Spanish SAN (`RDTAC`), and figurine SAN (`♔♕♖♗♘`)
+ * chess moves (with optional move numbers like `8.Bxb4`, `8.Axb4`, `8.♗xb4`, `7...Cxd2+`, `O-O`)
  * as well as standalone square coordinates (`f7`, `b4`, `e4`, `d5`).
  */
 const CHESS_PROSE_TOKEN_RE =
-  /(\b\d{1,3}\.{1,3}(?:O-O-O|O-O|[KQRBNDTAC]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBNDTAC])?[+#]?)(?![A-Za-z0-9])|\b(?:O-O-O|O-O|[KQRBNDTAC][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBNDTAC])?[+#]?|[a-h]x[a-h][1-8](?:=[QRBNDTAC])?[+#]?|[a-h][18]=[QRBNDTAC][+#]?)(?![A-Za-z0-9])|\b[a-h][1-8]\b(?![A-Za-z0-9]))/g;
+  /((?:\b\d{1,3}\.{1,3})?(?:O-O-O|O-O|[KQRBNDTAC♔♕♖♗♘♚♛♜♝♞][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBNDTAC♕♖♗♘♛♜♝♞])?[+#]?)(?![A-Za-z0-9])|\b\d{1,3}\.{1,3}(?:[a-h]?x?[a-h][1-8](?:=[QRBNDTAC♕♖♗♘♛♜♝♞])?[+#]?)(?![A-Za-z0-9])|\b(?:[a-h]x[a-h][1-8](?:=[QRBNDTAC♕♖♗♘♛♜♝♞])?[+#]?|[a-h][18]=[QRBNDTAC♕♖♗♘♛♜♝♞][+#]?)(?![A-Za-z0-9])|\b[a-h][1-8]\b(?![A-Za-z0-9]))/g;
 
 const STANDALONE_SQUARE_RE = /^[a-h][1-8]$/;
 
@@ -34,16 +34,33 @@ const ES_TO_EN_PIECE: Record<string, string> = {
   C: 'N', // Caballo -> Knight
 };
 
+const FIGURINE_TO_EN_PIECE: Record<string, string> = {
+  '♔': 'K',
+  '♕': 'Q',
+  '♖': 'R',
+  '♗': 'B',
+  '♘': 'N',
+  '♚': 'K',
+  '♛': 'Q',
+  '♜': 'R',
+  '♝': 'B',
+  '♞': 'N',
+};
+
 /**
- * Translate Spanish algebraic piece letters (D/T/A/C/R) to international SAN (Q/R/B/N/K)
- * so `chess.js` can validate legality cleanly when the Coach explains in Spanish.
+ * Translate Spanish algebraic piece letters (D/T/A/C/R) and Unicode figurines (♔♕♖♗♘)
+ * to international SAN (Q/R/B/N/K) so `chess.js` can validate legality cleanly.
  */
 function buildSanCandidates(cleanSan: string): string[] {
-  const candidates = [cleanSan];
-  const translated = cleanSan
+  const normalizedFigurine = cleanSan
+    .replace(/^[♔♕♖♗♘♚♛♜♝♞]/, (ch) => FIGURINE_TO_EN_PIECE[ch] ?? ch)
+    .replace(/=([♕♖♗♘♛♜♝♞])/, (_m, p: string) => `=${FIGURINE_TO_EN_PIECE[p] ?? p}`);
+
+  const candidates = [normalizedFigurine];
+  const translated = normalizedFigurine
     .replace(/^[RDTAC]/, (ch) => ES_TO_EN_PIECE[ch] ?? ch)
     .replace(/=([DTAC])/, (_m, p: string) => `=${ES_TO_EN_PIECE[p] ?? p}`);
-  if (translated !== cleanSan) {
+  if (translated !== normalizedFigurine) {
     candidates.push(translated);
   }
   return candidates;
@@ -149,7 +166,7 @@ export function resolveHoveredNotation(
     return { square: sq, label: cleanSan };
   }
 
-  const destMatch = cleanSan.match(/([a-h][1-8])(?=(?:=[QRBNDTAC])?[+#]?$)/);
+  const destMatch = cleanSan.match(/([a-h][1-8])(?=(?:=[QRBNDTAC♕♖♗♘♛♜♝♞])?[+#]?$)/);
   if (destMatch) {
     return { square: destMatch[1], label: cleanSan };
   }
