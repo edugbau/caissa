@@ -12,6 +12,7 @@ import {
   parseCliStreamEvent,
   type LocalCliId,
 } from '../../server/localCliPlugin';
+import { isPrivateLanAddress } from '../../server/requestSecurity';
 
 function createMockReq(
   method: string,
@@ -458,5 +459,50 @@ process.stdin.on('end', () => {
     expect(
       parseCliStreamEvent('codex', { type: 'turn.failed', error: { message: 'Auth expired' } })
     ).toEqual({ error: 'Auth expired' });
+  });
+
+  it('allows private LAN IPs when CAISSA_ALLOW_LAN_API=1 while always rejecting public IPs', async () => {
+    expect(isPrivateLanAddress('127.0.0.1')).toBe(true);
+    expect(isPrivateLanAddress('::ffff:192.168.1.42')).toBe(true);
+    expect(isPrivateLanAddress('10.0.0.15')).toBe(true);
+    expect(isPrivateLanAddress('172.16.4.2')).toBe(true);
+    expect(isPrivateLanAddress('100.64.1.9')).toBe(true);
+    expect(isPrivateLanAddress('fd12:3456:789a::1')).toBe(true);
+    expect(isPrivateLanAddress('8.8.8.8')).toBe(false);
+    expect(isPrivateLanAddress('203.0.113.5')).toBe(false);
+    expect(isPrivateLanAddress('172.32.0.1')).toBe(false);
+
+    const prev = process.env.CAISSA_ALLOW_LAN_API;
+    process.env.CAISSA_ALLOW_LAN_API = '1';
+    try {
+      const handlers = createLocalCliHandlers({
+        resolveBinary: (cli: LocalCliId) => (cli === 'agy' ? mockAgyPath : null),
+      });
+
+      const lanRes = createMockRes();
+      await handlers.handleStatus(
+        createMockReq('GET', undefined, {
+          remoteAddress: '192.168.1.42',
+          headers: { host: '192.168.1.10:5173' },
+        }),
+        lanRes.res,
+        () => {}
+      );
+      expect((await lanRes.done).status).toBe(200);
+
+      const publicRes = createMockRes();
+      await handlers.handleStatus(
+        createMockReq('GET', undefined, {
+          remoteAddress: '203.0.113.5',
+          headers: { host: '192.168.1.10:5173' },
+        }),
+        publicRes.res,
+        () => {}
+      );
+      expect((await publicRes.done).status).toBe(403);
+    } finally {
+      if (prev === undefined) delete process.env.CAISSA_ALLOW_LAN_API;
+      else process.env.CAISSA_ALLOW_LAN_API = prev;
+    }
   });
 });
