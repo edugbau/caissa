@@ -34,13 +34,19 @@ flowchart LR
   - Capture, check, checkmate, castling, and sacrifice flags
 - **`lichess.ts`**: Imports public games directly from Lichess (`GET /game/export/{id}`, `GET /api/games/user/{username}` NDJSON) with existing server evals when available, plus full standard PGN parsing (Lichess, Chess.com, etc.).
 
-## 2. AI Coaching & Local CLI Bridge (`src/ai/`, `server/`)
+## 2. AI Coaching, Structured Actions & Local Bridges (`src/ai/`, `src/notebook/`, `server/`)
 
-- **`aiCoach.ts`**: Provider-agnostic streaming layer supporting OpenAI-compatible SSE endpoints (OpenAI, Gemini OpenAI endpoint, OpenRouter, Ollama, Groq/DeepSeek/LM Studio), Anthropic Messages SSE (`anthropic-dangerous-direct-browser-access`), and the Local CLI SSE endpoint. Explanations are cached in `localStorage` keyed by `(gameId, ply, provider, model, elo, language)`.
+- **`coachSchema.ts` & `aiCoach.ts`**: Provider-agnostic streaming layer supporting OpenAI-compatible SSE endpoints (OpenAI, Gemini OpenAI endpoint, OpenRouter, Ollama, Groq/DeepSeek/LM Studio), Anthropic Messages SSE (`anthropic-dangerous-direct-browser-access`), and the Local CLI SSE endpoint.
+  - Requests a compact JSON coaching card (`headline`, `tags`, `steps`, `betterPlan`, `hint`, `arrows`, `squares`, `followUps`) where every replayable step references verified Stockfish line IDs (`L_REF`, `L_BEST`, `L_ALT`) and 0-based ply indices — preventing hallucinated variations.
+  - Supports a bounded 1-step `evaluate_moves` tool loop during follow-up Q&A: if the student asks about an unanalyzed candidate move, `chess.js` validates legality, local Stockfish 19 evaluates the branch, and the model receives the verified score and continuation before returning its final JSON card.
+  - Explanations are cached in `localStorage` keyed by `(v2, gameId, ply, provider, model, elo, language)`.
 - **`modelCatalog.ts`**: Stores verified concrete model IDs and decomposes effort-variant models (such as Antigravity's `Gemini Helium (Low/Medium/High/XHigh)`) into `(Model Family, Effort)` pairs so users can never submit invalid combinations.
 - **`server/localCliPlugin.ts`**: A Vite dev/preview middleware plugin exposing:
   - `GET /api/local-cli/status` — detects installed CLIs (`agy`, `claude`, `codex`, `gemini`) and dynamically queries `agy models` (cached 5 min, refreshable via `?refresh=1`).
-  - `POST /api/local-cli/chat` — spawns the chosen official CLI with `shell: false` (preventing shell injection), isolated in `os.tmpdir()` (so CLIs never touch project files), streaming stdout chunks over SSE and killing child processes on client abort.
+  - `POST /api/local-cli/chat` — spawns the chosen official CLI with `shell: false` (preventing shell injection), isolated in `os.tmpdir()` (so CLIs never touch project files), streaming stdout chunks over SSE and killing child processes on client disconnect.
+- **`server/notebookPlugin.ts` & `src/notebook/`**: Local Mistake & Pattern Notebook stored exclusively in `~/.caissa/notebook/` (or `CAISSA_NOTEBOOK_DIR`, with transparent `localStorage` fallback when static-hosted):
+  - Persists `index.json`, individual Markdown notes with YAML frontmatter in `mistakes/*.md`, and an auto-regenerated `patterns.md` summary table.
+  - Aggregates recurring tactical/positional pattern tags into a compact memory block injected into Coach prompts when relevant, and powers spoiler-free interactive Board Drills with spaced-review intervals (`1d → 3d → 7d → 14d`).
 
 ## 3. UI, Performance & Accessibility (`src/components/`, `src/config/`)
 

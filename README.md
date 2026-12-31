@@ -7,7 +7,7 @@ Chess game review with local Stockfish 19 (WASM) and an AI coach connected to yo
 ![Stockfish 19 WASM](https://img.shields.io/badge/Engine-Stockfish_19_NNUE_(WASM)-1f5c3a?style=flat-square)
 ![WCAG 2.1 AA](https://img.shields.io/badge/Accessibility-WCAG_2.1_AA-2563a6?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178c6?style=flat-square)
-![Tests](https://img.shields.io/badge/Tests-37_Passing-166534?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-42_Passing-166534?style=flat-square)
 ![License: MIT](https://img.shields.io/badge/License-MIT-524f48?style=flat-square)
 
 <br />
@@ -24,7 +24,9 @@ cAIssa splits calculation from explanation. Stockfish 19 runs locally in your br
 
 ## What you can do with it
 
-- Enter any Lichess username (no login needed) to load your recent games, jump straight to mistakes and blunders with **Key moment**, and ask for an explanation on demand.
+- Enter any Lichess username (no login needed) to load your recent games, jump straight to mistakes and blunders with **Key moment**, and ask for an interactive coaching breakdown.
+- Click through structured step-by-step walkthroughs linked directly to Stockfish's calculated lines, toggle spoiler-free hints, highlight target squares and tactical arrows on the board, and ask follow-ups — if you ask about a move Stockfish hasn't evaluated yet, the coach runs Stockfish on it first via `evaluate_moves` before answering.
+- Save blunders and mistakes to your local **Mistake Notebook** (`~/.caissa/notebook/`, stored as plain Markdown + YAML frontmatter + `patterns.md`, isolated from personal vaults). cAIssa tracks your recurring patterns, feeds a brief summary back to the coach, and lets you drill due mistakes directly on the board with spaced intervals and no engine spoilers.
 - Drag any piece on the board to test an alternative move you considered during the game. Stockfish evaluates the branch immediately, and **Ask cAIssa** explains whether the idea works or how the opponent refutes it.
 - Paste any PGN (from Chess.com, Lichess, or over-the-board games) to run full local Stockfish analysis with accuracy percentages, an advantage graph, and move badges (`!!`, `!`, `★`, `✓`, `?!`, `?`, `✕`, `??`).
 - Use the Lichess-style live analysis header to toggle Stockfish on or off, inspect `1–5` clickable MultiPV lines, hover a line to preview its arrow, and adjust arrow count (`0–5`), line count (`1–5`), and depth (`d10–d20`) from the settings popover.
@@ -97,7 +99,7 @@ Click **Copy prompt** on any move. cAIssa finishes Stockfish analysis on that po
 
 ```bash
 npm run typecheck   # TypeScript strict check across src/, server/, and tests/
-npm test            # 37 Vitest tests (engine, structured JSON coach & tool loop, mocked providers, mock CLIs, WCAG 2.1 AA)
+npm test            # 42 Vitest tests (engine, structured JSON coach & tool loop, local notebook, mocked providers, mock CLIs, WCAG 2.1 AA)
 npm run build       # Production Vite bundle
 ```
 
