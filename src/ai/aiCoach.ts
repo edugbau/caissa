@@ -57,7 +57,7 @@ REQUIRED JSON SCHEMA:
   "tags": ["2-3 short tactical/positional pattern labels, e.g. 'Double attack', 'Weak f7'"],
   "steps": [
     {
-      "lineId": "L_REF" | "L_BEST" | "L_ALT",
+      "lineId": "L_REF",
       "fromPly": 0,
       "toPly": 1,
       "caption": "1 crisp sentence explaining what happens in these exact plies (max 140 chars)",
@@ -69,13 +69,16 @@ REQUIRED JSON SCHEMA:
     "lineId": "L_BEST",
     "caption": "1 short sentence explaining the human idea behind the best move (omit if played move was already best)"
   },
-  "hint": "1 short spoiler-free nudge pointing the student where to look (omit if played move was good/best)",
+  "hint": "1 short spoiler-free nudge for future drill practice (omit if played move was good/best)",
   "arrows": [["fromSq", "toSq", "red"|"green"|"yellow"|"blue"]],
   "squares": [["sq", "red"|"yellow"|"green"|"blue"]],
   "followUps": ["2 concrete position-specific follow-up questions naming real moves/squares"]
 }
 
-Keep steps to 1–3 steps max. The board displays the position AFTER toPly, so choose fromPly/toPly so arrows/squares match that exact resulting board (e.g. use fromPly=4, toPly=4 to show a check/fork before the opponent responds). Only include arrows/squares that clarify the exact threat on the board.`;
+STRICT STEP RULES:
+- Keep steps to 1–3 steps max, ALL on ONE continuous timeline (always use L_REF to walk through what happens AFTER the played move). NEVER mix L_BEST inside steps — put the better move ONLY in "betterPlan".
+- Each step must advance chronologically (fromPly > previous toPly).
+- The board shows the position AFTER toPly, so arrows/squares must match that exact resulting board (e.g. fromPly=4, toPly=4 to show a check/fork before the opponent responds).`;
   }
 
   return `You are cAIssa, an interactive chess coach answering a student's follow-up question on the board.
@@ -461,6 +464,8 @@ export function buildStandaloneCoachPrompt(
 export interface CoachCallResult {
   rawText: string;
   structured?: StructuredCoachResponse;
+  /** Immutable Stockfish line snapshot the structured steps were generated against */
+  lineBundle?: VerifiedLineBundle;
   toolResultSummary?: string;
 }
 
@@ -552,7 +557,7 @@ Return the JSON coaching card for **${move.san}**.`;
   const parsed = parseCoachOutput(rawText, bundle);
 
   if (parsed.kind === 'structured') {
-    return { rawText, structured: parsed.data };
+    return { rawText, structured: parsed.data, lineBundle: bundle };
   }
   return { rawText };
 }
@@ -693,6 +698,7 @@ Mejor respuesta de Stockfish tras ${whatIf.playedSan}: ${refutationFormatted} ($
     return {
       rawText: secondRaw,
       structured: secondParsed.kind === 'structured' ? secondParsed.data : undefined,
+      lineBundle: bundle,
       toolResultSummary: toolResult,
     };
   }
@@ -700,5 +706,6 @@ Mejor respuesta de Stockfish tras ${whatIf.playedSan}: ${refutationFormatted} ($
   return {
     rawText: firstRaw,
     structured: firstParsed.kind === 'structured' ? firstParsed.data : undefined,
+    lineBundle: bundle,
   };
 }

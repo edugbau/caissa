@@ -113,13 +113,15 @@ export interface AIConfig {
   language: 'es' | 'en';
 }
 
-import type { StructuredCoachResponse } from '../ai/coachSchema';
+import type { StructuredCoachResponse, VerifiedLineBundle } from '../ai/coachSchema';
 
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   structured?: StructuredCoachResponse;
+  /** Immutable Stockfish line snapshot bound to `structured.steps` at generation time */
+  lineBundle?: VerifiedLineBundle;
   createdAt: number;
 }
 

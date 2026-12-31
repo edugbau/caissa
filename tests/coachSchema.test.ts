@@ -79,6 +79,12 @@ describe('Structured JSON Coach schema & parser', () => {
           toPly: 1,
           caption: 'Hallucinated line',
         },
+        {
+          lineId: 'L_BEST', // timeline jump from L_REF to L_BEST -> must be dropped (belongs in betterPlan)
+          fromPly: 0,
+          toPly: 0,
+          caption: 'Should not jump timelines inside steps',
+        },
       ],
       betterPlan: {
         lineId: 'L_BEST',

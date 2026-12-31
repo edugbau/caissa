@@ -279,6 +279,7 @@ export function parseCoachOutput(
     : [];
 
   const steps: CoachStep[] = [];
+  let primaryLineId: VerifiedLineId | null = null;
   if (Array.isArray(obj.steps)) {
     for (const rawStep of obj.steps.slice(0, 4)) {
       if (!rawStep || typeof rawStep !== 'object') continue;
@@ -288,6 +289,14 @@ export function parseCoachOutput(
       const line = bundle[lineId];
       if (!line || line.pvUci.length === 0) continue;
 
+      // Never mix different timelines inside a single step walkthrough (e.g. jumping
+      // from L_REF refutation back to L_BEST better plan, which belongs in `betterPlan`).
+      if (primaryLineId === null) {
+        primaryLineId = lineId;
+      } else if (lineId !== primaryLineId) {
+        continue;
+      }
+
       const maxIdx = line.pvUci.length - 1;
       const rawFrom = typeof s.fromPly === 'number' && Number.isFinite(s.fromPly) ? s.fromPly : 0;
       const rawTo = typeof s.toPly === 'number' && Number.isFinite(s.toPly) ? s.toPly : rawFrom;
@@ -295,6 +304,10 @@ export function parseCoachOutput(
       const toPly = Math.max(fromPly, Math.min(maxIdx, Math.round(rawTo)));
       const caption = typeof s.caption === 'string' ? s.caption.trim() : '';
       if (!caption) continue;
+
+      // Ensure chronological progression along the same line (skip overlapping/duplicate plies)
+      const prevStep = steps[steps.length - 1];
+      if (prevStep && toPly <= prevStep.toPly) continue;
 
       steps.push({
         lineId,
@@ -317,6 +330,13 @@ export function parseCoachOutput(
     }
   }
 
+  // If betterPlan already shows L_BEST and the model only put L_BEST in steps despite L_REF existing,
+  // avoid duplicating betterPlan as a redundant 1-step walkthrough.
+  const filteredSteps =
+    betterPlan && primaryLineId === betterPlan.lineId && steps.length === 1 && steps[0].toPly === 0
+      ? []
+      : steps;
+
   const hint =
     typeof obj.hint === 'string' && obj.hint.trim().length > 0 ? obj.hint.trim() : undefined;
 
@@ -332,7 +352,7 @@ export function parseCoachOutput(
     data: {
       headline,
       tags,
-      steps,
+      steps: filteredSteps,
       betterPlan,
       hint,
       followUps,
