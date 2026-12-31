@@ -53,6 +53,7 @@ interface NotebookViewProps {
   onImportGameMistakes: () => void;
   onSaveScannedEntries: (entries: MistakeEntry[]) => Promise<void>;
   onStartDrill: (entries: MistakeEntry[]) => void;
+  onStartNoHintDrill?: (entries: MistakeEntry[]) => void;
   onOpenPositionInReview: (entry: MistakeEntry) => void;
   onDeleteEntry: (id: string) => void;
 }
@@ -76,6 +77,7 @@ export function NotebookView({
   onImportGameMistakes,
   onSaveScannedEntries,
   onStartDrill,
+  onStartNoHintDrill,
   onOpenPositionInReview,
   onDeleteEntry,
 }: NotebookViewProps) {
@@ -413,6 +415,27 @@ export function NotebookView({
                 )}
 
                 <div className="flex flex-col gap-1.5">
+                  {onStartNoHintDrill && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isScanning) handleStopScan();
+                        const queue =
+                          filteredDueEntries.length > 0 ? filteredDueEntries : filteredEntries;
+                        onStartNoHintDrill(queue);
+                      }}
+                      className="inline-flex w-full items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-opacity duration-150 hover:opacity-80"
+                      style={{
+                        backgroundColor: 'var(--surface-2)',
+                        color: 'var(--text)',
+                        borderRadius: 'var(--radius)',
+                      }}
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      {lang === 'es' ? 'Práctica sin pista (mixta)' : 'No-Hint drill (mixed)'}
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     disabled={isImportingGame}

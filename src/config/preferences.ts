@@ -3,6 +3,7 @@ import type { NotationStyle } from '../engine/notation';
 export type TextScaleOption = 'normal' | 'large' | 'xlarge';
 export type CoachFontOption = 'editorial' | 'sans';
 export type HighlightStyleOption = 'tint' | 'ring' | 'corners';
+export type CoachModeOption = 'direct' | 'socratic';
 
 export interface AnalysisPreferences {
   engineEnabled: boolean;
@@ -14,6 +15,8 @@ export interface AnalysisPreferences {
   engineDepth: number;
   /** Lazy-loaded Maia-3 ONNX neural network for human ELO move probabilities */
   maia3Enabled: boolean;
+  /** Direct explanation vs Socratic guided questioning */
+  coachMode: CoachModeOption;
   showCoordinates: boolean;
   showQualityBadges: boolean;
   soundEnabled: boolean;
@@ -42,6 +45,7 @@ export const DEFAULT_ANALYSIS_PREFS: AnalysisPreferences = {
   arrowCount: 2,
   engineDepth: 14,
   maia3Enabled: false,
+  coachMode: 'direct',
   showCoordinates: true,
   showQualityBadges: true,
   soundEnabled: true,
@@ -74,6 +78,7 @@ export function loadAnalysisPrefs(): AnalysisPreferences {
       parsed.highlightStyle === 'ring' || parsed.highlightStyle === 'corners'
         ? parsed.highlightStyle
         : 'tint';
+    const coachMode: CoachModeOption = parsed.coachMode === 'socratic' ? 'socratic' : 'direct';
     return {
       engineEnabled:
         typeof parsed.engineEnabled === 'boolean'
@@ -86,6 +91,7 @@ export function loadAnalysisPrefs(): AnalysisPreferences {
         typeof parsed.maia3Enabled === 'boolean'
           ? parsed.maia3Enabled
           : DEFAULT_ANALYSIS_PREFS.maia3Enabled,
+      coachMode,
       showCoordinates:
         typeof parsed.showCoordinates === 'boolean'
           ? parsed.showCoordinates

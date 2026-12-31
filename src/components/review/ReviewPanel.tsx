@@ -11,6 +11,8 @@ import {
   Download,
   Eye,
   FileText,
+  GitCompareArrows,
+  HelpCircle,
   Loader2,
   Play,
   RotateCcw,
@@ -29,7 +31,7 @@ import type {
   MoveQuality,
   Score,
 } from '../../types/chess';
-import type { AnalysisPreferences } from '../../config/preferences';
+import type { AnalysisPreferences, CoachModeOption } from '../../config/preferences';
 import {
   computeSideAccuracy,
   countQualities,
@@ -40,6 +42,7 @@ import { extractBoardFacts } from '../../engine/boardFacts';
 import { computeGameSummary } from '../../engine/gameSummary';
 import { exportAnnotatedPgn } from '../../engine/lichess';
 import { formatMoveSequence, formatSan, type NotationStyle } from '../../engine/notation';
+import { formatSyzygyBadge, type SyzygyResult } from '../../engine/syzygy';
 import type { Maia3Status } from '../../engine/maia3';
 import type { HumanLensAssessment } from '../../engine/maia3Codec';
 import { validateAIConfig } from '../../ai/aiCoach';
@@ -109,12 +112,18 @@ interface ReviewPanelProps {
   onStopStreaming: () => void;
   onClearChat: () => void;
   onQuickChangeModel: (nextModel: string) => void;
+  onToggleCoachMode?: (nextMode: CoachModeOption) => void;
+  onCompareCandidates?: (
+    candidateA: { san: string; uci: string },
+    candidateB: { san: string; uci: string }
+  ) => void;
   onOpenAiSettings: () => void;
   gameReportText?: string;
   gameReportLoading?: boolean;
   onGenerateGameReport?: () => void;
   humanLens?: HumanLensAssessment | null;
   maia3Status?: Maia3Status;
+  syzygy?: SyzygyResult | null;
 }
 
 const SUMMARY_QUALITIES: MoveQuality[] = [
@@ -942,17 +951,23 @@ export function ReviewPanel({
   onStopStreaming,
   onClearChat,
   onQuickChangeModel,
+  onToggleCoachMode,
+  onCompareCandidates,
   onOpenAiSettings,
   gameReportText = '',
   gameReportLoading = false,
   onGenerateGameReport,
   humanLens = null,
   maia3Status,
+  syzygy = null,
 }: ReviewPanelProps) {
   const t = TRANSLATIONS[lang];
   const [tab, setTab] = useState<PanelTab>('review');
   const [linesExpanded, setLinesExpanded] = useState(() => prefs.multiPv > 1);
   const [question, setQuestion] = useState('');
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareA, setCompareA] = useState<string>('');
+  const [compareB, setCompareB] = useState<string>('');
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedFen, setCopiedFen] = useState(false);
   const [exportedPgn, setExportedPgn] = useState(false);
@@ -1011,6 +1026,48 @@ export function ReviewPanel({
     () => (currentMove ? extractBoardFacts(currentMove) : null),
     [currentMove]
   );
+
+  // Build deduplicated list of candidate moves available for "Compare A vs B"
+  const candidateMoveOptions = useMemo<Array<{ san: string; uci: string; tag: string }>>(() => {
+    const list: Array<{ san: string; uci: string; tag: string }> = [];
+    const seen = new Set<string>();
+    const pushOpt = (san: string | null | undefined, uci: string | null | undefined, tag: string) => {
+      if (!san || !uci || seen.has(uci)) return;
+      seen.add(uci);
+      list.push({ san, uci, tag });
+    };
+
+    if (currentMove) {
+      // Compare moves from fenBefore (best move vs played move vs 2nd best)
+      const bestLine = currentMove.topLinesBefore[0];
+      const secondLine = currentMove.topLinesBefore[1];
+      pushOpt(
+        currentMove.bestMoveSan ?? bestLine?.pvSan[0],
+        currentMove.bestMoveUci ?? bestLine?.pvUci[0],
+        lang === 'es' ? 'Mejor' : 'Best'
+      );
+      pushOpt(currentMove.san, currentMove.uci, lang === 'es' ? 'Jugada' : 'Played');
+      pushOpt(secondLine?.pvSan[0], secondLine?.pvUci[0], '#2');
+    }
+
+    // Fallback: if we don't have >= 2 moves from fenBefore, compare live MultiPV lines on displayFen
+    if (list.length < 2 && liveEngineLines.length >= 2) {
+      list.length = 0;
+      seen.clear();
+      liveEngineLines.slice(0, 3).forEach((line, idx) => {
+        pushOpt(line.pvSan[0], line.pvUci[0], `#${idx + 1}`);
+      });
+    }
+
+    return list;
+  }, [currentMove, liveEngineLines, lang]);
+
+  // Keep compare dropdown defaults valid whenever ply changes
+  useEffect(() => {
+    setCompareOpen(false);
+    setCompareA(candidateMoveOptions[0]?.uci ?? '');
+    setCompareB(candidateMoveOptions[1]?.uci ?? '');
+  }, [currentPly, candidateMoveOptions.length]);
   const lineBundle = useMemo<VerifiedLineBundle>(
     () => (currentMove ? buildVerifiedLineBundle(currentMove) : {}),
     [currentMove]
@@ -1406,6 +1463,21 @@ export function ReviewPanel({
                           </span>
                         </div>
                       )}
+                    {syzygy && (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <span
+                          className="font-mono-num inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold"
+                          style={{
+                            backgroundColor: 'var(--accent-soft)',
+                            color: 'var(--highlight)',
+                            border: '1px solid var(--border)',
+                            borderRadius: 'var(--radius)',
+                          }}
+                        >
+                          {formatSyzygyBadge(syzygy, lang)}
+                        </span>
+                      </div>
+                    )}
                     {humanLens &&
                       currentMove.quality &&
                       ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(currentMove.quality) &&
@@ -1701,6 +1773,77 @@ export function ReviewPanel({
                 </div>
               )}
 
+              {compareOpen && candidateMoveOptions.length >= 2 && onCompareCandidates && (
+                <div
+                  className="flex flex-wrap items-center gap-1.5 p-2 text-xs"
+                  style={{
+                    backgroundColor: 'var(--surface-2)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 'var(--radius)',
+                  }}
+                >
+                  <select
+                    aria-label={lang === 'es' ? 'Candidata A' : 'Candidate A'}
+                    value={compareA}
+                    onChange={(e) => setCompareA(e.target.value)}
+                    className="font-mono-num flex-1 px-2 py-1 text-xs outline-none"
+                    style={{
+                      backgroundColor: 'var(--surface)',
+                      color: 'var(--text)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius)',
+                    }}
+                  >
+                    {candidateMoveOptions.map((opt) => (
+                      <option key={opt.uci} value={opt.uci}>
+                        {formatSan(opt.san, prefs.notationStyle)} ({opt.tag})
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    vs
+                  </span>
+                  <select
+                    aria-label={lang === 'es' ? 'Candidata B' : 'Candidate B'}
+                    value={compareB}
+                    onChange={(e) => setCompareB(e.target.value)}
+                    className="font-mono-num flex-1 px-2 py-1 text-xs outline-none"
+                    style={{
+                      backgroundColor: 'var(--surface)',
+                      color: 'var(--text)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius)',
+                    }}
+                  >
+                    {candidateMoveOptions.map((opt) => (
+                      <option key={opt.uci} value={opt.uci}>
+                        {formatSan(opt.san, prefs.notationStyle)} ({opt.tag})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={isBusy || !compareA || !compareB || compareA === compareB}
+                    onClick={() => {
+                      const a = candidateMoveOptions.find((o) => o.uci === compareA);
+                      const b = candidateMoveOptions.find((o) => o.uci === compareB);
+                      if (a && b) {
+                        setCompareOpen(false);
+                        onCompareCandidates({ san: a.san, uci: a.uci }, { san: b.san, uci: b.uci });
+                      }
+                    }}
+                    className="px-2.5 py-1 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 disabled:opacity-45"
+                    style={{
+                      backgroundColor: 'var(--accent)',
+                      color: 'var(--accent-fg)',
+                      borderRadius: 'var(--radius)',
+                    }}
+                  >
+                    {lang === 'es' ? 'Comparar' : 'Compare'}
+                  </button>
+                </div>
+              )}
+
               <form
                 onSubmit={handleSubmit}
                 className="overflow-visible transition"
@@ -1721,13 +1864,67 @@ export function ReviewPanel({
                   style={{ color: 'var(--text)' }}
                 />
                 <div className="flex items-center justify-between gap-2 px-2 pb-2">
-                  <QuickModelPicker
-                    lang={lang}
-                    config={aiConfig}
-                    disabled={isBusy}
-                    onChangeModel={onQuickChangeModel}
-                    onOpenFullSettings={onOpenAiSettings}
-                  />
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <QuickModelPicker
+                      lang={lang}
+                      config={aiConfig}
+                      disabled={isBusy}
+                      onChangeModel={onQuickChangeModel}
+                      onOpenFullSettings={onOpenAiSettings}
+                    />
+                    {onToggleCoachMode && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        aria-pressed={prefs.coachMode === 'socratic'}
+                        onClick={() =>
+                          onToggleCoachMode(prefs.coachMode === 'socratic' ? 'direct' : 'socratic')
+                        }
+                        className="inline-flex h-6 cursor-pointer items-center gap-1 px-2 text-[11px] font-medium transition-colors duration-150 hover:opacity-85 disabled:opacity-50"
+                        style={{
+                          backgroundColor:
+                            prefs.coachMode === 'socratic' ? 'var(--accent-soft)' : 'transparent',
+                          color:
+                            prefs.coachMode === 'socratic'
+                              ? 'var(--highlight)'
+                              : 'var(--text-muted)',
+                          borderRadius: 'var(--radius)',
+                        }}
+                        title={
+                          lang === 'es'
+                            ? 'Modo Socrático: cAIssa te da pistas y preguntas antes de revelar la respuesta'
+                            : 'Socratic mode: cAIssa guides you with questions before revealing the answer'
+                        }
+                      >
+                        <HelpCircle className="h-3 w-3 shrink-0" />
+                        <span>{lang === 'es' ? 'Socrático' : 'Socratic'}</span>
+                      </button>
+                    )}
+                    {onCompareCandidates && candidateMoveOptions.length >= 2 && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        aria-expanded={compareOpen}
+                        onClick={() => setCompareOpen((o) => !o)}
+                        className="inline-flex h-6 cursor-pointer items-center gap-1 px-2 text-[11px] font-medium transition-colors duration-150 hover:opacity-85 disabled:opacity-50"
+                        style={{
+                          backgroundColor: compareOpen ? 'var(--accent-soft)' : 'transparent',
+                          color: compareOpen ? 'var(--highlight)' : 'var(--text-muted)',
+                          borderRadius: 'var(--radius)',
+                        }}
+                        title={
+                          lang === 'es'
+                            ? 'Comparar dos jugadas candidatas con Stockfish + IA'
+                            : 'Compare two candidate moves with Stockfish + AI'
+                        }
+                      >
+                        <GitCompareArrows className="h-3 w-3 shrink-0" />
+                        <span className="hidden sm:inline">
+                          {lang === 'es' ? 'Comparar' : 'Compare'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
                   {isBusy ? (
                     <button
                       type="button"
@@ -2138,6 +2335,169 @@ export function ReviewPanel({
                   </>
                 )}
               </dl>
+
+              {/* Deterministic tactical motifs & positional structure */}
+              {(boardFacts.tacticalMotifs.forks.length > 0 ||
+                boardFacts.tacticalMotifs.pins.length > 0 ||
+                boardFacts.tacticalMotifs.discoveredAttacks.length > 0 ||
+                boardFacts.tacticalMotifs.backRankRisks.length > 0) && (
+                <div
+                  className="mt-3 space-y-1.5 p-3 text-xs"
+                  style={{
+                    backgroundColor: 'var(--surface-2)',
+                    borderRadius: 'var(--radius)',
+                  }}
+                >
+                  <div className="font-medium" style={{ color: 'var(--text-muted)' }}>
+                    {lang === 'es' ? 'Motivos tácticos' : 'Tactical motifs'}
+                  </div>
+                  <ul className="space-y-1" style={{ color: 'var(--text-secondary)' }}>
+                    {boardFacts.tacticalMotifs.forks.slice(0, 2).map((f, i) => (
+                      <li key={`fork-${i}`} className="font-mono-num">
+                        {lang === 'es' ? 'Ataque doble' : 'Fork'}: {f.attackerSquare} →{' '}
+                        {f.targets.map((tg) => tg.square).join(', ')}
+                      </li>
+                    ))}
+                    {boardFacts.tacticalMotifs.pins.slice(0, 2).map((p, i) => (
+                      <li key={`pin-${i}`} className="font-mono-num">
+                        {p.absolute
+                          ? lang === 'es'
+                            ? 'Clavada absoluta'
+                            : 'Absolute pin'
+                          : lang === 'es'
+                            ? 'Clavada relativa'
+                            : 'Relative pin'}
+                        : {p.pinnerSquare} → {p.pinnedSquare} ({p.shieldedSquare})
+                      </li>
+                    ))}
+                    {boardFacts.tacticalMotifs.discoveredAttacks.slice(0, 2).map((d, i) => (
+                      <li key={`disc-${i}`} className="font-mono-num">
+                        {d.isCheck
+                          ? lang === 'es'
+                            ? 'Jaque a la descubierta'
+                            : 'Discovered check'
+                          : lang === 'es'
+                            ? 'Ataque a la descubierta'
+                            : 'Discovered attack'}
+                        : {d.sliderSquare} → {d.targetSquare}
+                      </li>
+                    ))}
+                    {boardFacts.tacticalMotifs.backRankRisks.map((br, i) => (
+                      <li key={`br-${i}`} className="font-mono-num">
+                        {lang === 'es' ? 'Riesgo en octava fila' : 'Back-rank weakness'}:{' '}
+                        {br.kingSquare}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {(boardFacts.positionalStructure.pawns.w.passed.length > 0 ||
+                boardFacts.positionalStructure.pawns.b.passed.length > 0 ||
+                boardFacts.positionalStructure.pawns.w.isolated.length > 0 ||
+                boardFacts.positionalStructure.pawns.b.isolated.length > 0 ||
+                boardFacts.positionalStructure.kingSafety.w.exposedInCenter ||
+                boardFacts.positionalStructure.kingSafety.b.exposedInCenter) && (
+                <div
+                  className="mt-3 space-y-1.5 p-3 text-xs"
+                  style={{
+                    backgroundColor: 'var(--surface-2)',
+                    borderRadius: 'var(--radius)',
+                  }}
+                >
+                  <div className="font-medium" style={{ color: 'var(--text-muted)' }}>
+                    {lang === 'es' ? 'Estructura y seguridad del rey' : 'Pawn structure & king safety'}
+                  </div>
+                  <dl className="grid grid-cols-2 gap-y-1 text-[11px]">
+                    {(boardFacts.positionalStructure.pawns.w.passed.length > 0 ||
+                      boardFacts.positionalStructure.pawns.b.passed.length > 0) && (
+                      <>
+                        <dt style={{ color: 'var(--text-muted)' }}>
+                          {lang === 'es' ? 'Peones pasados' : 'Passed pawns'}
+                        </dt>
+                        <dd className="font-mono-num text-right">
+                          {[
+                            ...boardFacts.positionalStructure.pawns.w.passed,
+                            ...boardFacts.positionalStructure.pawns.b.passed,
+                          ].join(', ')}
+                        </dd>
+                      </>
+                    )}
+                    {(boardFacts.positionalStructure.pawns.w.isolated.length > 0 ||
+                      boardFacts.positionalStructure.pawns.b.isolated.length > 0) && (
+                      <>
+                        <dt style={{ color: 'var(--text-muted)' }}>
+                          {lang === 'es' ? 'Peones aislados' : 'Isolated pawns'}
+                        </dt>
+                        <dd className="font-mono-num text-right">
+                          {[
+                            ...boardFacts.positionalStructure.pawns.w.isolated,
+                            ...boardFacts.positionalStructure.pawns.b.isolated,
+                          ].join(', ')}
+                        </dd>
+                      </>
+                    )}
+                    {(boardFacts.positionalStructure.kingSafety.w.exposedInCenter ||
+                      boardFacts.positionalStructure.kingSafety.b.exposedInCenter) && (
+                      <>
+                        <dt style={{ color: 'var(--text-muted)' }}>
+                          {lang === 'es' ? 'Rey sin enrocar' : 'Uncastled king'}
+                        </dt>
+                        <dd className="font-mono-num text-right">
+                          {[
+                            boardFacts.positionalStructure.kingSafety.w.exposedInCenter
+                              ? boardFacts.positionalStructure.kingSafety.w.kingSquare
+                              : null,
+                            boardFacts.positionalStructure.kingSafety.b.exposedInCenter
+                              ? boardFacts.positionalStructure.kingSafety.b.kingSquare
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(', ')}
+                        </dd>
+                      </>
+                    )}
+                  </dl>
+                </div>
+              )}
+
+              {syzygy && (
+                <div
+                  className="mt-3 space-y-1.5 p-3 text-xs"
+                  style={{
+                    backgroundColor: 'var(--surface-2)',
+                    borderRadius: 'var(--radius)',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium" style={{ color: 'var(--text-muted)' }}>
+                      {lang === 'es'
+                        ? `Tabla exacta Syzygy (${syzygy.pieceCount} piezas)`
+                        : `Syzygy tablebase (${syzygy.pieceCount} pieces)`}
+                    </span>
+                    <span className="font-mono-num font-semibold" style={{ color: 'var(--highlight)' }}>
+                      {formatSyzygyBadge(syzygy, lang).replace('Syzygy: ', '')}
+                    </span>
+                  </div>
+                  {syzygy.topMoves.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {syzygy.topMoves.map((m) => (
+                        <span
+                          key={m.uci}
+                          className="font-mono-num px-2 py-0.5 text-[11px]"
+                          style={{
+                            backgroundColor: 'var(--surface)',
+                            color: 'var(--text)',
+                            borderRadius: 'var(--radius)',
+                          }}
+                        >
+                          {formatSan(m.san, prefs.notationStyle)} ({m.category})
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {humanLens && (
                 <div

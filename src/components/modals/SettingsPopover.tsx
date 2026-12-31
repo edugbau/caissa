@@ -433,6 +433,42 @@ export function SettingsPopover({
           </div>
 
           <div className="flex items-center justify-between gap-2">
+            <span className="text-sm">{lang === 'es' ? 'Estilo Coach' : 'Coach mode'}</span>
+            <div
+              className="inline-flex p-0.5"
+              style={{
+                backgroundColor: 'var(--surface-2)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              {(
+                [
+                  { id: 'direct', label: lang === 'es' ? 'Directo' : 'Direct' },
+                  { id: 'socratic', label: lang === 'es' ? 'Socrático' : 'Socratic' },
+                ] as const
+              ).map((opt) => {
+                const active = prefs.coachMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => update({ coachMode: opt.id })}
+                    className="cursor-pointer px-2 py-1 text-xs font-medium transition-colors duration-150"
+                    style={{
+                      backgroundColor: active ? 'var(--surface)' : 'transparent',
+                      color: active ? 'var(--text)' : 'var(--text-muted)',
+                      borderRadius: 'var(--radius)',
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
             <span className="text-sm">{lang === 'es' ? 'Notación' : 'Notation'}</span>
             <div
               className="inline-flex p-0.5"

@@ -431,7 +431,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
                       : t.review.walkthroughBanner
                     : t.board.pvTag}
               </span>
-              {overlayPreview.mode === 'coach' &&
+              {(overlayPreview.mode === 'coach' || overlayPreview.mode === 'whatif') &&
               overlayPreview.stepFrames &&
               overlayPreview.stepFrames.length > 0 ? (
                 <div className="flex items-center gap-0.5">
@@ -485,7 +485,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
                     <RotateCw className="h-3 w-3" />
                   </button>
                 )}
-              {overlayPreview.mode === 'coach' &&
+              {(overlayPreview.mode === 'coach' || overlayPreview.mode === 'whatif') &&
                 overlayPreview.stepTotal &&
                 overlayPreview.stepTotal > 1 && (
                   <div className="flex items-center gap-0.5">

@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AIConfig } from '../../src/types/chess';
 import {
+  buildExplanationCacheKey,
   coachFollowUpStructured,
+  compareCandidateMovesStructured,
+  explainMoveStructured,
   fetchLocalCliStatus,
   streamCoachFollowUp,
   streamMoveExplanation,
@@ -428,5 +431,79 @@ describe('Model catalog integrity', () => {
         expect(m.label.trim().length).toBeGreaterThan(0);
       }
     }
+  });
+
+  it('separates Socratic cache keys, sends Socratic system prompt, and runs Candidate Move Comparator', async () => {
+    const game = parsePgnToGameData(SAMPLE_CLUB_GAME_PGN, 'sample');
+    const move = game.moves[13];
+    const config: AIConfig = {
+      provider: 'openai',
+      apiKey: 'sk-test',
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'gpt-4o-mini',
+      localCli: 'agy',
+      playerElo: 1200,
+      language: 'en',
+    };
+
+    const directKey = buildExplanationCacheKey(game.id, move.ply, config, 'fp', 'direct');
+    const socraticKey = buildExplanationCacheKey(game.id, move.ply, config, 'fp', 'socratic');
+    expect(socraticKey).not.toBe(directKey);
+    expect(socraticKey).toContain(':socratic');
+
+    let capturedSystem = '';
+    let capturedUser = '';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        capturedSystem = body.messages[0].content;
+        capturedUser = body.messages[1].content;
+        return makeSseResponse([
+          `data: ${JSON.stringify({
+            choices: [
+              {
+                delta: {
+                  content: JSON.stringify({
+                    headline: 'Notice Black’s loose knight and f7 square',
+                    reply: 'Which forcing move attacks both at once?',
+                    tags: ['Fork'],
+                    steps: [],
+                    squares: [['f7', 'yellow']],
+                  }),
+                },
+              },
+            ],
+          })}\n\n`,
+          'data: [DONE]\n\n',
+        ]);
+      })
+    );
+
+    const soc = await explainMoveStructured({ config, game, move, coachMode: 'socratic' });
+    expect(capturedSystem).toContain('SOCRATIC COACH');
+    expect(soc.structured?.squares).toEqual([{ square: 'f7', color: 'yellow' }]);
+
+    const cmp = await compareCandidateMovesStructured({
+      config,
+      game,
+      move,
+      fenBase: move.fenBefore,
+      candidateA: {
+        san: 'Bxd2+',
+        uci: 'b4d2',
+        score: { type: 'cp', value: 10 },
+        pvFormatted: '7...Bxd2+ 8.Nbxd2',
+      },
+      candidateB: {
+        san: 'Nxe4',
+        uci: 'f6e4',
+        score: { type: 'cp', value: 150 },
+        pvFormatted: '7...Nxe4 8.Bxb4',
+      },
+    });
+    expect(capturedUser).toContain('Candidate A: **Bxd2+**');
+    expect(capturedUser).toContain('Candidate B: **Nxe4**');
+    expect(cmp.rawText).toContain('Notice');
   });
 });

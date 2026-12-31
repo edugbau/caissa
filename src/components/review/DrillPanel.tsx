@@ -7,6 +7,9 @@ import { TRANSLATIONS, type Language } from '../../config/i18n';
 interface DrillPanelProps {
   lang: Language;
   notationStyle?: NotationStyle;
+  noHintMode?: boolean;
+  stepCurrent?: number;
+  stepTotal?: number;
   entry: MistakeEntry;
   index: number;
   total: number;
@@ -23,6 +26,9 @@ interface DrillPanelProps {
 export function DrillPanel({
   lang,
   notationStyle = 'san-en',
+  noHintMode = false,
+  stepCurrent = 1,
+  stepTotal = 1,
   entry,
   index,
   total,
@@ -39,6 +45,18 @@ export function DrillPanel({
   const moveLabel = `${entry.moveNumber}${entry.side === 'w' ? '.' : '...'}${formatSan(entry.playedSan, notationStyle)}`;
   const bestLabel = formatSan(entry.bestMoveSan, notationStyle);
   const isDone = status !== 'solving';
+  const kindLabel =
+    entry.drillKind === 'quiet'
+      ? lang === 'es'
+        ? 'Mejora tranquila'
+        : 'Quiet improvement'
+      : entry.drillKind === 'tactic'
+        ? lang === 'es'
+          ? 'Golpe táctico'
+          : 'Tactical strike'
+        : lang === 'es'
+          ? 'Defensa precisa'
+          : 'Defensive save';
 
   return (
     <div
@@ -65,6 +83,30 @@ export function DrillPanel({
           >
             {t.notebook.drillTag(index, total)}
           </span>
+          {noHintMode && (
+            <span
+              className="px-1.5 py-0.5 text-[11px] font-medium"
+              style={{
+                backgroundColor: 'var(--surface)',
+                color: 'var(--text-secondary)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              {lang === 'es' ? 'Sin pista' : 'No-Hint'}
+            </span>
+          )}
+          {stepTotal > 1 && status === 'solving' && (
+            <span
+              className="font-mono-num px-1.5 py-0.5 text-[11px] font-semibold"
+              style={{
+                backgroundColor: 'var(--accent-soft)',
+                color: 'var(--highlight)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              {lang === 'es' ? `Jugada ${stepCurrent}/${stepTotal}` : `Move ${stepCurrent}/${stepTotal}`}
+            </span>
+          )}
         </div>
         <button
           type="button"
@@ -117,39 +159,47 @@ export function DrillPanel({
               )}
             </div>
             <h2 className="font-display text-2xl leading-snug font-semibold tracking-tight">
-              {t.notebook.drillPrompt(moveLabel)}
+              {noHintMode && !isDone
+                ? lang === 'es'
+                  ? 'Encuentra la mejor jugada: ¿táctica, defensa o mejora tranquila?'
+                  : 'Find the strongest move: tactic, defense, or quiet improvement?'
+                : t.notebook.drillPrompt(moveLabel)}
             </h2>
           </div>
 
-          {/* Original blunder card */}
-          <div
-            className="flex items-center justify-between gap-3 p-3"
-            style={{
-              backgroundColor: 'var(--surface-2)',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--radius)',
-            }}
-          >
-            <div className="space-y-0.5">
-              <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                {t.notebook.drillPlayedInGame}
+          {/* Original blunder card (hidden during solving in No-Hint mode so player has zero spoiler) */}
+          {(!noHintMode || isDone) && entry.drillKind !== 'quiet' && (
+            <div
+              className="flex items-center justify-between gap-3 p-3"
+              style={{
+                backgroundColor: 'var(--surface-2)',
+                border: '1px solid var(--border)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              <div className="space-y-0.5">
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  {t.notebook.drillPlayedInGame}
+                </div>
+                <div className="flex items-center gap-2">
+                  <MoveQualityBadge
+                    quality={entry.quality}
+                    size="sm"
+                    label={t.qualities[entry.quality].label}
+                  />
+                  <span className="font-mono-num text-sm font-bold">{moveLabel}</span>
+                  {entry.evalBefore && entry.evalAfter && (
+                    <span className="font-mono-num text-xs" style={{ color: 'var(--text-muted)' }}>
+                      ({entry.evalBefore} → {entry.evalAfter})
+                    </span>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <MoveQualityBadge
-                  quality={entry.quality}
-                  size="sm"
-                  label={t.qualities[entry.quality].label}
-                />
-                <span className="font-mono-num text-sm font-bold">{moveLabel}</span>
-                <span className="font-mono-num text-xs" style={{ color: 'var(--text-muted)' }}>
-                  ({entry.evalBefore} → {entry.evalAfter})
-                </span>
-              </div>
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                {entry.gameTitle}
+              </span>
             </div>
-            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              {entry.gameTitle}
-            </span>
-          </div>
+          )}
 
           {/* Live feedback */}
           {checking && (
@@ -224,11 +274,25 @@ export function DrillPanel({
               }}
             >
               <div className="space-y-1">
-                <div
-                  className="font-mono-num text-[11px] font-bold tracking-wide uppercase"
-                  style={{ color: 'var(--highlight)' }}
-                >
-                  {t.notebook.betterLabel} {bestLabel}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div
+                    className="font-mono-num text-[11px] font-bold tracking-wide uppercase"
+                    style={{ color: 'var(--highlight)' }}
+                  >
+                    {t.notebook.betterLabel} {bestLabel}
+                  </div>
+                  {noHintMode && (
+                    <span
+                      className="px-1.5 py-0.5 text-[11px] font-medium"
+                      style={{
+                        backgroundColor: 'var(--surface)',
+                        color: 'var(--text-secondary)',
+                        borderRadius: 'var(--radius)',
+                      }}
+                    >
+                      {kindLabel}
+                    </span>
+                  )}
                 </div>
                 <p className="font-coach text-base leading-relaxed" style={{ color: 'var(--text)' }}>
                   {entry.betterPlanCaption || entry.headline}
