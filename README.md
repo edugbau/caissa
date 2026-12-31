@@ -7,7 +7,7 @@ Chess game review with local Stockfish 19 (WASM) and an AI coach connected to yo
 ![Stockfish 19 WASM](https://img.shields.io/badge/Engine-Stockfish_19_NNUE_(WASM)-1f5c3a?style=flat-square)
 ![WCAG 2.1 AA](https://img.shields.io/badge/Accessibility-WCAG_2.1_AA-2563a6?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178c6?style=flat-square)
-![Tests](https://img.shields.io/badge/Tests-44_Passing-166534?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-45_Passing-166534?style=flat-square)
 ![License: MIT](https://img.shields.io/badge/License-MIT-524f48?style=flat-square)
 
 <br />
@@ -24,23 +24,23 @@ cAIssa separates calculation from explanation. Stockfish 19 runs locally in your
 
 ## Interactive coaching in action
 
-### Progressive streaming explanations
+### End-to-end flow: streaming explanation to animated board steps
 
-When you click **Explain**, cAIssa streams the structured coaching card live as tokens arrive (headline, tactical pattern tags, verified walkthrough steps, and the better plan) without showing raw JSON. You can switch models or reasoning effort directly from the chat composer, and ask follow-up questions about any candidate move — if Stockfish hasn't evaluated that line yet, the coach runs Stockfish on it via `evaluate_moves` before answering.
+When you click **Explain**, cAIssa streams the structured coaching card live as tokens arrive (using `--output-format stream-json` for `agy` and SSE for API providers) with a smooth 60 fps character reveal. Clicking **Step 1** or **Step 2** animates the sequence move by move (`480 ms` per ply) with Web Audio wood sounds, rounded L-shaped knight arrows, theme-harmonized straight arrows, and target square highlights. The fixed-height top bar highlights each move as it plays so the board never jumps vertically, and lets you click any move in the sequence or step through with `←` / `→` and `Esc`.
+
+<div align="center">
+
+![End-to-end cAIssa flow: streaming Coach card followed by Step 1 and Step 2 animated on the board](docs/assets/demo-end-to-end.svg)
+
+</div>
+
+### Focused streaming Coach card
+
+Switch models or reasoning effort directly from the chat composer, save mistakes to your local notebook, or ask follow-up questions about any move. If Stockfish hasn't evaluated the move you ask about, the coach runs Stockfish on it via `evaluate_moves` before answering.
 
 <div align="center">
 
 ![Progressive streaming Coach explanation](docs/assets/demo-coach-streaming.svg)
-
-</div>
-
-### Multi-move step animations on the board
-
-Clicking a multi-move step plays each move smoothly one by one (`480 ms` per ply) with distinct Web Audio wood sounds for moves, captures, castling, and checks, then draws the tactical arrows on the resulting position. The fixed-height top bar highlights each move as it plays so the board never shifts vertically, lets you click any individual move in the sequence to pause on an exchange, and supports keyboard navigation (`←` / `→` between steps, `Esc` to return to the game).
-
-<div align="center">
-
-![Animated multi-move Coach step walkthrough on the board](docs/assets/demo-step-walkthrough.svg)
 
 </div>
 
@@ -50,7 +50,7 @@ Clicking a multi-move step plays each move smoothly one by one (`480 ms` per ply
 - Drag any piece on the board to test a "What if" move you considered during the game. Stockfish evaluates the branch immediately, and **Ask cAIssa** explains whether the idea holds up or how the opponent refutes it.
 - Save blunders and mistakes to your local **Mistake Notebook** (`~/.caissa/notebook/`, stored as plain Markdown with YAML frontmatter plus an auto-updated `patterns.md`, isolated from personal vaults). cAIssa summarizes your recurring mistake patterns back to the coach and runs spoiler-free **Board Drills** with spaced intervals (`1d → 3d → 7d → 14d`) that accept both the #1 engine move and sound alternatives verified by Stockfish.
 - Use the Lichess-style live analysis header to toggle Stockfish on or off, expand or collapse MultiPV lines (`1–5`), hover any line to preview its arrow, and tune arrow count (`0–5`), line count (`1–5`), and search depth (`d10–d20`).
-- Customize readability from the settings popover: switch between English and Spanish (auto-detected from your browser locale, defaulting to English), scale Coach text (`Normal`, `Large`, `Extra`), switch between `Editorial` serif and `Clean Sans` reading fonts, and toggle reduced animations.
+- Customize readability and visuals from the settings popover: switch between English and Spanish (auto-detected from your browser locale, defaulting to English), pick your target square highlight style (`Soft tint`, `Ring`, or `Corners`), scale Coach text (`Normal`, `Large`, `Extra`), choose between `Editorial` serif and `Clean Sans` reading fonts, and toggle reduced animations.
 
 ## Themes
 
@@ -119,7 +119,7 @@ Click **Copy prompt** on any move. cAIssa finishes Stockfish analysis on that po
 
 ```bash
 npm run typecheck   # TypeScript strict check across src/, server/, and tests/
-npm test            # 44 Vitest tests (engine, streaming JSON coach & tool loop, local notebook, mocked providers, mock CLIs, WCAG 2.1 AA)
+npm test            # 45 Vitest tests (engine, streaming JSON coach & tool loop, knight arrows, local notebook, mocked providers, mock CLIs, WCAG 2.1 AA)
 npm run build       # Production Vite bundle
 ```
 

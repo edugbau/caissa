@@ -17,18 +17,19 @@ npm run dev
 
 ```text
 caissa/
-├── server/                 # Vite middleware (Local CLI bridge for agy, claude, codex, gemini)
+├── server/                 # Vite middlewares (Local CLI bridge + ~/.caissa/notebook filesystem plugin)
 ├── src/
 │   ├── engine/             # Stockfish 19 WASM worker, Win% classifier, board facts, Lichess API
-│   ├── ai/                 # Multi-provider streaming coach & verified model catalogs
-│   ├── config/             # Themes, i18n (EN/ES), preferences, localStorage, ASMR Web Audio
+│   ├── ai/                 # Structured JSON coach, progressive streaming parser, tool loop, model catalogs
+│   ├── notebook/           # Mistake notebook client store, pattern analytics, personalized coach memory
+│   ├── config/             # Themes, i18n (EN/ES), reading/board preferences, localStorage, ASMR Web Audio
 │   ├── components/
-│   │   ├── board/          # Chessground panel, docked EvalBar, EvalGraph
-│   │   ├── review/         # Lichess-style live-engine & Coach ReviewPanel
-│   │   └── modals/         # SettingsPopover, ImportModal, AISettingsModal
+│   │   ├── board/          # Chessground panel, BoardAnnotationsOverlay, MoveQualityBadge, EvalBar, EvalGraph
+│   │   ├── review/         # ReviewPanel, CaissaAvatar, QuickModelPicker, DrillPanel
+│   │   └── modals/         # SettingsPopover, NotebookModal, ImportModal, AISettingsModal
 │   └── types/              # Shared TypeScript interfaces
-├── tests/                  # Vitest unit, mock-provider, CLI bridge & WCAG AA tests
-└── docs/                   # Architecture guide & theme preview assets
+├── tests/                  # Vitest unit, mock-provider, CLI bridge, notebook & WCAG AA tests
+└── docs/                   # Architecture guide, animated demos & theme preview assets
 ```
 
 ## Verification Checklist Before Opening a PR
