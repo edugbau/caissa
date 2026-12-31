@@ -12,7 +12,7 @@ Chess game review with local Stockfish 19 (WASM) and an AI coach connected to yo
 
 <br />
 
-![cAIssa editorial theme preview](docs/assets/theme-editorial.svg)
+<img src="docs/assets/theme-editorial.png" alt="cAIssa editorial workspace with Stockfish 19 and AI Coach" width="100%" />
 
 </div>
 
@@ -24,25 +24,13 @@ cAIssa separates calculation from explanation. Stockfish 19 runs locally in your
 
 ## Interactive coaching in action
 
-### End-to-end flow: streaming explanation to animated board steps
+When you click **Explain**, cAIssa streams the structured coaching card live as tokens arrive (using `--output-format stream-json` for `agy` and SSE for API providers) with a smooth 60 fps character reveal. Clicking **Step 1**, **Step 2**, **Step 3**, or **Better plan** plays each sequence right on the board (`480 ms` per ply) with rounded L-shaped knight arrows, theme-harmonized straight arrows, target square highlights, and live Stockfish updates. The fixed-height top bar highlights each move as it plays so the board never shifts vertically, and lets you click any ply or step through with `←` / `→` and `Esc`.
 
-When you click **Explain**, cAIssa streams the structured coaching card live as tokens arrive (using `--output-format stream-json` for `agy` and SSE for API providers) with a smooth 60 fps character reveal. Clicking **Step 1** or **Step 2** animates the sequence move by move (`480 ms` per ply) with Web Audio wood sounds, rounded L-shaped knight arrows, theme-harmonized straight arrows, and target square highlights. The fixed-height top bar highlights each move as it plays so the board never jumps vertically, and lets you click any move in the sequence or step through with `←` / `→` and `Esc`.
+<p align="center">
+  <img src="docs/assets/demo-end-to-end.gif" alt="Real cAIssa end-to-end walkthrough: clicking Step 1, Step 2, Step 3, and Better Plan updates the board, arrows, highlights, and Stockfish lines live" width="100%" />
+</p>
 
-<div align="center">
-
-![End-to-end cAIssa flow: streaming Coach card followed by Step 1 and Step 2 animated on the board](docs/assets/demo-end-to-end.svg)
-
-</div>
-
-### Focused streaming Coach card
-
-Switch models or reasoning effort directly from the chat composer, save mistakes to your local notebook, or ask follow-up questions about any move. If Stockfish hasn't evaluated the move you ask about, the coach runs Stockfish on it via `evaluate_moves` before answering.
-
-<div align="center">
-
-![Progressive streaming Coach explanation](docs/assets/demo-coach-streaming.svg)
-
-</div>
+You can also switch models or reasoning effort directly from the chat composer, save mistakes to your local notebook, or ask follow-up questions about any move. If Stockfish hasn't evaluated the move you ask about, the coach runs Stockfish on it via `evaluate_moves` before answering.
 
 ## What you can do with it
 
@@ -58,9 +46,9 @@ Four themes are built into the settings popover. Every theme and all 10 move qua
 
 | Editorial (NYT Games, Stripe Press) | Precision Dark (Linear, Raycast) |
 | :---: | :---: |
-| ![Editorial theme](docs/assets/theme-editorial.svg) | ![Precision Dark theme](docs/assets/theme-linear.svg) |
+| ![Editorial theme](docs/assets/theme-editorial.png) | ![Precision Dark theme](docs/assets/theme-linear.png) |
 | Warm Studio (Chess.com, Lichess) | Swiss Grid (Teenage Engineering, Braun) |
-| ![Warm Studio theme](docs/assets/theme-warm.svg) | ![Swiss Grid theme](docs/assets/theme-swiss.svg) |
+| ![Warm Studio theme](docs/assets/theme-warm.png) | ![Swiss Grid theme](docs/assets/theme-swiss.png) |
 
 ## Running it locally
 
