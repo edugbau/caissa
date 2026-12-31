@@ -7,6 +7,7 @@ import {
   Cpu,
   ExternalLink,
   KeyRound,
+  LayoutGrid,
   Loader2,
   SlidersHorizontal,
   Square,
@@ -20,7 +21,7 @@ import type {
   Score,
 } from './types/chess';
 import { computeSideAccuracy, formatScore, scoreToSideWinProb } from './engine/classification';
-import { parsePgnToGameData, SAMPLE_CLUB_GAME_PGN } from './engine/lichess';
+import { parseFenToGameData, parsePgnToGameData, SAMPLE_CLUB_GAME_PGN } from './engine/lichess';
 import {
   analyzeFullGameWithStockfish,
   enrichMoveForCoach,
@@ -103,7 +104,7 @@ import { DrillPanel } from './components/review/DrillPanel';
 import { SettingsPopover } from './components/modals/SettingsPopover';
 import { ImportModal } from './components/modals/ImportModal';
 import { AISettingsModal } from './components/modals/AISettingsModal';
-import { NotebookModal } from './components/modals/NotebookModal';
+import { NotebookView } from './components/notebook/NotebookView';
 import type { MistakeEntry, NotebookSnapshot } from './notebook/types';
 import {
   buildMistakeEntryFromMove,
@@ -202,8 +203,9 @@ export function App() {
   });
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [notebookOpen, setNotebookOpen] = useState(false);
+  const [activeWorkspace, setActiveWorkspace] = useState<'review' | 'notebook'>('review');
   const [popoverOpen, setPopoverOpen] = useState(false);
+  const drillReturnWorkspaceRef = useRef<'review' | 'notebook'>('review');
 
   const [notebook, setNotebook] = useState<NotebookSnapshot>({
     storageMode: 'browser',
@@ -669,7 +671,7 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (importOpen || settingsOpen || notebookOpen || popoverOpen || drillSession) return;
+      if (importOpen || settingsOpen || activeWorkspace === 'notebook' || popoverOpen || drillSession) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -743,7 +745,7 @@ export function App() {
     handleGoToPly,
     importOpen,
     settingsOpen,
-    notebookOpen,
+    activeWorkspace,
     popoverOpen,
     drillSession,
     activeWalkthrough,
@@ -929,6 +931,32 @@ export function App() {
     setGame(newGame);
     setOrientation(preferredOrientation);
     setCurrentPly(newGame.moves.length > 0 ? 1 : 0);
+    setActiveWorkspace('review');
+  };
+
+  const handleOpenMistakeInReview = (entry: MistakeEntry) => {
+    // If the mistake belongs to the currently loaded game, jump directly to its ply!
+    if (entry.gameId === game.id && entry.ply >= 1 && entry.ply <= game.moves.length) {
+      setOrientation(entry.side === 'w' ? 'white' : 'black');
+      handleGoToPly(entry.ply);
+      setActiveWorkspace('review');
+      return;
+    }
+    // Otherwise load its exact fenBefore position cleanly into Review so Stockfish & Coach can analyze it
+    try {
+      const fenGame = parseFenToGameData(entry.fenBefore, lang);
+      handleGameLoaded(
+        {
+          ...fenGame,
+          opening: entry.opening ? { name: entry.opening } : fenGame.opening,
+          white: { name: entry.gameTitle.split(' vs ')[0] || 'White' },
+          black: { name: entry.gameTitle.split(' vs ')[1] || 'Black' },
+        },
+        entry.side === 'w' ? 'white' : 'black'
+      );
+    } catch {
+      setActiveWorkspace('review');
+    }
   };
 
   const handleGenerateGameReport = async () => {
@@ -1054,6 +1082,8 @@ export function App() {
     setCoachShapes([]);
     stopCoachStream();
     drillReturnOrientationRef.current = restoreOrientationOnExit ? orientation : null;
+    drillReturnWorkspaceRef.current = activeWorkspace;
+    setActiveWorkspace('review');
     setOrientation(first.side === 'w' ? 'white' : 'black');
     setDrillSession({
       queue: entries,
@@ -1134,6 +1164,10 @@ export function App() {
       if (drillReturnOrientationRef.current) {
         setOrientation(drillReturnOrientationRef.current);
         drillReturnOrientationRef.current = null;
+      }
+      if (drillReturnWorkspaceRef.current === 'notebook') {
+        setActiveWorkspace('notebook');
+        drillReturnWorkspaceRef.current = 'review';
       }
       return;
     }
@@ -1789,6 +1823,10 @@ export function App() {
       setOrientation(drillReturnOrientationRef.current);
       drillReturnOrientationRef.current = null;
     }
+    if (drillReturnWorkspaceRef.current === 'notebook') {
+      setActiveWorkspace('notebook');
+      drillReturnWorkspaceRef.current = 'review';
+    }
   }, []);
 
   const handleExitOverlay = useCallback(() => {
@@ -1925,9 +1963,69 @@ export function App() {
 
             <span className="h-5 w-px shrink-0" style={{ backgroundColor: 'var(--border)' }} />
 
+            {/* Top-level workspace switcher: Review | Notebook */}
+            <nav
+              aria-label={lang === 'es' ? 'Vistas principales' : 'Primary workspaces'}
+              className="inline-flex shrink-0 items-center p-0.5"
+              style={{
+                backgroundColor: 'var(--surface-2)',
+                border: '1px solid var(--border)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              <button
+                type="button"
+                aria-current={activeWorkspace === 'review' ? 'page' : undefined}
+                onClick={() => setActiveWorkspace('review')}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold transition"
+                style={{
+                  backgroundColor:
+                    activeWorkspace === 'review' ? 'var(--surface)' : 'transparent',
+                  color:
+                    activeWorkspace === 'review' ? 'var(--text)' : 'var(--text-muted)',
+                  borderRadius: 'var(--radius)',
+                }}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span>{lang === 'es' ? 'Análisis' : 'Review'}</span>
+              </button>
+              <button
+                type="button"
+                aria-current={activeWorkspace === 'notebook' ? 'page' : undefined}
+                onClick={() => {
+                  setImportMistakeNotice(null);
+                  setActiveWorkspace('notebook');
+                }}
+                className="relative inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold transition"
+                style={{
+                  backgroundColor:
+                    activeWorkspace === 'notebook' ? 'var(--surface)' : 'transparent',
+                  color:
+                    activeWorkspace === 'notebook' ? 'var(--text)' : 'var(--text-muted)',
+                  borderRadius: 'var(--radius)',
+                }}
+              >
+                <BookMarked className="h-3.5 w-3.5" />
+                <span>{lang === 'es' ? 'Cuaderno' : 'Notebook'}</span>
+                {dueMistakeCount > 0 && (
+                  <span
+                    className="font-mono-num inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold"
+                    style={{
+                      backgroundColor: 'var(--accent)',
+                      color: 'var(--accent-fg)',
+                    }}
+                  >
+                    {dueMistakeCount > 9 ? '9+' : dueMistakeCount}
+                  </span>
+                )}
+              </button>
+            </nav>
+
+            <span className="hidden h-5 w-px shrink-0 sm:inline-block" style={{ backgroundColor: 'var(--border)' }} />
+
             <button
               onClick={() => setImportOpen(true)}
-              className="flex min-w-0 items-center gap-1.5 text-left text-sm transition hover:opacity-80"
+              className="hidden min-w-0 items-center gap-1.5 text-left text-sm transition hover:opacity-80 sm:flex"
               aria-label={t.importModal.title}
             >
               <span className="truncate font-medium">
@@ -1955,68 +2053,42 @@ export function App() {
 
           {/* Right: Full analyze + AI Key + Settings Popover */}
           <div className="flex shrink-0 items-center gap-2">
-            <button
-              onClick={handleRunFullAnalysis}
-              className="inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition hover:opacity-85"
-              style={{
-                backgroundColor:
-                  fullAnalysisProgress || hasUnanalyzedMoves
-                    ? 'var(--accent)'
-                    : 'var(--surface-2)',
-                color:
-                  fullAnalysisProgress || hasUnanalyzedMoves
-                    ? 'var(--accent-fg)'
-                    : 'var(--text)',
-                borderRadius: 'var(--radius)',
-              }}
-              title={t.header.analyzeTitle}
-              aria-label={t.header.analyzeTitle}
-            >
-              {fullAnalysisProgress ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span className="font-mono-num">
-                    {fullAnalysisProgress.completed}/{fullAnalysisProgress.total}
-                  </span>
-                  <Square className="h-3 w-3 fill-current" />
-                </>
-              ) : (
-                <>
-                  <Cpu className="h-4 w-4" />
-                  <span className="hidden sm:inline">
-                    {hasUnanalyzedMoves ? t.header.analyze : t.header.stockfish}
-                  </span>
-                </>
-              )}
-            </button>
-
-            <button
-              onClick={() => {
-                setImportMistakeNotice(null);
-                setNotebookOpen(true);
-              }}
-              className="relative inline-flex h-9 w-9 items-center justify-center transition hover:opacity-80"
-              style={{
-                backgroundColor: notebookOpen ? 'var(--accent)' : 'var(--surface-2)',
-                color: notebookOpen ? 'var(--accent-fg)' : 'var(--text)',
-                borderRadius: 'var(--radius)',
-              }}
-              title={t.header.notebookTitle}
-              aria-label={t.header.notebookTitle}
-            >
-              <BookMarked className="h-4 w-4" />
-              {dueMistakeCount > 0 && (
-                <span
-                  className="font-mono-num absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold"
-                  style={{
-                    backgroundColor: 'var(--accent)',
-                    color: 'var(--accent-fg)',
-                  }}
-                >
-                  {dueMistakeCount > 9 ? '9+' : dueMistakeCount}
-                </span>
-              )}
-            </button>
+            {activeWorkspace === 'review' && (
+              <button
+                onClick={handleRunFullAnalysis}
+                className="inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition hover:opacity-85"
+                style={{
+                  backgroundColor:
+                    fullAnalysisProgress || hasUnanalyzedMoves
+                      ? 'var(--accent)'
+                      : 'var(--surface-2)',
+                  color:
+                    fullAnalysisProgress || hasUnanalyzedMoves
+                      ? 'var(--accent-fg)'
+                      : 'var(--text)',
+                  borderRadius: 'var(--radius)',
+                }}
+                title={t.header.analyzeTitle}
+                aria-label={t.header.analyzeTitle}
+              >
+                {fullAnalysisProgress ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span className="font-mono-num">
+                      {fullAnalysisProgress.completed}/{fullAnalysisProgress.total}
+                    </span>
+                    <Square className="h-3 w-3 fill-current" />
+                  </>
+                ) : (
+                  <>
+                    <Cpu className="h-4 w-4" />
+                    <span className="hidden sm:inline">
+                      {hasUnanalyzedMoves ? t.header.analyze : t.header.stockfish}
+                    </span>
+                  </>
+                )}
+              </button>
+            )}
 
             <button
               onClick={() => setSettingsOpen(true)}
@@ -2094,7 +2166,11 @@ export function App() {
       </header>
 
       {/* Expanded 2-column Lichess-inspired workspace (locked cleanly to viewport on desktop) */}
-      <main className="mx-auto grid w-full max-w-[1720px] flex-1 min-h-0 grid-cols-1 items-start gap-6 px-4 py-3 sm:px-6 lg:grid-cols-[auto_minmax(420px,1fr)] lg:items-stretch lg:overflow-hidden">
+      <main
+        className={`mx-auto grid w-full max-w-[1720px] flex-1 min-h-0 grid-cols-1 items-start gap-6 px-4 py-3 sm:px-6 lg:grid-cols-[auto_minmax(420px,1fr)] lg:items-stretch lg:overflow-hidden ${
+          activeWorkspace === 'review' ? '' : 'hidden'
+        }`}
+      >
         <section className="flex justify-center lg:h-full lg:min-h-0 lg:items-center lg:justify-start">
           <ChessBoardPanel
             lang={lang}
@@ -2210,22 +2286,23 @@ export function App() {
         </section>
       </main>
 
-      <NotebookModal
+      {/* Full-width Notebook & Multi-Game Scanner workspace tab */}
+      <NotebookView
         lang={lang}
-        open={notebookOpen}
+        visible={activeWorkspace === 'notebook'}
         notebook={notebook}
         isImportingGame={isImportingMistakes}
         importNotice={importMistakeNotice}
         targetElo={aiConfig.playerElo}
         maia3Enabled={prefs.maia3Enabled}
         maia3Status={maia3Status}
-        onClose={() => setNotebookOpen(false)}
         onImportGameMistakes={() => void handleImportGameMistakes()}
         onSaveScannedEntries={async (entries) => {
           const updated = await saveMistakeEntries(entries);
           setNotebook(updated);
         }}
         onStartDrill={handleStartDrill}
+        onOpenPositionInReview={handleOpenMistakeInReview}
         onDeleteEntry={(id) => void deleteMistakeEntry(id).then(setNotebook)}
       />
 
