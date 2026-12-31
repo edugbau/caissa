@@ -1,7 +1,5 @@
-import moveUrl from '../assets/sounds/move.mp3';
-import captureUrl from '../assets/sounds/capture.mp3';
-import checkUrl from '../assets/sounds/check.mp3';
 import woodSoftUrl from '../assets/sounds/wood-soft.mp3';
+import woodWarmUrl from '../assets/sounds/wood-warm.mp3';
 
 export type ChessSoundKind =
   | 'move'
@@ -11,19 +9,17 @@ export type ChessSoundKind =
   | 'blunder'
   | 'brilliant';
 
-type SampleKey = 'move' | 'capture' | 'check' | 'woodSoft';
+type SampleKey = 'soft' | 'warm';
 
 const SAMPLE_URLS: Record<SampleKey, string> = {
-  move: moveUrl,
-  capture: captureUrl,
-  check: checkUrl,
-  woodSoft: woodSoftUrl,
+  soft: woodSoftUrl,
+  warm: woodWarmUrl,
 };
 
-const MASTER_VOLUME = 0.68;
+const MASTER_VOLUME = 0.8;
 
 let audioCtx: AudioContext | null = null;
-let masterGain: GainNode | null = null;
+let masterBus: GainNode | null = null;
 const decodedBuffers: Partial<Record<SampleKey, AudioBuffer>> = {};
 const rawArrayBuffers: Partial<Record<SampleKey, ArrayBuffer>> = {};
 let preloadStarted = false;
@@ -37,11 +33,57 @@ function getAudioContext(): AudioContext | null {
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return null;
     audioCtx = new Ctx();
-    masterGain = audioCtx.createGain();
-    masterGain.gain.setValueAtTime(MASTER_VOLUME, audioCtx.currentTime);
-    masterGain.connect(audioCtx.destination);
+
+    // Velvet ASMR acoustic bus:
+    // warm low-mid body (240 Hz) -> silky low-pass rolloff (1850 Hz) -> gentle master gain
+    // Eliminates any harsh click/treble so every piece sounds warm, felt-cushioned, and relaxing.
+    const bus = audioCtx.createGain();
+    bus.gain.setValueAtTime(1.0, audioCtx.currentTime);
+
+    const warmth = audioCtx.createBiquadFilter();
+    warmth.type = 'peaking';
+    warmth.frequency.setValueAtTime(240, audioCtx.currentTime);
+    warmth.Q.setValueAtTime(0.8, audioCtx.currentTime);
+    warmth.gain.setValueAtTime(2.5, audioCtx.currentTime);
+
+    const velvetLowpass = audioCtx.createBiquadFilter();
+    velvetLowpass.type = 'lowpass';
+    velvetLowpass.frequency.setValueAtTime(1850, audioCtx.currentTime);
+    velvetLowpass.Q.setValueAtTime(0.55, audioCtx.currentTime);
+
+    const output = audioCtx.createGain();
+    output.gain.setValueAtTime(MASTER_VOLUME, audioCtx.currentTime);
+
+    bus.connect(warmth);
+    warmth.connect(velvetLowpass);
+    velvetLowpass.connect(output);
+    output.connect(audioCtx.destination);
+
+    masterBus = bus;
   }
   return audioCtx;
+}
+
+/**
+ * Trim any leading silence (> 2ms below -42 dB) so audio triggers instantaneously on move.
+ */
+function trimLeadingSilence(ctx: AudioContext, buf: AudioBuffer): AudioBuffer {
+  const data = buf.getChannelData(0);
+  const threshold = 0.008;
+  let startSample = 0;
+  for (let i = 0; i < data.length; i++) {
+    if (Math.abs(data[i]) > threshold) {
+      startSample = Math.max(0, i - Math.floor(buf.sampleRate * 0.002));
+      break;
+    }
+  }
+  if (startSample < 64 || startSample >= buf.length - 64) return buf;
+  const trimmedLen = buf.length - startSample;
+  const out = ctx.createBuffer(buf.numberOfChannels, trimmedLen, buf.sampleRate);
+  for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+    out.copyToChannel(buf.getChannelData(ch).subarray(startSample), ch);
+  }
+  return out;
 }
 
 async function decodeSample(ctx: AudioContext, key: SampleKey): Promise<AudioBuffer | null> {
@@ -54,10 +96,10 @@ async function decodeSample(ctx: AudioContext, key: SampleKey): Promise<AudioBuf
       raw = await res.arrayBuffer();
       rawArrayBuffers[key] = raw;
     }
-    // Slice so decodeAudioData never detaches the cached ArrayBuffer
-    const buf = await ctx.decodeAudioData(raw.slice(0));
-    decodedBuffers[key] = buf;
-    return buf;
+    const decoded = await ctx.decodeAudioData(raw.slice(0));
+    const trimmed = trimLeadingSilence(ctx, decoded);
+    decodedBuffers[key] = trimmed;
+    return trimmed;
   } catch {
     return null;
   }
@@ -104,10 +146,10 @@ function jitterRate(base = 1, pct = 0.025): number {
 function playBuffer(
   ctx: AudioContext,
   buffer: AudioBuffer,
-  opts: { delay?: number; gain?: number; rate?: number } = {}
+  opts: { delay?: number; gain?: number; rate?: number; lowpassHz?: number } = {}
 ): void {
-  if (!masterGain) return;
-  const { delay = 0, gain = 1, rate = 1 } = opts;
+  if (!masterBus) return;
+  const { delay = 0, gain = 1, rate = 1, lowpassHz } = opts;
   const startTime = ctx.currentTime + Math.max(0, delay);
 
   const src = ctx.createBufferSource();
@@ -117,35 +159,43 @@ function playBuffer(
   const env = ctx.createGain();
   env.gain.setValueAtTime(gain, startTime);
 
-  src.connect(env);
-  env.connect(masterGain);
+  if (lowpassHz) {
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(lowpassHz, startTime);
+    src.connect(lp);
+    lp.connect(env);
+  } else {
+    src.connect(env);
+  }
+  env.connect(masterBus);
   src.start(startTime);
 }
 
-function playSubtleWarmGlow(ctx: AudioContext, startTime: number): void {
-  if (!masterGain) return;
-  // Whisper-soft warm open-fifth harmonic breath (for drill solved feedback)
-  const notes = [587.33, 880]; // D5 -> A5
+function playWarmMellowChord(ctx: AudioContext, startTime: number): void {
+  if (!masterBus) return;
+  // Soft, warm, low-passed wood-marimba glow (calming drill solved cue)
+  const notes = [392.0, 587.33]; // G4 -> D5 (warm mellow fifth)
   for (let i = 0; i < notes.length; i++) {
-    const t = startTime + i * 0.045;
+    const t = startTime + i * 0.05;
     const osc = ctx.createOscillator();
     const env = ctx.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(notes[i], t);
 
-    const amp = 0.1 * Math.pow(0.78, i);
+    const amp = 0.08 * Math.pow(0.8, i);
     env.gain.setValueAtTime(0.0001, t);
-    env.gain.linearRampToValueAtTime(amp, t + 0.01);
-    env.gain.exponentialRampToValueAtTime(0.0008, t + 0.22);
+    env.gain.linearRampToValueAtTime(amp, t + 0.016);
+    env.gain.exponentialRampToValueAtTime(0.0008, t + 0.24);
 
     osc.connect(env);
-    env.connect(masterGain);
+    env.connect(masterBus);
     osc.start(t);
-    osc.stop(t + 0.24);
+    osc.stop(t + 0.26);
   }
 }
 
-function playHtmlFallback(key: SampleKey, volume = 0.65): void {
+function playHtmlFallback(key: SampleKey, volume = 0.72): void {
   if (typeof Audio === 'undefined') return;
   try {
     const el = new Audio(SAMPLE_URLS[key]);
@@ -161,66 +211,68 @@ function playHtmlFallback(key: SampleKey, volume = 0.65): void {
 function scheduleSound(ctx: AudioContext, kind: ChessSoundKind): void {
   const playOrLoad = (
     key: SampleKey,
-    opts: { delay?: number; gain?: number; rate?: number } = {}
+    opts: { delay?: number; gain?: number; rate?: number; lowpassHz?: number } = {}
   ) => {
     const existing = decodedBuffers[key];
     if (existing) {
       playBuffer(ctx, existing, opts);
       return;
     }
-    // Kick off Web Audio decode for future zero-latency playback, and play HTMLAudio right now
     void decodeSample(ctx, key);
     if (!opts.delay) {
       playHtmlFallback(key, opts.gain ?? 0.85);
     } else {
-      window.setTimeout(() => playHtmlFallback(key, opts.gain ?? 0.85), Math.round(opts.delay * 1000));
+      window.setTimeout(
+        () => playHtmlFallback(key, opts.gain ?? 0.85),
+        Math.round(opts.delay * 1000)
+      );
     }
   };
 
   switch (kind) {
     case 'move':
-      // Crisp, dry CC0 wooden piece placement
-      playOrLoad('move', { gain: 0.9, rate: 1.0 });
+      // Soft, velvety felt-on-wood placement (calm, warm, relaxing ASMR)
+      playOrLoad('soft', { gain: 0.92, rate: 0.98, lowpassHz: 1550 });
       break;
 
     case 'capture':
-      // Crisp real recorded wooden capture
-      playOrLoad('capture', { gain: 0.95, rate: 1.0 });
+      // Fuller, deeper, cozy wooden chess piece placement (rounded, never sharp/harsh)
+      playOrLoad('warm', { gain: 0.96, rate: 0.92, lowpassHz: 1750 });
       break;
 
     case 'castle':
-      // Authentic two-piece wooden castling cadence (warm King, crisper Rook)
-      playOrLoad('move', { gain: 0.86, rate: 0.94 });
-      playOrLoad('move', { delay: 0.095, gain: 0.82, rate: 1.06 });
+      // Calm two-step felt-wood glide: deeper King, slightly lighter Rook
+      playOrLoad('soft', { gain: 0.88, rate: 0.91, lowpassHz: 1450 });
+      playOrLoad('soft', { delay: 0.105, gain: 0.84, rate: 1.03, lowpassHz: 1650 });
       break;
 
     case 'check':
-      // Distinct, dry hardwood/alabaster acoustic tap (zero intrusive bell/alarm)
-      playOrLoad('check', { gain: 0.92, rate: 1.04 });
+      // Distinct, warm rounded wooden knock (slightly clearer, zero harsh click or alarm)
+      playOrLoad('warm', { gain: 0.92, rate: 1.04, lowpassHz: 2100 });
       break;
 
     case 'brilliant':
-      // Clean wooden move + subtle warm acoustic glow (used in drill solved feedback)
-      playOrLoad('move', { gain: 0.85, rate: 1.03 });
-      playSubtleWarmGlow(ctx, ctx.currentTime + 0.018);
+      // Soft wood settle + calming warm fifth breath (drill solved cue)
+      playOrLoad('soft', { gain: 0.86, rate: 1.02 });
+      playWarmMellowChord(ctx, ctx.currentTime + 0.02);
       break;
 
     case 'blunder':
-      // Softer, deeper muted wooden settle (used in drill mistake feedback)
-      playOrLoad('woodSoft', { gain: 0.85, rate: 0.9 });
+      // Extra-soft muted low felt thud (calm drill mistake cue)
+      playOrLoad('soft', { gain: 0.78, rate: 0.8, lowpassHz: 950 });
       break;
   }
 }
 
 /**
- * Real recorded CC0 open-source wooden chess sound engine (Web Audio API + HTMLAudio fallback).
- * Preloads tiny studio wood samples (~19 KB total) for zero-latency polyphonic ASMR playback.
+ * Relaxing, warm felt-on-wood ASMR chess sound engine backed by CC0 acoustic recordings.
+ * Auto-trims leading silence and routes through a silky low-pass warmth bus for zero harshness.
  */
 export function playChessSound(kind: ChessSoundKind): void {
   const ctx = getAudioContext();
   preloadSamples();
   if (!ctx) {
-    playHtmlFallback(kind === 'capture' ? 'capture' : kind === 'check' ? 'check' : 'move');
+    playHtmlFallback(kind === 'capture' || kind === 'check' ? 'warm' : 'soft');
     return;
   }
 
@@ -229,7 +281,7 @@ export function playChessSound(kind: ChessSoundKind): void {
       .resume()
       .then(() => scheduleSound(ctx, kind))
       .catch(() => {
-        playHtmlFallback(kind === 'capture' ? 'capture' : 'move');
+        playHtmlFallback(kind === 'capture' || kind === 'check' ? 'warm' : 'soft');
       });
     return;
   }
