@@ -124,6 +124,8 @@ export interface TranslationDict {
     bestLabel: string;
     explain: string;
     reExplain: string;
+    retryMistakeBtn: string;
+    retryMistakeTitle: string;
     statusStockfish: string;
     statusStreaming: string;
     stop: string;
@@ -336,6 +338,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       bestLabel: 'Best:',
       explain: 'Explain',
       reExplain: 'Re-explain',
+      retryMistakeBtn: 'Retry',
+      retryMistakeTitle: 'Retry this mistake on the board without spoilers',
       statusStockfish: 'Stockfish…',
       statusStreaming: 'Writing…',
       stop: 'Stop',
@@ -600,6 +604,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       bestLabel: 'Mejor:',
       explain: 'Explicar',
       reExplain: 'Re-explicar',
+      retryMistakeBtn: 'Reintentar',
+      retryMistakeTitle: 'Reintentar esta jugada en el tablero sin spoilers',
       statusStockfish: 'Stockfish…',
       statusStreaming: 'Escribiendo…',
       stop: 'Detener',

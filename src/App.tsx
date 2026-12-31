@@ -26,6 +26,7 @@ import {
   enrichMoveForCoach,
   type FullAnalysisProgress,
 } from './engine/gameAnalyzer';
+import { getCachedEngineLines, setCachedEngineLines } from './engine/evalCache';
 import { getStockfishEngine } from './engine/stockfish';
 import {
   buildExplanationCacheKey,
@@ -195,9 +196,11 @@ export function App() {
     entries: [],
   });
   const [isSavingMistake, setIsSavingMistake] = useState(false);
+  const [isPreparingRetry, setIsPreparingRetry] = useState(false);
   const [isImportingMistakes, setIsImportingMistakes] = useState(false);
   const [importMistakeNotice, setImportMistakeNotice] = useState<string | null>(null);
   const [drillSession, setDrillSession] = useState<DrillSessionState | null>(null);
+  const drillReturnOrientationRef = useRef<'white' | 'black' | null>(null);
 
   const [fullAnalysisProgress, setFullAnalysisProgress] =
     useState<FullAnalysisProgress | null>(null);
@@ -561,7 +564,7 @@ export function App() {
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
           target.isContentEditable ||
-          target.closest('[role="dialog"], [role="menu"]'))
+          (typeof target.closest === 'function' && target.closest('[role="dialog"], [role="menu"]')))
       ) {
         return;
       }
@@ -654,58 +657,72 @@ export function App() {
     setIsEngineThinking(true);
 
     const requiredMultiPv = Math.max(prefs.multiPv, prefs.arrowCount, 1);
-    const startTimer = window.setTimeout(() => {
+    let startTimer = 0;
+
+    void getCachedEngineLines(displayFen, prefs.engineDepth, requiredMultiPv).then((cached) => {
       if (controller.signal.aborted) return;
+      if (cached && cached.length > 0) {
+        setLiveAnalysis({ fen: displayFen, lines: cached });
+        setIsEngineThinking(false);
+        return;
+      }
 
-      getStockfishEngine()
-        .analyzePosition(displayFen, {
-          depth: prefs.engineDepth,
-          multipv: requiredMultiPv,
-          signal: controller.signal,
-          onUpdate: (lines) => {
-            if (!controller.signal.aborted) {
-              setLiveAnalysis({ fen: displayFen, lines });
+      startTimer = window.setTimeout(() => {
+        if (controller.signal.aborted) return;
+
+        getStockfishEngine()
+          .analyzePosition(displayFen, {
+            depth: prefs.engineDepth,
+            multipv: requiredMultiPv,
+            signal: controller.signal,
+            onUpdate: (lines) => {
+              if (!controller.signal.aborted) {
+                setLiveAnalysis({ fen: displayFen, lines });
+              }
+            },
+          })
+          .then((lines) => {
+            if (controller.signal.aborted) return;
+            setLiveAnalysis({ fen: displayFen, lines });
+            setIsEngineThinking(false);
+            if (lines.length > 0) {
+              void setCachedEngineLines(displayFen, prefs.engineDepth, requiredMultiPv, lines);
             }
-          },
-        })
-        .then((lines) => {
-          if (controller.signal.aborted) return;
-          setLiveAnalysis({ fen: displayFen, lines });
-          setIsEngineThinking(false);
 
-          // Cache computed refutation / next-move lines only when missing or strictly deeper
-          if (!exploration && !drillSession && lines.length > 0) {
-            setGame((prev) => {
-              if (prev.id !== game.id) return prev;
-              const nextMoves = prev.moves.map((m) => {
-                if (
-                  m.fenAfter === displayFen &&
-                  (!m.refutationLine || lines[0].depth > m.refutationLine.depth)
-                ) {
-                  return { ...m, refutationLine: lines[0] };
-                }
-                if (
-                  m.fenBefore === displayFen &&
-                  (m.topLinesBefore.length === 0 ||
-                    lines[0].depth > (m.topLinesBefore[0]?.depth ?? 0))
-                ) {
-                  return {
-                    ...m,
-                    topLinesBefore: lines,
-                    bestMoveUci: lines[0].pvUci[0] ?? m.bestMoveUci,
-                    bestMoveSan: lines[0].pvSan[0] ?? m.bestMoveSan,
-                  };
-                }
-                return m;
+            // Cache computed refutation / next-move lines only when missing or strictly deeper
+            if (!exploration && !drillSession && lines.length > 0) {
+              setGame((prev) => {
+                if (prev.id !== game.id) return prev;
+                const nextMoves = prev.moves.map((m) => {
+                  if (
+                    m.fenAfter === displayFen &&
+                    (!m.refutationLine || lines[0].depth > m.refutationLine.depth)
+                  ) {
+                    return { ...m, refutationLine: lines[0] };
+                  }
+                  if (
+                    m.fenBefore === displayFen &&
+                    (m.topLinesBefore.length === 0 ||
+                      lines[0].depth > (m.topLinesBefore[0]?.depth ?? 0))
+                  ) {
+                    return {
+                      ...m,
+                      topLinesBefore: lines,
+                      bestMoveUci: lines[0].pvUci[0] ?? m.bestMoveUci,
+                      bestMoveSan: lines[0].pvSan[0] ?? m.bestMoveSan,
+                    };
+                  }
+                  return m;
+                });
+                return { ...prev, moves: nextMoves };
               });
-              return { ...prev, moves: nextMoves };
-            });
-          }
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) setIsEngineThinking(false);
-        });
-    }, 140);
+            }
+          })
+          .catch(() => {
+            if (!controller.signal.aborted) setIsEngineThinking(false);
+          });
+      }, 140);
+    });
 
     return () => {
       window.clearTimeout(startTimer);
@@ -912,7 +929,7 @@ export function App() {
     }
   };
 
-  const handleStartDrill = (entries: MistakeEntry[]) => {
+  const handleStartDrill = (entries: MistakeEntry[], restoreOrientationOnExit = false) => {
     if (entries.length === 0) return;
     drillAbortRef.current?.abort();
     const first = entries[0];
@@ -923,6 +940,7 @@ export function App() {
     setActiveWalkthrough(null);
     setCoachShapes([]);
     stopCoachStream();
+    drillReturnOrientationRef.current = restoreOrientationOnExit ? orientation : null;
     setOrientation(first.side === 'w' ? 'white' : 'black');
     setDrillSession({
       queue: entries,
@@ -936,6 +954,29 @@ export function App() {
       lastTo: null,
       resetNonce: 0,
     });
+  };
+
+  const handleRetryCurrentMove = async () => {
+    if (!currentMove || isPreparingRetry) return;
+    setIsPreparingRetry(true);
+    setCoachError(null);
+    try {
+      const enriched =
+        currentMove.bestMoveUci && currentMove.bestMoveSan
+          ? currentMove
+          : await enrichMoveForCoach(currentMove, { depth: 12 });
+      const latestStructured = [...currentMessages]
+        .reverse()
+        .find((m) => m.role === 'assistant' && m.structured)?.structured;
+      const entry = buildMistakeEntryFromMove(game, enriched, latestStructured);
+      if (entry) {
+        handleStartDrill([entry], true);
+      }
+    } catch (err) {
+      setCoachError(err instanceof Error ? err.message : t.errors.stockfishAnalysisError);
+    } finally {
+      setIsPreparingRetry(false);
+    }
   };
 
   const handleDrillReveal = () => {
@@ -962,7 +1003,9 @@ export function App() {
         lastFrom: from,
         lastTo: to,
       });
-      void recordMistakePractice(entry.id, false).then(setNotebook);
+      if (notebookRef.current.entries.some((e) => e.id === entry.id)) {
+        void recordMistakePractice(entry.id, false).then(setNotebook);
+      }
     } catch {
       // ignore
     }
@@ -975,6 +1018,10 @@ export function App() {
     if (nextIdx >= drillSession.queue.length) {
       setDrillSession(null);
       setCoachShapes([]);
+      if (drillReturnOrientationRef.current) {
+        setOrientation(drillReturnOrientationRef.current);
+        drillReturnOrientationRef.current = null;
+      }
       return;
     }
     const nextEntry = drillSession.queue[nextIdx];
@@ -1113,7 +1160,9 @@ export function App() {
             lastFrom: move.from,
             lastTo: move.to,
           });
-          void recordMistakePractice(entry.id, true).then(setNotebook);
+          if (notebookRef.current.entries.some((e) => e.id === entry.id)) {
+            void recordMistakePractice(entry.id, true).then(setNotebook);
+          }
           return;
         }
 
@@ -1177,7 +1226,9 @@ export function App() {
                   [{ square: move.to, color: 'green' }]
                 )
               );
-              void recordMistakePractice(entry.id, true).then(setNotebook);
+              if (notebookRef.current.entries.some((e) => e.id === entry.id)) {
+                void recordMistakePractice(entry.id, true).then(setNotebook);
+              }
             } else if (prefs.soundEnabled) {
               playChessSound('blunder');
             }
@@ -1604,6 +1655,10 @@ export function App() {
     drillAbortRef.current?.abort();
     setDrillSession(null);
     setCoachShapes([]);
+    if (drillReturnOrientationRef.current) {
+      setOrientation(drillReturnOrientationRef.current);
+      drillReturnOrientationRef.current = null;
+    }
   }, []);
 
   const handleExitOverlay = useCallback(() => {
@@ -1988,6 +2043,8 @@ export function App() {
               onActivateCoachStep={handleActivateCoachStep}
               onShowAnnotations={handleShowAnnotations}
               onExplainMove={handleExplainMove}
+              onRetryMove={() => void handleRetryCurrentMove()}
+              isPreparingRetry={isPreparingRetry}
               onCopyPrompt={handleCopyPrompt}
               onSendQuestion={(q) => void handleSendQuestion(q)}
               onStopStreaming={stopCoachStream}

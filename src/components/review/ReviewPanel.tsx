@@ -99,6 +99,8 @@ interface ReviewPanelProps {
   ) => void;
   onShowAnnotations: (arrows: BoardAnnotationArrow[], squares: BoardAnnotationSquare[]) => void;
   onExplainMove: () => void;
+  onRetryMove?: () => void;
+  isPreparingRetry?: boolean;
   onCopyPrompt: () => Promise<boolean>;
   onSendQuestion: (question: string) => void;
   onStopStreaming: () => void;
@@ -907,6 +909,8 @@ export function ReviewPanel({
   onActivateCoachStep,
   onShowAnnotations,
   onExplainMove,
+  onRetryMove,
+  isPreparingRetry = false,
   onCopyPrompt,
   onSendQuestion,
   onStopStreaming,
@@ -1098,14 +1102,14 @@ export function ReviewPanel({
             />
           </button>
 
-          <span className="font-mono-num text-lg font-bold tracking-tight">
+          <span className="font-mono-num min-w-[3.25rem] text-lg font-bold tracking-tight tabular-nums">
             {formatScore(topScore)}
           </span>
 
           <div className="flex flex-col leading-tight">
             <span className="text-xs font-semibold">Stockfish 19 NNUE</span>
             <span
-              className="font-mono-num text-[11px]"
+              className="font-mono-num text-[11px] tabular-nums"
               style={{ color: isEngineThinking ? 'var(--highlight)' : 'var(--text-muted)' }}
             >
               {prefs.engineEnabled
@@ -1118,7 +1122,7 @@ export function ReviewPanel({
         </div>
 
         <div className="flex items-center gap-1">
-          {prefs.engineEnabled && prefs.multiPv > 1 && liveEngineLines.length > 1 && (
+          {prefs.engineEnabled && prefs.multiPv > 1 && (
             <button
               type="button"
               onClick={() => setLinesExpanded((e) => !e)}
@@ -1153,8 +1157,9 @@ export function ReviewPanel({
         </div>
       </div>
 
-      {/* LICHESS-STYLE LIVE MULTIPV LINES (1 compact line by default in Coach tab for reading room; expandable) */}
+      {/* LICHESS-STYLE LIVE MULTIPV LINES — strictly fixed-height slots so recalculating never bounces the layout */}
       <div
+        data-testid="engine-pv-strip"
         className="shrink-0 divide-y"
         style={{
           borderBottom: '1px solid var(--border)',
@@ -1164,49 +1169,69 @@ export function ReviewPanel({
       >
         {!prefs.engineEnabled ? (
           <div
-            className="px-3.5 py-2 text-[11px]"
+            className="flex h-8 items-center px-3.5 text-[11px]"
             style={{ color: 'var(--text-muted)' }}
           >
-            {t.review.engineOffHint}
-          </div>
-        ) : liveEngineLines.length === 0 ? (
-          <div
-            className="font-mono-num px-3.5 py-2 text-[11px]"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            {t.board.calculating}
+            <span className="truncate">{t.review.engineOffHint}</span>
           </div>
         ) : (
-          liveEngineLines
-            .slice(0, linesExpanded ? prefs.multiPv : 1)
-            .map((line) => (
-            <div
-              key={line.multipv}
-              onMouseEnter={() => onHoverPvMove(line.pvUci[0] ?? null)}
-              className="flex items-center gap-2 px-3.5 py-1 transition"
-              style={{ borderColor: 'var(--border)' }}
-            >
-              <span
-                className="font-mono-num w-12 shrink-0 py-0.5 text-center text-xs font-bold"
-                style={{
-                  backgroundColor: 'var(--surface-2)',
-                  color: 'var(--text)',
-                  borderRadius: 'var(--radius)',
-                }}
+          Array.from({ length: linesExpanded ? prefs.multiPv : 1 }, (_, slotIdx) => {
+            const line = liveEngineLines[slotIdx];
+            if (!line) {
+              return (
+                <div
+                  key={`slot-${slotIdx}`}
+                  className="flex h-8 items-center gap-2 px-3.5"
+                  style={{ borderColor: 'var(--border)' }}
+                >
+                  <span
+                    className="font-mono-num w-12 shrink-0 py-0.5 text-center text-xs font-bold opacity-55"
+                    style={{
+                      backgroundColor: 'var(--surface-2)',
+                      color: 'var(--text-muted)',
+                      borderRadius: 'var(--radius)',
+                    }}
+                  >
+                    {slotIdx === 0 ? '…' : '—'}
+                  </span>
+                  <span
+                    className="font-mono-num truncate text-[11px] opacity-65"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    {slotIdx === 0 ? t.board.calculating : '—'}
+                  </span>
+                </div>
+              );
+            }
+            return (
+              <div
+                key={`slot-${slotIdx}`}
+                onMouseEnter={() => onHoverPvMove(line.pvUci[0] ?? null)}
+                className="flex h-8 items-center gap-2 px-3.5 transition"
+                style={{ borderColor: 'var(--border)' }}
               >
-                {formatScore(line.score)}
-              </span>
-              <div className="min-w-0 flex-1 overflow-hidden">
-                <ClickablePvLine
-                  fenStart={displayFen}
-                  line={line}
-                  maxPlies={8}
-                  hintTitle={t.review.clickMoveHint}
-                  onClickMove={onPreviewPvStep}
-                />
+                <span
+                  className="font-mono-num w-12 shrink-0 py-0.5 text-center text-xs font-bold tabular-nums"
+                  style={{
+                    backgroundColor: 'var(--surface-2)',
+                    color: 'var(--text)',
+                    borderRadius: 'var(--radius)',
+                  }}
+                >
+                  {formatScore(line.score)}
+                </span>
+                <div className="min-w-0 flex-1 overflow-hidden">
+                  <ClickablePvLine
+                    fenStart={displayFen}
+                    line={line}
+                    maxPlies={8}
+                    hintTitle={t.review.clickMoveHint}
+                    onClickMove={onPreviewPvStep}
+                  />
+                </div>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 
@@ -1332,6 +1357,30 @@ export function ReviewPanel({
 
                 {/* Action CTAs */}
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {onRetryMove &&
+                    currentMove.quality &&
+                    ['mistake', 'miss', 'blunder'].includes(currentMove.quality) && (
+                      <button
+                        type="button"
+                        onClick={onRetryMove}
+                        disabled={isBusy || isPreparingRetry}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold transition hover:opacity-85 disabled:opacity-50"
+                        style={{
+                          backgroundColor: 'var(--surface-2)',
+                          color: 'var(--text)',
+                          border: '1px solid var(--border-strong)',
+                          borderRadius: 'var(--radius)',
+                        }}
+                        title={t.review.retryMistakeTitle}
+                      >
+                        {isPreparingRetry ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RotateCcw className="h-3.5 w-3.5" />
+                        )}
+                        <span>{t.review.retryMistakeBtn}</span>
+                      </button>
+                    )}
                   <button
                     onClick={() => void handleCopyPromptClick()}
                     disabled={isBusy}
