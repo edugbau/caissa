@@ -1,8 +1,11 @@
 node_modules/
 dist/
+coverage/
+.vite/
 public/stockfish/
 *.tsbuildinfo
 .env
-.env.local
+.env.*
+!.env.example
 .DS_Store
 *.log

@@ -74,7 +74,7 @@ npm run dev
 
 The `postinstall` script copies `stockfish-19-lite-single.js` and `stockfish-19-lite-single.wasm` from `node_modules/stockfish` into `public/stockfish/`.
 
-Open `http://127.0.0.1:5173`. By default Vite binds to loopback (`127.0.0.1`) and restricts `/api/local-cli/*`, `/api/notebook/*`, and `/api/chesscom/*` to local same-origin requests so host CLIs and your notebook are never exposed on the network. To allow a trusted LAN device (such as a tablet on the same Wi-Fi), start with `CAISSA_HOST=0.0.0.0 CAISSA_ALLOW_LAN_API=1 npm run dev`.
+Open `http://localhost:5173` on the host, or the printed `Network` URL (`http://<your-lan-ip>:5173`) from another device on the same LAN (tablet, phone, or laptop). In dev mode Vite listens on `0.0.0.0` while restricting `/api/local-cli/*`, `/api/notebook/*`, and `/api/chesscom/*` to private LAN / loopback same-origin requests (public IPs and cross-site requests are always rejected). For strict loopback-only mode, run `npm run dev:local`.
 
 ## Connecting an AI model
 

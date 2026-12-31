@@ -6,11 +6,11 @@ cAIssa separates **chess calculation** from **pedagogical explanation** so LLMs 
 
 ```mermaid
 flowchart LR
-    A["Lichess API / PGN"] --> B["Game Parser & Win% Classifier"]
-    B --> C["Stockfish 19 NNUE (WASM Web Worker)"]
+    A["Lichess / Chess.com / PGN"] --> B["Game Parser, Opening Book & Win% Classifier"]
+    B --> C["Stockfish 19 NNUE + Maia-3 + Syzygy"]
     C --> D["Synced Live MultiPV & Board Arrows"]
-    C --> E["Deterministic Fact Extractor (chess.js)"]
-    E --> F["Verified Coach Context"]
+    C --> E["Deterministic Fact & Motif Extractor (chess.js)"]
+    E --> F["Verified Coach Context + Mistake Memory"]
     F --> G{"AI Transport"}
     G -->|BYOK Browser Direct| H["Gemini / OpenAI / Anthropic / OpenRouter / Ollama"]
     G -->|Local CLI Bridge| I["Vite Middleware (/api/local-cli) → agy / claude / codex / gemini"]
@@ -26,13 +26,13 @@ flowchart LR
 - **`classification.ts`**: Implements Lichess's official logistic Win Probability formula:
   $$\text{Win\%} = 50 + 50 \cdot \left(\frac{2}{1 + e^{-0.00368208 \cdot cp}} - 1\right)$$
   Move quality (`Book`, `Brilliant`, `Great`, `Best`, `Excellent`, `Good`, `Inaccuracy`, `Mistake`, `Miss`, `Blunder`) is derived from `ΔWin%` lost by the moving side, plus MultiPV gap & sacrifice heuristics.
-- **`boardFacts.ts` (Anti-Hallucination Layer)**: Before invoking any LLM, `chess.js` deterministically computes:
-  - Game phase (`opening`, `middlegame`, `endgame`)
-  - Exact material balance before/after the move
-  - Net material outcome at the end of Stockfish's best-move PV vs. Stockfish's refutation PV
-  - Undefended / hanging pieces using `chess.attackers()`
+- **`boardFacts.ts` & `tacticalMotifs.ts` (Anti-Hallucination Layer)**: Before invoking any LLM, `chess.js` deterministically computes:
+  - Game phase (`opening`, `middlegame`, `endgame`) and clock diagnostics (`time_trouble`, `fast_critical`, `lost_with_time_left`)
+  - Exact material balance before/after the move and net material outcome of Stockfish's best-move PV vs. refutation PV
+  - Tactical & positional motifs (forks, pins, skewers, discovered attacks, hanging pieces, weak back rank, passed pawns, king exposure)
   - Capture, check, checkmate, castling, and sacrifice flags
-- **`lichess.ts`**: Imports public games directly from Lichess (`GET /game/export/{id}`, `GET /api/games/user/{username}` NDJSON) with existing server evals when available, plus full standard PGN parsing (Lichess, Chess.com, etc.).
+- **`maia3.ts` & `syzygy.ts`**: Optional human-move probability calibration (**Maia-3** via ONNX Runtime WebGPU/WASM with Elo-ladder reachability) and 7-piece **Syzygy** endgame tablebase lookups.
+- **`lichess.ts`, `chesscom.ts`, `openingBook.ts` & `multiGameScanner.ts`**: Imports games by username, direct game URL (via `server/chessComProxyPlugin.ts` with PubAPI + TCN decoder for Chess.com), or PGN, tags `bookPlies` against the local CC0 opening dataset, and scans batches of recent games directly into the Mistake Notebook.
 
 ## 2. AI Coaching, Structured Actions & Local Bridges (`src/ai/`, `src/notebook/`, `server/`)
 

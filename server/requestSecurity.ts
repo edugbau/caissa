@@ -18,6 +18,41 @@ export function isLoopbackAddress(addr?: string | null): boolean {
   return LOOPBACK_IPS.has(addr.trim());
 }
 
+/**
+ * Returns true for loopback and private LAN / Tailscale IP ranges (RFC 1918,
+ * RFC 6598 CGNAT/Tailscale, RFC 4193 IPv6 ULA, and IPv6 link-local).
+ * Always rejects public internet addresses.
+ */
+export function isPrivateLanAddress(addr?: string | null): boolean {
+  if (!addr) return false;
+  let ip = addr.trim().toLowerCase();
+  if (isLoopbackAddress(ip)) return true;
+
+  // Strip IPv4-mapped IPv6 prefix (::ffff:192.168.1.10) and optional zone ID (%eth0)
+  if (ip.startsWith('::ffff:')) ip = ip.slice(7);
+  const zoneIdx = ip.indexOf('%');
+  if (zoneIdx >= 0) ip = ip.slice(0, zoneIdx);
+
+  // IPv4 private ranges
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+  if (ipv4Match) {
+    const [a, b, c, d] = ipv4Match.slice(1).map(Number);
+    if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+    if (a === 127) return true; // 127.0.0.0/8 loopback
+    if (a === 10) return true; // 10.0.0.0/8 RFC 1918
+    if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 RFC 1918
+    if (a === 192 && b === 168) return true; // 192.168.0.0/16 RFC 1918
+    if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 Tailscale / CGNAT
+    if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local
+    return false;
+  }
+
+  // IPv6 ULA (fc00::/7) and link-local (fe80::/10)
+  if (ip.startsWith('fc') || ip.startsWith('fd')) return true;
+  if (/^fe[89ab][0-9a-f]:/.test(ip)) return true;
+  return false;
+}
+
 function extractHostWithoutPort(hostHeader: string): string {
   const trimmed = hostHeader.trim().toLowerCase();
   if (trimmed.startsWith('[')) {
@@ -54,13 +89,23 @@ export function verifyLocalApiRequest(
   const allowLan = opts.allowLan ?? process.env.CAISSA_ALLOW_LAN_API === '1';
 
   const remoteAddress = req.socket?.remoteAddress;
-  if (!allowLan && remoteAddress && !isLoopbackAddress(remoteAddress)) {
-    sendSecurityError(
-      res,
-      403,
-      'Local host API is restricted to loopback. Set CAISSA_ALLOW_LAN_API=1 to opt in on a trusted LAN.'
-    );
-    return false;
+  if (remoteAddress) {
+    if (!allowLan && !isLoopbackAddress(remoteAddress)) {
+      sendSecurityError(
+        res,
+        403,
+        'Local host API is restricted to loopback. Set CAISSA_ALLOW_LAN_API=1 to opt in on a trusted LAN.'
+      );
+      return false;
+    }
+    if (allowLan && !isPrivateLanAddress(remoteAddress)) {
+      sendSecurityError(
+        res,
+        403,
+        'Public internet requests to local host API are forbidden.'
+      );
+      return false;
+    }
   }
 
   const hostHeader = typeof req.headers?.host === 'string' ? req.headers.host : '';

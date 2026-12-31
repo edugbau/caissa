@@ -1,0 +1,42 @@
+name: Bug report
+description: Report a bug in cAIssa (analysis, board UI, AI coach, import, or CLI bridge)
+title: "fix: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Include the PGN/FEN or Lichess/Chess.com game link if relevant.
+      placeholder: |
+        1. Import game...
+        2. Navigate to ply...
+        3. Click...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      options:
+        - Board / Arrows / Badges
+        - Stockfish 19 / Maia-3 / Syzygy Engine
+        - AI Coach / Streaming / Local CLI Bridge
+        - Lichess / Chess.com Import or Multi-Game Scanner
+        - Mistake Notebook / Board Drills
+        - Themes / Accessibility / i18n
+        - Build / Packaging / Other
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: "OS, browser, Node.js version, AI provider/CLI (if applicable)"

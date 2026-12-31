@@ -11,25 +11,36 @@ npm install
 npm run dev
 ```
 
-`npm install` automatically runs the `postinstall` script to copy `stockfish-19-lite-single.js` and `stockfish-19-lite-single.wasm` into `public/stockfish/` (ignored by git).
+- Requires **Node.js 20+** (CI runs **Node 22**, matching `.nvmrc`).
+- `npm install` runs `postinstall` to copy `stockfish-19-lite-single.js` and `stockfish-19-lite-single.wasm` into `public/stockfish/` (ignored by git), and `prepare` configures `.githooks/` (`commit-msg` Conventional Commits check + `pre-push` `main` guard & typecheck).
+
+## Branch, Commit & PR Workflow
+
+- Always work on a dedicated feature branch (never push directly to `main`; `main` is protected by GitHub Rulesets).
+- Keep commits atomic and follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, `ci:`). PR titles are validated automatically in CI.
+- Open a Pull Request against `main` and ensure the `verify` CI check passes before merging.
 
 ## Project Layout
 
 ```text
 caissa/
-├── server/                 # Vite middlewares (Local CLI bridge + ~/.caissa/notebook filesystem plugin)
+├── server/                 # Vite middlewares (Local CLI bridge, ~/.caissa/notebook plugin, Chess.com URL proxy)
 ├── src/
-│   ├── engine/             # Stockfish 19 WASM worker, Win% classifier, board facts, Lichess API
-│   ├── ai/                 # Structured JSON coach, progressive streaming parser, tool loop, model catalogs
-│   ├── notebook/           # Mistake notebook client store, pattern analytics, personalized coach memory
-│   ├── config/             # Themes, i18n (EN/ES), reading/board preferences, localStorage, ASMR Web Audio
+│   ├── engine/             # Stockfish 19 WASM worker, Maia-3 ONNX/WebGPU, Syzygy, opening book, motifs,
+│   │                       #   Win% classifier, board facts, Lichess & Chess.com importers, multi-game scanner
+│   ├── ai/                 # Structured JSON coach, progressive streaming parser, Socratic & compare prompts,
+│   │                       #   tool loop, notation hover, verified model catalogs
+│   ├── notebook/           # Mistake notebook client store, spaced-repetition & No-Hint drills, pattern memory
+│   ├── config/             # Themes, i18n (EN/ES), notation & reading prefs, localStorage, ASMR Web Audio
 │   ├── components/
 │   │   ├── board/          # Chessground panel, BoardAnnotationsOverlay, MoveQualityBadge, EvalBar, EvalGraph
+│   │   ├── header/         # LatestGamePopover (1-click latest game & auto-watch)
+│   │   ├── notebook/       # Full-tab NotebookView (Analytics, Mistakes, Drills, Multi-Game Scanner, Export)
 │   │   ├── review/         # ReviewPanel, CaissaAvatar, QuickModelPicker, DrillPanel
-│   │   └── modals/         # SettingsPopover, NotebookModal, ImportModal, AISettingsModal
+│   │   └── modals/         # SettingsPopover, ImportModal, AISettingsModal, ModalDialog
 │   └── types/              # Shared TypeScript interfaces
-├── tests/                  # Vitest unit, mock-provider, CLI bridge, notebook & WCAG AA tests
-└── docs/                   # Architecture guide, animated demos & theme preview assets
+├── tests/                  # Domain-mirrored Vitest suite (ai/, board/, config/, engine/, notebook/, server/)
+└── docs/                   # Architecture guide, creative ideas backlog, real-app GIF demos & theme previews
 ```
 
 ## Verification Checklist Before Opening a PR
@@ -41,6 +52,8 @@ npm run typecheck
 npm test
 npm run build
 ```
+
+For any UI, board, arrow, badge, theme, or animation change, visually verify the running app in a real browser (`npm run dev`).
 
 ### Adding a New Theme
 1. Add the theme metadata in `src/config/themes.ts`.
