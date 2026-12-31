@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import type { MistakeEntry, NotebookSnapshot } from '../../notebook/types';
 import { computePatternStats, isMistakeDueForReview } from '../../notebook/notebookStore';
-import { MOVE_QUALITY_META } from '../../engine/classification';
+import { MoveQualityBadge } from '../board/MoveQualityBadge';
 import { TRANSLATIONS, type Language } from '../../config/i18n';
 
 interface NotebookModalProps {
@@ -251,7 +251,6 @@ export function NotebookModal({
               {/* Mistake cards */}
               <div className="space-y-2">
                 {filteredEntries.map((entry) => {
-                  const meta = MOVE_QUALITY_META[entry.quality] ?? MOVE_QUALITY_META.mistake;
                   const due = isMistakeDueForReview(entry);
                   const moveLabel = `${entry.moveNumber}${entry.side === 'w' ? '.' : '...'}${entry.playedSan}`;
                   return (
@@ -266,12 +265,11 @@ export function NotebookModal({
                     >
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            className="inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-black"
-                            style={{ backgroundColor: meta.color, color: meta.badgeFg }}
-                          >
-                            {meta.glyph}
-                          </span>
+                          <MoveQualityBadge
+                            quality={entry.quality}
+                            size="sm"
+                            label={t.qualities[entry.quality].label}
+                          />
                           <span className="font-mono-num text-sm font-bold">{moveLabel}</span>
                           <span className="font-mono-num text-xs" style={{ color: 'var(--text-muted)' }}>
                             {t.notebook.betterLabel}{' '}

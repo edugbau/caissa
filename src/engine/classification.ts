@@ -25,8 +25,8 @@ export const MOVE_QUALITY_META: Record<MoveQuality, MoveClassificationMeta> = {
     label: 'Brillante',
     shortLabel: 'Brillante',
     glyph: '!!',
-    color: '#1bada6',
-    badgeFg: '#071b1a',
+    color: '#11837e',
+    badgeFg: '#ffffff',
     textOnLight: '#0f6a66',
     textOnDark: '#5eead4',
     bgClass: 'bg-teal-500/20',
@@ -35,8 +35,8 @@ export const MOVE_QUALITY_META: Record<MoveQuality, MoveClassificationMeta> = {
   },
   great: {
     id: 'great',
-    label: 'Gran jugada',
-    shortLabel: 'Gran jugada',
+    label: 'Genial',
+    shortLabel: 'Genial',
     glyph: '!',
     color: '#2563a6',
     badgeFg: '#ffffff',
@@ -51,8 +51,8 @@ export const MOVE_QUALITY_META: Record<MoveQuality, MoveClassificationMeta> = {
     label: 'Mejor',
     shortLabel: 'Mejor',
     glyph: '★',
-    color: '#6ca136',
-    badgeFg: '#0f1708',
+    color: '#4b7c1e',
+    badgeFg: '#ffffff',
     textOnLight: '#366316',
     textOnDark: '#a3e663',
     bgClass: 'bg-emerald-500/20',
@@ -64,8 +64,8 @@ export const MOVE_QUALITY_META: Record<MoveQuality, MoveClassificationMeta> = {
     label: 'Excelente',
     shortLabel: 'Excelente',
     glyph: '✓',
-    color: '#7da83c',
-    badgeFg: '#0f1708',
+    color: '#528226',
+    badgeFg: '#ffffff',
     textOnLight: '#3d6312',
     textOnDark: '#bef264',
     bgClass: 'bg-lime-500/15',
@@ -76,9 +76,9 @@ export const MOVE_QUALITY_META: Record<MoveQuality, MoveClassificationMeta> = {
     id: 'good',
     label: 'Buena',
     shortLabel: 'Buena',
-    glyph: '·',
-    color: '#7c9e5e',
-    badgeFg: '#10180a',
+    glyph: '✓',
+    color: '#587946',
+    badgeFg: '#ffffff',
     textOnLight: '#3c5c26',
     textOnDark: '#bbf7d0',
     bgClass: 'bg-green-500/10',
@@ -225,17 +225,25 @@ export function classifyMove(input: ClassifyMoveInput): ClassificationResult {
 
   const playedBest = Boolean(input.bestMoveUci && input.uci === input.bestMoveUci);
 
-  // Detect "only move" (Great) or tactical sacrifice that keeps/wins advantage (Brilliant)
+  // Detect "Brilliant" (winning/saving sacrifice) or "Great" (only strong move) like Chess.com
   if (playedBest || winProbLoss <= 0.8) {
     if (input.secondBestEval) {
       const secondWin = scoreToSideWinProb(input.secondBestEval, input.color);
       const gap = winProbAfter - secondWin;
-      if (input.isSacrifice && gap >= 8 && winProbAfter >= 45) {
+      if (input.isSacrifice && gap >= 6 && winProbAfter >= 45) {
         return { quality: 'brilliant', winProbBefore, winProbAfter, winProbLoss };
       }
-      if (gap >= 12 && winProbAfter >= 40) {
+      if (gap >= 10 && winProbAfter >= 40) {
         return { quality: 'great', winProbBefore, winProbAfter, winProbLoss };
       }
+    } else if (
+      input.isSacrifice &&
+      !input.isCheckmate &&
+      winProbAfter >= 65 &&
+      winProbLoss <= 0.5
+    ) {
+      // Tactical sacrifice in PGN-only mode (before MultiPV gap is computed)
+      return { quality: 'brilliant', winProbBefore, winProbAfter, winProbLoss };
     }
     if (playedBest || winProbLoss <= 0.5) {
       return { quality: 'best', winProbBefore, winProbAfter, winProbLoss };

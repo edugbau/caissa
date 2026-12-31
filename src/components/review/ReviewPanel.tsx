@@ -48,6 +48,7 @@ import {
 } from '../../ai/coachSchema';
 import { TRANSLATIONS, type Language } from '../../config/i18n';
 import { EvalGraph } from '../board/EvalGraph';
+import { MoveQualityBadge } from '../board/MoveQualityBadge';
 import { CaissaAvatar } from './CaissaAvatar';
 import { QuickModelPicker } from './QuickModelPicker';
 
@@ -930,15 +931,11 @@ export function ReviewPanel({
               <div className="flex flex-wrap items-start justify-between gap-2.5">
                 <div className="flex items-center gap-2.5">
                   {qualityMeta && (
-                    <span
-                      className="inline-flex h-7 min-w-7 items-center justify-center rounded-full px-1.5 text-xs font-black"
-                      style={{
-                        backgroundColor: qualityMeta.color,
-                        color: qualityMeta.badgeFg,
-                      }}
-                    >
-                      {qualityMeta.glyph}
-                    </span>
+                    <MoveQualityBadge
+                      quality={qualityMeta.id}
+                      size="lg"
+                      label={t.qualities[qualityMeta.id].label}
+                    />
                   )}
                   <div>
                     <div className="flex items-baseline gap-2">
@@ -1361,11 +1358,11 @@ export function ReviewPanel({
                 </div>
               </div>
 
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 {SUMMARY_QUALITIES.map((q) => {
                   const w = whiteCounts[q];
                   const b = blackCounts[q];
-                  if (w === 0 && b === 0 && ['brilliant', 'miss'].includes(q)) return null;
+                  if (w === 0 && b === 0 && q === 'miss') return null;
                   const meta = MOVE_QUALITY_META[q];
                   return (
                     <div
@@ -1386,12 +1383,13 @@ export function ReviewPanel({
                         {w}
                       </span>
                       <div
-                        className="flex items-center justify-center gap-1.5 text-xs"
-                        style={{ color: 'var(--text-muted)' }}
+                        className="flex items-center justify-center gap-2 text-xs"
+                        style={{ color: 'var(--text-secondary)' }}
                       >
-                        <span
-                          className="inline-block h-2.5 w-2.5 rounded-full"
-                          style={{ backgroundColor: meta.color }}
+                        <MoveQualityBadge
+                          quality={q}
+                          size="xs"
+                          label={t.qualities[q].label}
                         />
                         <span>{t.qualities[q].shortLabel}</span>
                       </div>
@@ -1447,10 +1445,10 @@ export function ReviewPanel({
                       >
                         <span className="font-mono-num flex items-center gap-1.5">
                           {meta && (
-                            <span
-                              className="inline-block h-2 w-2 rounded-full"
-                              style={{ backgroundColor: meta.color }}
-                              title={t.qualities[meta.id].label}
+                            <MoveQualityBadge
+                              quality={meta.id}
+                              size="xs"
+                              label={t.qualities[meta.id].label}
                             />
                           )}
                           {m.san}

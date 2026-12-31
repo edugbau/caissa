@@ -427,7 +427,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     qualities: {
       book: { label: 'Book', shortLabel: 'Book' },
       brilliant: { label: 'Brilliant', shortLabel: 'Brilliant' },
-      great: { label: 'Great move', shortLabel: 'Great' },
+      great: { label: 'Great', shortLabel: 'Great' },
       best: { label: 'Best', shortLabel: 'Best' },
       excellent: { label: 'Excellent', shortLabel: 'Excellent' },
       good: { label: 'Good', shortLabel: 'Good' },
@@ -689,7 +689,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     qualities: {
       book: { label: 'Libro', shortLabel: 'Libro' },
       brilliant: { label: 'Brillante', shortLabel: 'Brillante' },
-      great: { label: 'Gran jugada', shortLabel: 'Gran jugada' },
+      great: { label: 'Genial', shortLabel: 'Genial' },
       best: { label: 'Mejor', shortLabel: 'Mejor' },
       excellent: { label: 'Excelente', shortLabel: 'Excelente' },
       good: { label: 'Buena', shortLabel: 'Buena' },

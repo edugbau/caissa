@@ -18,8 +18,9 @@ import {
 import type { AnalyzedMove, EngineLine, GameData, Score } from '../../types/chess';
 import type { Language } from '../../config/i18n';
 import { TRANSLATIONS } from '../../config/i18n';
-import { formatScore, MOVE_QUALITY_META } from '../../engine/classification';
+import { formatScore } from '../../engine/classification';
 import { EvalBar } from './EvalBar';
+import { MoveQualityBadge } from './MoveQualityBadge';
 
 export interface BoardOverlayPreview {
   mode: 'whatif' | 'pv' | 'coach';
@@ -341,12 +342,12 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
   const topAcc = orientation === 'white' ? blackAccuracy : whiteAccuracy;
   const bottomAcc = orientation === 'white' ? whiteAccuracy : blackAccuracy;
 
-  const qualityBadge =
+  const qualityId =
     showQualityBadges && !overlayPreview && !drillView && currentMove?.quality
-      ? MOVE_QUALITY_META[currentMove.quality]
+      ? currentMove.quality
       : null;
   const badgeCoords =
-    qualityBadge && currentMove ? squareToPercentCoords(currentMove.to, orientation) : null;
+    qualityId && currentMove ? squareToPercentCoords(currentMove.to, orientation) : null;
 
   return (
     <div className="caissa-board-column mx-auto flex flex-col gap-2.5 lg:mx-0">
@@ -564,20 +565,20 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
         <div className="relative aspect-square w-full">
           <div ref={boardContainerRef} className="h-full w-full" />
 
-          {qualityBadge && badgeCoords && (
+          {qualityId && badgeCoords && (
             <div
-              aria-label={t.qualities[qualityBadge.id].label}
-              className="pointer-events-none absolute z-20 flex h-7 min-w-7 -translate-x-1/2 -translate-y-1/4 items-center justify-center rounded-full px-1.5 text-xs font-black shadow-md transition-all duration-150"
+              className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/4 transition-all duration-150"
               style={{
                 left: `calc(${badgeCoords.leftPct}% - 4px)`,
                 top: `calc(${badgeCoords.topPct}% + 4px)`,
-                backgroundColor: qualityBadge.color,
-                color: qualityBadge.badgeFg,
-                boxShadow: '0 0 0 2px var(--bg)',
               }}
-              title={t.qualities[qualityBadge.id].label}
             >
-              {qualityBadge.glyph}
+              <MoveQualityBadge
+                quality={qualityId}
+                size="md"
+                label={t.qualities[qualityId].label}
+                ringColor="var(--bg)"
+              />
             </div>
           )}
         </div>

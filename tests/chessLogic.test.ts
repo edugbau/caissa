@@ -48,6 +48,31 @@ describe('classification & win probability', () => {
     expect(blunder.winProbLoss).toBeGreaterThan(20);
   });
 
+  it('classifies Brilliant (!!) sacrifices and Great (!) only moves like Chess.com', () => {
+    // Brilliant (!!) sacrifice with decisive gap over 2nd best
+    const brilliant = classifyMove({
+      color: 'w',
+      uci: 'b3b8',
+      bestMoveUci: 'b3b8',
+      evalBefore: { type: 'mate', value: 2 },
+      evalAfter: { type: 'mate', value: 1 },
+      secondBestEval: { type: 'cp', value: 50 },
+      isSacrifice: true,
+    });
+    expect(brilliant.quality).toBe('brilliant');
+
+    // Great (!) only move maintaining a decisive advantage
+    const great = classifyMove({
+      color: 'w',
+      uci: 'd1b3',
+      bestMoveUci: 'd1b3',
+      evalBefore: { type: 'cp', value: 320 },
+      evalAfter: { type: 'cp', value: 320 },
+      secondBestEval: { type: 'cp', value: 40 },
+    });
+    expect(great.quality).toBe('great');
+  });
+
   it('formats centipawn and mate scores', () => {
     expect(formatScore({ type: 'cp', value: 145 })).toBe('+1.5');
     expect(formatScore({ type: 'cp', value: -230 })).toBe('-2.3');
