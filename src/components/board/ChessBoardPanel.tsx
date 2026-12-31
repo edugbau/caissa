@@ -127,6 +127,8 @@ function squareToPercentCoords(square: string, orientation: 'white' | 'black') {
   return {
     leftPct: ((col + 1) / 8) * 100,
     topPct: (row / 8) * 100,
+    isRightEdge: col === 7,
+    isTopEdge: row === 0,
   };
 }
 
@@ -640,11 +642,13 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
 
           {qualityId && badgeCoords && (
             <div
-              className="pointer-events-none absolute z-20 will-change-transform transition-[left,top] duration-150"
+              className="pointer-events-none absolute z-20 will-change-transform transition-[left,top,transform] duration-150"
               style={{
-                left: `calc(${badgeCoords.leftPct}% - 2px)`,
-                top: `calc(${badgeCoords.topPct}% + 2px)`,
-                transform: 'translate3d(-50%, -25%, 0)',
+                left: badgeCoords.isRightEdge
+                  ? 'calc(100% - 3px)'
+                  : `calc(${badgeCoords.leftPct}% - 2px)`,
+                top: badgeCoords.isTopEdge ? '3px' : `calc(${badgeCoords.topPct}% + 2px)`,
+                transform: `translate3d(${badgeCoords.isRightEdge ? '-100%' : '-50%'}, ${badgeCoords.isTopEdge ? '0%' : '-25%'}, 0)`,
               }}
             >
               <MoveQualityBadge

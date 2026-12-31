@@ -51,7 +51,7 @@ export const DEFAULT_ANALYSIS_PREFS: AnalysisPreferences = {
   showCoordinates: true,
   showQualityBadges: true,
   soundEnabled: true,
-  soundVolume: 70,
+  soundVolume: 50,
   highlightStyle: 'tint',
   textScale: 'normal',
   coachFont: 'editorial',

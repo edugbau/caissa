@@ -22,7 +22,7 @@ const SAMPLE_URLS: Record<SampleKey, string> = {
   error: errorUrl,
 };
 
-export const DEFAULT_SOUND_VOLUME = 70;
+export const DEFAULT_SOUND_VOLUME = 50;
 
 let masterVolume = DEFAULT_SOUND_VOLUME / 100;
 
