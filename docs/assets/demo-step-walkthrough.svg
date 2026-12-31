@@ -1,0 +1,346 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 524" width="920" height="524" role="img" aria-label="Animated multi-move Coach step walkthrough showing 9.Bxf7+ Kxf7 10.Qb3+ fork">
+  <defs>
+    <clipPath id="boardClip">
+      <rect x="24" y="78" width="412" height="384" rx="10"/>
+    </clipPath>
+    <clipPath id="panelClip">
+      <rect x="458" y="62" width="438" height="442" rx="10"/>
+    </clipPath>
+    <radialGradient id="checkGlow">
+      <stop offset="0%" stop-color="#dc2626" stop-opacity="0.92"/>
+      <stop offset="55%" stop-color="#dc2626" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#dc2626" stop-opacity="0"/>
+    </radialGradient>
+    <symbol id="p-wp" viewBox="0 0 45 45"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#fff" stroke="#000" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="p-wb" viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g fill="#fff" stroke-linecap="butt"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.354.49-2.323.47-3-.5 1.354-1.94 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><path d="M25 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0z"/></g><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke-linejoin="miter"/></g></symbol>
+    <symbol id="p-wn" viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" fill="#fff"/><path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" fill="#fff"/><path d="M9.5 25.5a.5.5 0 1 1-1 0 .5.5 0 1 1 1 0zm5.433-9.75a.5 1.5 30 1 1-.866-.5.5 1.5 30 1 1 .866.5z" fill="#000"/></g></symbol>
+    <symbol id="p-wr" viewBox="0 0 45 45"><g fill="#fff" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zm3-3v-4h21v4H12zm-1-22V9h4v2h5V9h5v2h5V9h4v5" stroke-linecap="butt"/><path d="M34 14l-3 3H14l-3-3"/><path d="M31 17v12.5H14V17" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M31 29.5l1.5 2.5h-20l1.5-2.5"/><path d="M11 14h23" fill="none" stroke-linejoin="miter"/></g></symbol>
+    <symbol id="p-wq" viewBox="0 0 45 45"><g fill="#fff" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0zm16.5-4.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0zM41 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0zM16 8.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0zM33 9a2 2 0 1 1-4 0 2 2 0 1 1 4 0z"/><path d="M9 26c8.5-1.5 21-1.5 27 0l2-12-7 11V11l-5.5 13.5-3-15-3 15-5.5-14V25L7 14l2 12z" stroke-linecap="butt"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z" stroke-linecap="butt"/><path d="M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0" fill="none"/></g></symbol>
+    <symbol id="p-wk" viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6M20 8h5" stroke-linejoin="miter"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#fff" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#fff"/><path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0"/></g></symbol>
+    <symbol id="p-bp" viewBox="0 0 45 45"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" stroke="#000" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="p-bb" viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g fill="#000" stroke-linecap="butt"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.354.49-2.323.47-3-.5 1.354-1.94 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><path d="M25 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0z"/></g><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke="#ececec" stroke-linejoin="miter"/></g></symbol>
+    <symbol id="p-bn" viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" fill="#000"/><path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" fill="#000"/><path d="M9.5 25.5a.5.5 0 1 1-1 0 .5.5 0 1 1 1 0zm5.433-9.75a.5 1.5 30 1 1-.866-.5.5 1.5 30 1 1 .866.5z" fill="#ececec" stroke="#ececec"/><path d="M24.55 10.4l-.45 1.45.5.15c3.15 1 5.65 2.49 7.9 6.75S35.75 29.06 35.25 39l-.05.5h2.25l.05-.5c.5-10.06-.88-16.85-3.25-21.34-2.37-4.49-5.79-6.64-9.19-7.16l-.51-.1z" fill="#ececec" stroke="none"/></g></symbol>
+    <symbol id="p-br" viewBox="0 0 45 45"><g fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zm3.5-7l1.5-2.5h17l1.5 2.5h-20zm-.5 4v-4h21v4H12z" stroke-linecap="butt"/><path d="M14 29.5v-13h17v13H14z" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M14 16.5L11 14h23l-3 2.5H14zM11 14V9h4v2h5V9h5v2h5V9h4v5H11z" stroke-linecap="butt"/><path d="M12 35.5h21m-20-4h19m-18-2h17m-17-13h17M11 14h23" fill="none" stroke="#ececec" stroke-width="1" stroke-linejoin="miter"/></g></symbol>
+    <symbol id="p-bq" viewBox="0 0 45 45"><g fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g stroke="none"><circle cx="6" cy="12" r="2.75"/><circle cx="14" cy="9" r="2.75"/><circle cx="22.5" cy="8" r="2.75"/><circle cx="31" cy="9" r="2.75"/><circle cx="39" cy="12" r="2.75"/></g><path d="M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-14.5-3 14.5-5.2-13.6L14 25 6.5 13.5 9 26z" stroke-linecap="butt"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z" stroke-linecap="butt"/><path d="M11 38.5a35 35 1 0 0 23 0" fill="none" stroke-linecap="butt"/><path d="M11 29a35 35 1 0 1 23 0m-21.5 2.5h20m-21 3a35 35 1 0 0 22 0m-23 3a35 35 1 0 0 24 0" fill="none" stroke="#ececec"/></g></symbol>
+    <symbol id="p-bk" viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6" stroke-linejoin="miter"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#000" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#000"/><path d="M20 8h5" stroke-linejoin="miter"/><path d="M32 29.5s8.5-4 6.03-9.65C34.15 14 25 18 22.5 24.5l.01 2.1-.01-2.1C20 18 9.906 14 6.997 19.85c-2.497 5.65 4.853 9 4.853 9" stroke="#ececec"/><path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0" stroke="#ececec"/></g></symbol>
+  </defs>
+
+  <style>
+    /* 6.8s seamless loop:
+       0-14%: setup after 8.Bxb4 Nxb4
+       14-34%: 9.Bxf7+ (Bishop c4->f7, f7 pawn captured, check on e8)
+       34-54%: 9...Kxf7 (King e8->f7, White bishop captured)
+       54-92%: 10.Qb3+ (Queen d1->b3, check on f7, red fork arrows appear!)
+       92-100%: soft reset */
+    .anim-wb {
+      animation: wbMove 6.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+    @keyframes wbMove {
+      0%, 13%   { transform: translate(0px, 0px); opacity: 1; }
+      21%, 36%  { transform: translate(144px, -144px); opacity: 1; }
+      40%, 95%  { transform: translate(144px, -144px); opacity: 0; }
+      97%, 100% { transform: translate(0px, 0px); opacity: 1; }
+    }
+
+    .anim-bp-f7 {
+      animation: bpF7 6.8s linear infinite;
+    }
+    @keyframes bpF7 {
+      0%, 19%   { opacity: 1; }
+      21%, 95%  { opacity: 0; }
+      97%, 100% { opacity: 1; }
+    }
+
+    .anim-bk {
+      animation: bkMove 6.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+    @keyframes bkMove {
+      0%, 34%   { transform: translate(0px, 0px); }
+      42%, 95%  { transform: translate(48px, 48px); }
+      98%, 100% { transform: translate(0px, 0px); }
+    }
+
+    .anim-wq {
+      animation: wqMove 6.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+    @keyframes wqMove {
+      0%, 54%   { transform: translate(0px, 0px); }
+      62%, 95%  { transform: translate(-96px, -96px); }
+      98%, 100% { transform: translate(0px, 0px); }
+    }
+
+    /* Last-move highlights per ply */
+    .hl-ply1 { animation: hl1 6.8s linear infinite; }
+    @keyframes hl1 {
+      0%, 14%   { opacity: 0; }
+      18%, 34%  { opacity: 1; }
+      37%, 100% { opacity: 0; }
+    }
+    .hl-ply2 { animation: hl2 6.8s linear infinite; }
+    @keyframes hl2 {
+      0%, 34%   { opacity: 0; }
+      38%, 54%  { opacity: 1; }
+      57%, 100% { opacity: 0; }
+    }
+    .hl-ply3 { animation: hl3 6.8s linear infinite; }
+    @keyframes hl3 {
+      0%, 54%   { opacity: 0; }
+      58%, 95%  { opacity: 1; }
+      98%, 100% { opacity: 0; }
+    }
+
+    /* Check halos */
+    .chk-e8 { animation: chkE8 6.8s linear infinite; }
+    @keyframes chkE8 {
+      0%, 19%   { opacity: 0; }
+      21%, 35%  { opacity: 1; }
+      38%, 100% { opacity: 0; }
+    }
+    .chk-f7 { animation: chkF7 6.8s linear infinite; }
+    @keyframes chkF7 {
+      0%, 60%   { opacity: 0; }
+      62%, 95%  { opacity: 1; }
+      98%, 100% { opacity: 0; }
+    }
+
+    /* Fork arrows & rings appear right when 10.Qb3+ lands */
+    .fork-shapes { animation: forkIn 6.8s ease-out infinite; }
+    @keyframes forkIn {
+      0%, 61%   { opacity: 0; }
+      66%, 94%  { opacity: 1; }
+      97%, 100% { opacity: 0; }
+    }
+
+    /* Active ply pill highlight inside fixed h-9 top banner */
+    .pill-1 { animation: p1 6.8s linear infinite; }
+    @keyframes p1 {
+      0%, 14%   { opacity: 0; }
+      15%, 34%  { opacity: 1; }
+      35%, 100% { opacity: 0; }
+    }
+    .pill-2 { animation: p2 6.8s linear infinite; }
+    @keyframes p2 {
+      0%, 34%   { opacity: 0; }
+      35%, 54%  { opacity: 1; }
+      55%, 100% { opacity: 0; }
+    }
+    .pill-3 { animation: p3 6.8s linear infinite; }
+    @keyframes p3 {
+      0%, 54%   { opacity: 0; }
+      55%, 95%  { opacity: 1; }
+      96%, 100% { opacity: 0; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .anim-wb { animation: none; opacity: 0; }
+      .anim-bp-f7 { animation: none; opacity: 0; }
+      .anim-bk { animation: none; transform: translate(48px, 48px); }
+      .anim-wq { animation: none; transform: translate(-96px, -96px); }
+      .hl-ply1, .hl-ply2, .chk-e8, .pill-1, .pill-2 { animation: none; opacity: 0; }
+      .hl-ply3, .chk-f7, .fork-shapes, .pill-3 { animation: none; opacity: 1; }
+    }
+  </style>
+
+  <!-- App Background (Warm Studio) -->
+  <rect width="920" height="524" rx="12" fill="#1E1C19"/>
+  <rect x="0.5" y="0.5" width="919" height="523" rx="12" fill="none" stroke="rgba(255,244,228,0.14)"/>
+
+  <!-- Header -->
+  <rect width="920" height="46" rx="12" fill="#1E1C19"/>
+  <line x1="0" y1="46" x2="920" y2="46" stroke="rgba(255,244,228,0.12)"/>
+  <text x="24" y="30" font-family="Inter, system-ui, sans-serif" font-size="19" font-weight="700" fill="#F5F1EA">♞ c<tspan fill="#A3D96C">AI</tspan>ssa</text>
+  <line x1="124" y1="15" x2="124" y2="31" stroke="rgba(255,244,228,0.15)"/>
+  <text x="138" y="28" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="500" fill="#DCD4C8">Italian Game · 1220 vs 1195 ▾</text>
+  <rect x="742" y="11" width="84" height="24" rx="6" fill="#322E29"/>
+  <text x="784" y="27" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="600" fill="#F5F1EA">Re-analyze</text>
+  <rect x="832" y="11" width="26" height="24" rx="6" fill="#322E29"/>
+  <text x="845" y="27" text-anchor="middle" font-size="11" fill="#F5F1EA">🔖</text>
+  <rect x="864" y="11" width="26" height="24" rx="6" fill="#322E29"/>
+  <text x="877" y="27" text-anchor="middle" font-size="12" fill="#F5F1EA">☰</text>
+
+  <!-- Fixed-height h-9 Interactive Coach Step Bar (0px board layout shift!) -->
+  <rect x="24" y="48" width="412" height="26" rx="6" fill="#272420" stroke="#A3D96C" stroke-width="1"/>
+  <text x="34" y="65" font-family="monospace" font-size="9.5" font-weight="700" fill="#A3D96C">STEP 2/2</text>
+
+  <!-- Active ply pill backgrounds -->
+  <rect class="pill-1" x="92" y="52" width="54" height="18" rx="4" fill="rgba(140,194,82,0.22)"/>
+  <rect class="pill-2" x="148" y="52" width="38" height="18" rx="4" fill="rgba(140,194,82,0.22)"/>
+  <rect class="pill-3" x="188" y="52" width="58" height="18" rx="4" fill="rgba(140,194,82,0.22)"/>
+
+  <text x="97" y="64.5" font-family="monospace" font-size="10.5" font-weight="700" fill="#F5F1EA">9.Bxf7+</text>
+  <text x="152" y="64.5" font-family="monospace" font-size="10.5" font-weight="700" fill="#F5F1EA">Kxf7</text>
+  <text x="193" y="64.5" font-family="monospace" font-size="10.5" font-weight="700" fill="#F5F1EA">10.Qb3+</text>
+
+  <!-- Replay, Prev/Next & Back buttons in fixed bar -->
+  <rect x="314" y="52" width="18" height="18" rx="4" fill="#322E29"/>
+  <text x="323" y="64.5" text-anchor="middle" font-size="10" fill="#F5F1EA">↻</text>
+  <rect x="336" y="52" width="18" height="18" rx="4" fill="#322E29"/>
+  <text x="345" y="64.5" text-anchor="middle" font-size="10" fill="#F5F1EA">‹</text>
+  <rect x="356" y="52" width="18" height="18" rx="4" fill="#322E29" opacity="0.45"/>
+  <text x="365" y="64.5" text-anchor="middle" font-size="10" fill="#F5F1EA">›</text>
+  <rect x="378" y="52" width="50" height="18" rx="4" fill="#322E29"/>
+  <text x="403" y="64.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="10" font-weight="600" fill="#F5F1EA">↺ Back</text>
+
+  <!-- Docked EvalBar + Animated Chessboard -->
+  <g clip-path="url(#boardClip)">
+    <!-- Eval bar -->
+    <rect x="24" y="78" width="28" height="384" fill="#36312B"/>
+    <rect x="24" y="198" width="28" height="264" fill="#F2EEE6"/>
+    <line x1="52" y1="78" x2="52" y2="462" stroke="rgba(255,244,228,0.14)"/>
+    <text x="38" y="451" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#1E1C19">+1.9</text>
+
+    <!-- Board grid (Warm Studio) -->
+    <rect x="52" y="78" width="48" height="48" fill="#E8D5B7"/><rect x="100" y="78" width="48" height="48" fill="#A87C56"/><rect x="148" y="78" width="48" height="48" fill="#E8D5B7"/><rect x="196" y="78" width="48" height="48" fill="#A87C56"/><rect x="244" y="78" width="48" height="48" fill="#E8D5B7"/><rect x="292" y="78" width="48" height="48" fill="#A87C56"/><rect x="340" y="78" width="48" height="48" fill="#E8D5B7"/><rect x="388" y="78" width="48" height="48" fill="#A87C56"/><rect x="52" y="126" width="48" height="48" fill="#A87C56"/><rect x="100" y="126" width="48" height="48" fill="#E8D5B7"/><rect x="148" y="126" width="48" height="48" fill="#A87C56"/><rect x="196" y="126" width="48" height="48" fill="#E8D5B7"/><rect x="244" y="126" width="48" height="48" fill="#A87C56"/><rect x="292" y="126" width="48" height="48" fill="#E8D5B7"/><rect x="340" y="126" width="48" height="48" fill="#A87C56"/><rect x="388" y="126" width="48" height="48" fill="#E8D5B7"/><rect x="52" y="174" width="48" height="48" fill="#E8D5B7"/><rect x="100" y="174" width="48" height="48" fill="#A87C56"/><rect x="148" y="174" width="48" height="48" fill="#E8D5B7"/><rect x="196" y="174" width="48" height="48" fill="#A87C56"/><rect x="244" y="174" width="48" height="48" fill="#E8D5B7"/><rect x="292" y="174" width="48" height="48" fill="#A87C56"/><rect x="340" y="174" width="48" height="48" fill="#E8D5B7"/><rect x="388" y="174" width="48" height="48" fill="#A87C56"/><rect x="52" y="222" width="48" height="48" fill="#A87C56"/><rect x="100" y="222" width="48" height="48" fill="#E8D5B7"/><rect x="148" y="222" width="48" height="48" fill="#A87C56"/><rect x="196" y="222" width="48" height="48" fill="#E8D5B7"/><rect x="244" y="222" width="48" height="48" fill="#A87C56"/><rect x="292" y="222" width="48" height="48" fill="#E8D5B7"/><rect x="340" y="222" width="48" height="48" fill="#A87C56"/><rect x="388" y="222" width="48" height="48" fill="#E8D5B7"/><rect x="52" y="270" width="48" height="48" fill="#E8D5B7"/><rect x="100" y="270" width="48" height="48" fill="#A87C56"/><rect x="148" y="270" width="48" height="48" fill="#E8D5B7"/><rect x="196" y="270" width="48" height="48" fill="#A87C56"/><rect x="244" y="270" width="48" height="48" fill="#E8D5B7"/><rect x="292" y="270" width="48" height="48" fill="#A87C56"/><rect x="340" y="270" width="48" height="48" fill="#E8D5B7"/><rect x="388" y="270" width="48" height="48" fill="#A87C56"/><rect x="52" y="318" width="48" height="48" fill="#A87C56"/><rect x="100" y="318" width="48" height="48" fill="#E8D5B7"/><rect x="148" y="318" width="48" height="48" fill="#A87C56"/><rect x="196" y="318" width="48" height="48" fill="#E8D5B7"/><rect x="244" y="318" width="48" height="48" fill="#A87C56"/><rect x="292" y="318" width="48" height="48" fill="#E8D5B7"/><rect x="340" y="318" width="48" height="48" fill="#A87C56"/><rect x="388" y="318" width="48" height="48" fill="#E8D5B7"/><rect x="52" y="366" width="48" height="48" fill="#E8D5B7"/><rect x="100" y="366" width="48" height="48" fill="#A87C56"/><rect x="148" y="366" width="48" height="48" fill="#E8D5B7"/><rect x="196" y="366" width="48" height="48" fill="#A87C56"/><rect x="244" y="366" width="48" height="48" fill="#E8D5B7"/><rect x="292" y="366" width="48" height="48" fill="#A87C56"/><rect x="340" y="366" width="48" height="48" fill="#E8D5B7"/><rect x="388" y="366" width="48" height="48" fill="#A87C56"/><rect x="52" y="414" width="48" height="48" fill="#A87C56"/><rect x="100" y="414" width="48" height="48" fill="#E8D5B7"/><rect x="148" y="414" width="48" height="48" fill="#A87C56"/><rect x="196" y="414" width="48" height="48" fill="#E8D5B7"/><rect x="244" y="414" width="48" height="48" fill="#A87C56"/><rect x="292" y="414" width="48" height="48" fill="#E8D5B7"/><rect x="340" y="414" width="48" height="48" fill="#A87C56"/><rect x="388" y="414" width="48" height="48" fill="#E8D5B7"/>
+
+    <!-- Last-move highlights per ply -->
+    <g class="hl-ply1">
+      <rect x="148" y="270" width="48" height="48" fill="rgba(246,211,45,0.40)"/>
+      <rect x="292" y="126" width="48" height="48" fill="rgba(246,211,45,0.40)"/>
+    </g>
+    <g class="hl-ply2">
+      <rect x="244" y="78" width="48" height="48" fill="rgba(246,211,45,0.40)"/>
+      <rect x="292" y="126" width="48" height="48" fill="rgba(246,211,45,0.40)"/>
+    </g>
+    <g class="hl-ply3">
+      <rect x="196" y="414" width="48" height="48" fill="rgba(246,211,45,0.40)"/>
+      <rect x="100" y="318" width="48" height="48" fill="rgba(246,211,45,0.40)"/>
+    </g>
+
+    <!-- Check halos -->
+    <circle class="chk-e8" cx="268" cy="102" r="24" fill="url(#checkGlow)"/>
+    <circle class="chk-f7" cx="316" cy="150" r="24" fill="url(#checkGlow)"/>
+
+    <!-- Static pieces -->
+    <use href="#p-br" x="52" y="78" width="48" height="48"/>
+    <use href="#p-bb" x="148" y="78" width="48" height="48"/>
+    <use href="#p-bq" x="196" y="78" width="48" height="48"/>
+    <use href="#p-br" x="388" y="78" width="48" height="48"/>
+    <use href="#p-bp" x="52" y="126" width="48" height="48"/>
+    <use href="#p-bp" x="100" y="126" width="48" height="48"/>
+    <use href="#p-bp" x="148" y="126" width="48" height="48"/>
+    <use href="#p-bp" x="196" y="126" width="48" height="48"/>
+    <use href="#p-bp" x="340" y="126" width="48" height="48"/>
+    <use href="#p-bp" x="388" y="126" width="48" height="48"/>
+    <use href="#p-bn" x="100" y="270" width="48" height="48"/>
+    <use href="#p-wp" x="196" y="270" width="48" height="48"/>
+    <use href="#p-bn" x="244" y="270" width="48" height="48"/>
+    <use href="#p-wn" x="292" y="318" width="48" height="48"/>
+    <use href="#p-wp" x="52" y="366" width="48" height="48"/>
+    <use href="#p-wp" x="100" y="366" width="48" height="48"/>
+    <use href="#p-wp" x="292" y="366" width="48" height="48"/>
+    <use href="#p-wp" x="340" y="366" width="48" height="48"/>
+    <use href="#p-wp" x="388" y="366" width="48" height="48"/>
+    <use href="#p-wr" x="52" y="414" width="48" height="48"/>
+    <use href="#p-wn" x="100" y="414" width="48" height="48"/>
+    <use href="#p-wk" x="244" y="414" width="48" height="48"/>
+    <use href="#p-wr" x="388" y="414" width="48" height="48"/>
+
+    <!-- Animated pieces -->
+    <use class="anim-bp-f7" href="#p-bp" x="292" y="126" width="48" height="48"/>
+    <g class="anim-wb"><use href="#p-wb" x="148" y="270" width="48" height="48"/></g>
+    <g class="anim-bk"><use href="#p-bk" x="244" y="78" width="48" height="48"/></g>
+    <g class="anim-wq"><use href="#p-wq" x="196" y="414" width="48" height="48"/></g>
+
+    <!-- Fork arrows & target circles appear when 10.Qb3+ lands -->
+    <g class="fork-shapes">
+      <circle cx="316" cy="150" r="21" fill="none" stroke="#dc2626" stroke-width="3.5" opacity="0.88"/>
+      <circle cx="124" cy="294" r="21" fill="none" stroke="#e5851f" stroke-width="3.5" opacity="0.88"/>
+      <polygon points="131.2,340.8 302.0,170.0 307.2,175.1 312.5,153.5 290.9,158.8 296.0,164.0 125.2,334.8" fill="#dc2626" opacity="0.78"/>
+      <polygon points="128.3,336.0 128.3,318.0 135.5,318.0 124.0,299.0 112.5,318.0 119.8,318.0 119.8,336.0" fill="#dc2626" opacity="0.78"/>
+    </g>
+  </g>
+  <rect x="24" y="78" width="412" height="384" rx="10" fill="none" stroke="rgba(255,244,228,0.16)"/>
+
+  <!-- Bottom Player Strip & Controls -->
+  <rect x="24" y="473" width="10" height="10" rx="2" fill="#ffffff" stroke="rgba(255,244,228,0.3)"/>
+  <text x="41" y="482" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600" fill="#F5F1EA">ClubPlayerA <tspan font-family="monospace" font-weight="400" fill="#B8AFA2">1220</tspan></text>
+  <text x="436" y="482" text-anchor="end" font-family="monospace" font-size="11" font-weight="600" fill="#B8AFA2">94.5%</text>
+  <line x1="24" y1="493" x2="436" y2="493" stroke="rgba(255,244,228,0.12)"/>
+  <text x="28" y="511" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600" fill="#F5F1EA">⏮   ◀   <tspan font-family="monospace" fill="#B8AFA2">14/35</tspan>   ▶   ⏭</text>
+  <rect x="330" y="498" width="80" height="20" rx="6" fill="#322E29"/>
+  <text x="370" y="512" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="10.5" font-weight="600" fill="#F5F1EA">◎ Key moment</text>
+  <rect x="416" y="498" width="20" height="20" rx="6" fill="#322E29"/>
+  <text x="426" y="512" text-anchor="middle" font-size="11" fill="#F5F1EA">⇅</text>
+
+  <!-- Right Panel (Updated Coach UI with Avatar, Active Step 2 & Inline Model Picker) -->
+  <g clip-path="url(#panelClip)">
+    <rect x="458" y="62" width="438" height="442" fill="#272420"/>
+
+    <!-- Engine Header (1/3 collapsed toggle) -->
+    <rect x="458" y="62" width="438" height="40" fill="#322E29"/>
+    <line x1="458" y1="102" x2="896" y2="102" stroke="rgba(255,244,228,0.12)"/>
+    <rect x="472" y="74" width="32" height="16" rx="8" fill="#A3D96C"/>
+    <circle cx="496" cy="82" r="5.5" fill="#14170F"/>
+    <text x="514" y="87" font-family="monospace" font-size="15" font-weight="700" fill="#F5F1EA">+1.9</text>
+    <text x="560" y="79" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="600" fill="#F5F1EA">Stockfish 19 NNUE</text>
+    <text x="560" y="92" font-family="monospace" font-size="10" fill="#B8AFA2">depth 14 · 3 PV</text>
+    <rect x="824" y="72" width="38" height="20" rx="5" fill="#272420" stroke="rgba(255,244,228,0.16)"/>
+    <text x="843" y="85.5" text-anchor="middle" font-family="monospace" font-size="10" fill="#B8AFA2">1/3 ▾</text>
+    <text x="880" y="86" text-anchor="end" font-size="12" fill="#B8AFA2">⚙</text>
+
+    <!-- Single compact PV line -->
+    <rect x="472" y="109" width="36" height="16" rx="4" fill="#322E29"/>
+    <text x="490" y="120.5" text-anchor="middle" font-family="monospace" font-size="10" font-weight="700" fill="#F5F1EA">+1.9</text>
+    <text x="516" y="120.5" font-family="monospace" font-size="11" fill="#DCD4C8"><tspan font-weight="700" fill="#F5F1EA">10...Ke8</tspan> 11.Qxb4 d5 12.Ne5</text>
+    <line x1="458" y1="131" x2="896" y2="131" stroke="rgba(255,244,228,0.12)"/>
+
+    <!-- Tabs -->
+    <text x="531" y="151" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600" fill="#F5F1EA">Coach</text>
+    <rect x="490" y="157" width="82" height="2" fill="#A3D96C"/>
+    <text x="677" y="151" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="12" fill="#B8AFA2">Moves (35)</text>
+    <text x="823" y="151" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="12" fill="#B8AFA2">Facts</text>
+    <line x1="458" y1="159" x2="896" y2="159" stroke="rgba(255,244,228,0.12)"/>
+
+    <!-- Move Verdict Header -->
+    <circle cx="484" cy="183" r="11" fill="#E5851F"/>
+    <text x="484" y="187" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="900" fill="#1C0F02">?</text>
+    <text x="502" y="183" font-family="Inter, system-ui, sans-serif" font-size="17" font-weight="700" fill="#F5F1EA">7... Nxe4 <tspan font-size="11.5" font-weight="700" fill="#FDBA74">Mistake</tspan></text>
+    <text x="502" y="198" font-family="monospace" font-size="10.5" fill="#B8AFA2">+0.1 → +1.5  Δ −19.4% win  <tspan fill="#A3D96C">Better was Bxd2+</tspan></text>
+    <rect x="816" y="172" width="66" height="24" rx="6" fill="#8CC252"/>
+    <text x="849" y="188" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="700" fill="#14170F">✦ Explain</text>
+    <line x1="458" y1="208" x2="896" y2="208" stroke="rgba(255,244,228,0.12)"/>
+
+    <!-- cAIssa Avatar + Clean Name -->
+    <circle cx="484" cy="229" r="11" fill="#8CC252"/>
+    <text x="484" y="233.5" text-anchor="middle" font-size="13" fill="#14170F">♞</text>
+    <text x="502" y="233" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600" fill="#F5F1EA">cAIssa</text>
+
+    <!-- Headline & Tags -->
+    <text x="502" y="255" font-family="Inter, system-ui, sans-serif" font-size="14.5" font-weight="700" fill="#F5F1EA">Nxe4 walks into a Bxf7+ and Qb3+ fork</text>
+    <rect x="502" y="264" width="62" height="18" rx="5" fill="#322E29"/>
+    <text x="533" y="276.5" text-anchor="middle" font-family="monospace" font-size="10" fill="#B8AFA2">Weak f7</text>
+    <rect x="570" y="264" width="90" height="18" rx="5" fill="#322E29"/>
+    <text x="615" y="276.5" text-anchor="middle" font-family="monospace" font-size="10" fill="#B8AFA2">Royal fork</text>
+
+    <!-- Step 1 (inactive) -->
+    <line x1="504" y1="294" x2="504" y2="332" stroke="rgba(255,244,228,0.16)" stroke-width="2"/>
+    <text x="514" y="305" font-family="monospace" font-size="10" font-weight="600" fill="#B8AFA2">STEP 1</text>
+    <rect x="556" y="292" width="102" height="20" rx="5" fill="#322E29" stroke="rgba(255,244,228,0.24)"/>
+    <text x="607" y="305.5" text-anchor="middle" font-family="monospace" font-size="10.5" font-weight="600" fill="#F5F1EA">▶ 8.Bxb4 Nxb4</text>
+    <text x="514" y="325" font-family="Inter, system-ui, sans-serif" font-size="11.5" fill="#B8AFA2">Trades bishops and pulls the knight onto an undefended b4.</text>
+
+    <!-- Step 2 (ACTIVE — currently animating on the board!) -->
+    <line x1="504" y1="344" x2="504" y2="394" stroke="#A3D96C" stroke-width="2"/>
+    <text x="514" y="356" font-family="monospace" font-size="10" font-weight="700" fill="#A3D96C">STEP 2</text>
+    <rect x="556" y="343" width="166" height="21" rx="5" fill="#8CC252"/>
+    <text x="639" y="357" text-anchor="middle" font-family="monospace" font-size="10.5" font-weight="700" fill="#14170F">▶ 9.Bxf7+ Kxf7 10.Qb3+</text>
+    <text x="514" y="378" font-family="Inter, system-ui, sans-serif" font-size="11.5" fill="#F5F1EA">Bxf7+ drags the king out so Qb3+ forks the king on f7</text>
+    <text x="514" y="393" font-family="Inter, system-ui, sans-serif" font-size="11.5" fill="#F5F1EA">and the loose knight on b4.</text>
+
+    <!-- Better Plan -->
+    <rect x="502" y="405" width="380" height="38" rx="6" fill="#322E29"/>
+    <rect x="502" y="405" width="3" height="38" rx="1.5" fill="#A3D96C"/>
+    <text x="514" y="420" font-family="monospace" font-size="10" font-weight="700" fill="#A3D96C">BETTER PLAN</text>
+    <text x="514" y="435" font-family="Inter, system-ui, sans-serif" font-size="11" fill="#DCD4C8">Trade bishops first with Bxd2+, then play d5.</text>
+    <rect x="810" y="413" width="62" height="22" rx="5" fill="#272420" stroke="rgba(255,244,228,0.24)"/>
+    <text x="841" y="428" text-anchor="middle" font-family="monospace" font-size="10.5" font-weight="600" fill="#F5F1EA">▶ Bxd2+</text>
+
+    <!-- Unified Composer with Inline Model Picker -->
+    <rect x="472" y="454" width="410" height="40" rx="8" fill="#322E29" stroke="rgba(255,244,228,0.14)"/>
+    <text x="484" y="470" font-family="Inter, system-ui, sans-serif" font-size="11" fill="#B8AFA2">Ask about this position…</text>
+    <text x="484" y="487" font-family="Inter, system-ui, sans-serif" font-size="10.5" font-weight="500" fill="#DCD4C8"><tspan fill="#A3D96C">✦</tspan> Gemini Helium · Medium ▾</text>
+    <rect x="854" y="468" width="20" height="20" rx="5" fill="#8CC252"/>
+    <text x="864" y="482" text-anchor="middle" font-size="10.5" fill="#14170F">➤</text>
+  </g>
+  <rect x="458" y="62" width="438" height="442" rx="10" fill="none" stroke="rgba(255,244,228,0.14)"/>
+</svg>
