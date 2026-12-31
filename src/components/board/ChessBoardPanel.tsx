@@ -11,6 +11,7 @@ import {
   ChevronRight,
   FlipVertical2,
   RotateCcw,
+  RotateCw,
   Sparkles,
   Target,
 } from 'lucide-react';
@@ -30,6 +31,8 @@ export interface BoardOverlayPreview {
   caption?: string;
   stepIndex?: number;
   stepTotal?: number;
+  stepFrames?: Array<{ label: string; active: boolean; onClick: () => void }>;
+  onReplayStep?: () => void;
   onPrevStep?: () => void;
   onNextStep?: () => void;
 }
@@ -384,7 +387,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
               borderRadius: 'var(--radius)',
             }}
           >
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto whitespace-nowrap">
               <span
                 className="font-mono-num shrink-0 text-[10px] font-bold tracking-wider uppercase"
                 style={{ color: 'var(--highlight)' }}
@@ -397,7 +400,30 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
                       : t.review.walkthroughBanner
                     : t.board.pvTag}
               </span>
-              <span className="font-mono-num truncate font-semibold">{overlayPreview.label}</span>
+              {overlayPreview.mode === 'coach' &&
+              overlayPreview.stepFrames &&
+              overlayPreview.stepFrames.length > 0 ? (
+                <div className="flex items-center gap-0.5">
+                  {overlayPreview.stepFrames.map((frame, i) => (
+                    <button
+                      key={`${frame.label}-${i}`}
+                      type="button"
+                      onClick={frame.onClick}
+                      className="font-mono-num cursor-pointer px-1.5 py-0.5 text-xs transition hover:opacity-90"
+                      style={{
+                        backgroundColor: frame.active ? 'var(--accent-soft)' : 'transparent',
+                        color: frame.active ? 'var(--highlight)' : 'var(--text-secondary)',
+                        fontWeight: frame.active ? 700 : 500,
+                        borderRadius: 'var(--radius)',
+                      }}
+                    >
+                      {frame.label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="font-mono-num truncate font-semibold">{overlayPreview.label}</span>
+              )}
               {overlayPreview.mode !== 'coach' && (
                 <span
                   className="font-mono-num shrink-0 text-[11px]"
@@ -408,6 +434,24 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
               )}
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
+              {overlayPreview.mode === 'coach' &&
+                overlayPreview.stepFrames &&
+                overlayPreview.stepFrames.length > 1 &&
+                overlayPreview.onReplayStep && (
+                  <button
+                    type="button"
+                    onClick={overlayPreview.onReplayStep}
+                    className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded transition hover:opacity-80"
+                    style={{
+                      backgroundColor: 'var(--surface-2)',
+                      color: 'var(--text)',
+                    }}
+                    title={t.review.replayStepTitle}
+                    aria-label={t.review.replayStepTitle}
+                  >
+                    <RotateCw className="h-3 w-3" />
+                  </button>
+                )}
               {overlayPreview.mode === 'coach' &&
                 overlayPreview.stepTotal &&
                 overlayPreview.stepTotal > 1 && (

@@ -224,6 +224,7 @@ function StructuredCoachCard({
   bundle,
   lang,
   activeStepKey,
+  showBetterPlan,
   canSaveToNotebook,
   isSavedToNotebook,
   isSavingMistake,
@@ -237,6 +238,7 @@ function StructuredCoachCard({
   bundle: VerifiedLineBundle;
   lang: Language;
   activeStepKey: string | null;
+  showBetterPlan: boolean;
   canSaveToNotebook: boolean;
   isSavedToNotebook: boolean;
   isSavingMistake: boolean;
@@ -343,8 +345,8 @@ function StructuredCoachCard({
         </ol>
       )}
 
-      {/* Better Plan card with a real solid button */}
-      {data.betterPlan && bundle[data.betterPlan.lineId] && (
+      {/* Better Plan card with a real solid button (suppressed on sound book/best moves) */}
+      {showBetterPlan && data.betterPlan && bundle[data.betterPlan.lineId] && (
         <div
           className="flex items-start justify-between gap-3 p-3"
           style={{
@@ -797,7 +799,10 @@ export function ReviewPanel({
                       )}
                       {currentMove.bestMoveSan &&
                         currentMove.bestMoveUci &&
-                        currentMove.bestMoveSan !== currentMove.san && (
+                        currentMove.bestMoveSan !== currentMove.san &&
+                        (!currentMove.quality ||
+                          !['book', 'best', 'brilliant', 'great'].includes(currentMove.quality) ||
+                          (currentMove.winProbLoss ?? 0) >= 1) && (
                           <button
                             onClick={() =>
                               onPreviewPvStep(
@@ -962,6 +967,11 @@ export function ReviewPanel({
                       bundle={msg.lineBundle ?? lineBundle}
                       lang={lang}
                       activeStepKey={activeStepKey}
+                      showBetterPlan={Boolean(
+                        !currentMove?.quality ||
+                          !['book', 'best', 'brilliant', 'great'].includes(currentMove.quality) ||
+                          (currentMove.winProbLoss ?? 0) >= 1
+                      )}
                       canSaveToNotebook={Boolean(
                         msgIdx === 0 &&
                           currentMove?.quality &&

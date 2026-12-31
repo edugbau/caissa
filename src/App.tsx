@@ -37,10 +37,11 @@ import {
 } from './ai/aiCoach';
 import {
   annotationsToDrawShapes,
-  resolveStepBoardState,
+  resolveStepSequence,
   type BoardAnnotationArrow,
   type BoardAnnotationSquare,
   type CoachStep,
+  type ResolvedStepFrame,
   type StructuredCoachResponse,
   type VerifiedLineBundle,
 } from './ai/coachSchema';
@@ -121,6 +122,11 @@ interface ActiveWalkthroughState {
   steps: CoachStep[];
   index: number;
   bundle: VerifiedLineBundle;
+  frames: ResolvedStepFrame[];
+  frameIndex: number;
+  finalShapes: DrawShape[];
+  score: Score;
+  baseFen: string;
 }
 
 export function App() {
@@ -185,7 +191,18 @@ export function App() {
   const [coachShapes, setCoachShapes] = useState<DrawShape[]>([]);
   const [activeStepKey, setActiveStepKey] = useState<string | null>(null);
   const [activeWalkthrough, setActiveWalkthrough] = useState<ActiveWalkthroughState | null>(null);
+  const walkthroughTimersRef = useRef<number[]>([]);
+  const displayFenRef = useRef<string>('');
   const coachAbortRef = useRef<AbortController | null>(null);
+
+  const clearWalkthroughTimers = useCallback(() => {
+    for (const id of walkthroughTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    walkthroughTimersRef.current = [];
+  }, []);
+
+  useEffect(() => clearWalkthroughTimers, [clearWalkthroughTimers]);
 
   useEffect(() => {
     applyThemeToDocument(theme);
@@ -222,6 +239,7 @@ export function App() {
       : currentMove
         ? currentMove.fenAfter
         : game.initialFen;
+  displayFenRef.current = displayFen;
 
   // Only expose live lines that strictly match `displayFen`
   const syncedLiveLines = useMemo<EngineLine[]>(
@@ -303,11 +321,12 @@ export function App() {
   }, []);
 
   const clearCoachOverlay = useCallback(() => {
+    clearWalkthroughTimers();
     setCoachShapes([]);
     setActiveStepKey(null);
     setActiveWalkthrough(null);
     setExploration((prev) => (prev?.mode === 'coach' ? null : prev));
-  }, []);
+  }, [clearWalkthroughTimers]);
 
   const handleGoToPly = useCallback(
     (ply: number) => {
@@ -330,6 +349,7 @@ export function App() {
           }
         }
       }
+      clearWalkthroughTimers();
       setExploration(null);
       setDrillSession(null);
       setHoveredPvUci(null);
@@ -340,32 +360,120 @@ export function App() {
       setCoachError(null);
       setCurrentPly(clamped);
     },
-    [game.moves, currentPly, prefs.soundEnabled, stopCoachStream]
+    [game.moves, currentPly, prefs.soundEnabled, stopCoachStream, clearWalkthroughTimers]
+  );
+
+  const jumpToWalkthroughFrame = useCallback(
+    (wt: ActiveWalkthroughState, targetFrameIdx: number) => {
+      clearWalkthroughTimers();
+      const frame = wt.frames[targetFrameIdx];
+      if (!frame) return;
+      if (prefs.soundEnabled) playChessSound(frame.sound);
+      const isFinal = targetFrameIdx === wt.frames.length - 1;
+      setActiveWalkthrough({ ...wt, frameIndex: targetFrameIdx });
+      setCoachShapes(isFinal ? wt.finalShapes : []);
+      setExploration({
+        mode: 'coach',
+        baseFen: wt.baseFen,
+        fenAfter: frame.fen,
+        label: wt.frames.map((f) => f.label).join(' '),
+        from: frame.from,
+        to: frame.to,
+        initialScore: wt.score,
+      });
+    },
+    [clearWalkthroughTimers, prefs.soundEnabled]
   );
 
   const applyWalkthroughStep = useCallback(
-    (keyPrefix: string, steps: CoachStep[], index: number, bundle: VerifiedLineBundle) => {
+    (
+      keyPrefix: string,
+      steps: CoachStep[],
+      index: number,
+      bundle: VerifiedLineBundle,
+      forceFromPreStep = false
+    ) => {
       const step = steps[index];
       if (!step) return;
-      const resolved = resolveStepBoardState(step, bundle);
-      if (!resolved) return;
+      const seq = resolveStepSequence(step, bundle);
+      if (!seq || seq.frames.length === 0) return;
 
-      if (prefs.soundEnabled) playChessSound('move');
+      clearWalkthroughTimers();
       setHoveredPvUci(null);
       setActiveStepKey(`${keyPrefix}:${index}`);
-      setActiveWalkthrough({ keyPrefix, steps, index, bundle });
-      setCoachShapes(resolved.shapes);
-      setExploration({
-        mode: 'coach',
-        baseFen: bundle[step.lineId]?.startFen ?? currentMove?.fenAfter ?? game.initialFen,
-        fenAfter: resolved.fen,
-        label: resolved.movesLabel,
-        from: resolved.lastFrom,
-        to: resolved.lastTo,
-        initialScore: resolved.score,
-      });
+
+      const baseFen = bundle[step.lineId]?.startFen ?? currentMove?.fenAfter ?? game.initialFen;
+      const baseWt: ActiveWalkthroughState = {
+        keyPrefix,
+        steps,
+        index,
+        bundle,
+        frames: seq.frames,
+        frameIndex: 0,
+        finalShapes: seq.shapes,
+        score: seq.score,
+        baseFen,
+      };
+
+      const renderFrame = (frameIdx: number) => {
+        const frame = seq.frames[frameIdx];
+        if (!frame) return;
+        if (prefs.soundEnabled) playChessSound(frame.sound);
+        const isFinal = frameIdx === seq.frames.length - 1;
+        setActiveWalkthrough({ ...baseWt, frameIndex: frameIdx });
+        setCoachShapes(isFinal ? seq.shapes : []);
+        setExploration({
+          mode: 'coach',
+          baseFen,
+          fenAfter: frame.fen,
+          label: seq.movesLabel,
+          from: frame.from,
+          to: frame.to,
+          initialScore: seq.score,
+        });
+      };
+
+      // Single-ply step: instant move + arrows
+      if (seq.frames.length === 1) {
+        renderFrame(0);
+        return;
+      }
+
+      // Multi-ply step: smoothly animate each move one-by-one (~480ms per ply)
+      const STEP_INTERVAL_MS = 480;
+      const alreadyAtPreStep = !forceFromPreStep && displayFenRef.current === seq.preStepFen;
+      let startOffsetMs = 0;
+
+      if (!alreadyAtPreStep) {
+        // Place board cleanly at preStepFen for a brief beat before sliding move #1
+        setActiveWalkthrough({ ...baseWt, frameIndex: -1 });
+        setCoachShapes([]);
+        setExploration({
+          mode: 'coach',
+          baseFen,
+          fenAfter: seq.preStepFen,
+          label: seq.movesLabel,
+          from: '',
+          to: '',
+          initialScore: seq.score,
+        });
+        startOffsetMs = 200;
+      } else {
+        renderFrame(0);
+      }
+
+      const firstScheduledIdx = alreadyAtPreStep ? 1 : 0;
+      for (let i = firstScheduledIdx; i < seq.frames.length; i++) {
+        const delay =
+          startOffsetMs +
+          (i - firstScheduledIdx + (alreadyAtPreStep ? 1 : 0)) * STEP_INTERVAL_MS;
+        const timerId = window.setTimeout(() => {
+          renderFrame(i);
+        }, delay);
+        walkthroughTimersRef.current.push(timerId);
+      }
     },
-    [prefs.soundEnabled, currentMove?.fenAfter, game.initialFen]
+    [clearWalkthroughTimers, prefs.soundEnabled, currentMove?.fenAfter, game.initialFen]
   );
 
   // Keyboard navigation (also steps through active Coach walkthrough with ←/→ and exits with Esc)
@@ -570,6 +678,7 @@ export function App() {
     fullAnalysisAbortRef.current?.abort();
     setFullAnalysisProgress(null);
     setExploration(null);
+    clearWalkthroughTimers();
     setDrillSession(null);
     setHoveredPvUci(null);
     setCoachShapes([]);
@@ -621,6 +730,7 @@ export function App() {
       }
       if (!lastFrom) return;
       if (prefs.soundEnabled) playChessSound('move');
+      clearWalkthroughTimers();
       setHoveredPvUci(null);
       setCoachShapes([]);
       setActiveStepKey(null);
@@ -642,6 +752,7 @@ export function App() {
   const handleStartDrill = (entries: MistakeEntry[]) => {
     if (entries.length === 0) return;
     const first = entries[0];
+    clearWalkthroughTimers();
     setExploration(null);
     setHoveredPvUci(null);
     setActiveStepKey(null);
@@ -927,6 +1038,7 @@ export function App() {
         else playChessSound('move');
       }
 
+      clearWalkthroughTimers();
       setHoveredPvUci(null);
       setCoachShapes([]);
       setActiveStepKey(null);
@@ -1222,6 +1334,7 @@ export function App() {
     arrows: BoardAnnotationArrow[],
     squares: BoardAnnotationSquare[]
   ) => {
+    clearWalkthroughTimers();
     setActiveStepKey(null);
     setActiveWalkthrough(null);
     setExploration((prev) => (prev?.mode === 'coach' ? null : prev));
@@ -1282,6 +1395,23 @@ export function App() {
           loading: prefs.engineEnabled && isEngineThinking && syncedLiveLines.length === 0,
           stepIndex: activeWalkthrough?.index,
           stepTotal: activeWalkthrough?.steps.length,
+          stepFrames: activeWalkthrough
+            ? activeWalkthrough.frames.map((frame, i) => ({
+                label: frame.label,
+                active: i === activeWalkthrough.frameIndex,
+                onClick: () => jumpToWalkthroughFrame(activeWalkthrough, i),
+              }))
+            : undefined,
+          onReplayStep: activeWalkthrough
+            ? () =>
+                applyWalkthroughStep(
+                  activeWalkthrough.keyPrefix,
+                  activeWalkthrough.steps,
+                  activeWalkthrough.index,
+                  activeWalkthrough.bundle,
+                  true
+                )
+            : undefined,
           onPrevStep:
             activeWalkthrough && activeWalkthrough.index > 0
               ? () =>
@@ -1524,6 +1654,7 @@ export function App() {
             overlayPreview={overlayPreview}
             onUserMove={handleUserMove}
             onExitOverlay={() => {
+              clearWalkthroughTimers();
               setExploration(null);
               setHoveredPvUci(null);
               setCoachShapes([]);

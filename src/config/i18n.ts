@@ -155,6 +155,7 @@ export interface TranslationDict {
     collapseLinesTitle: string;
     stepPrevTitle: string;
     stepNextTitle: string;
+    replayStepTitle: string;
   };
   notebook: {
     title: string;
@@ -359,6 +360,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       collapseLinesTitle: 'Show top line only',
       stepPrevTitle: 'Previous step (←)',
       stepNextTitle: 'Next step (→)',
+      replayStepTitle: 'Replay sequence',
     },
     notebook: {
       title: 'Mistake Notebook',
@@ -609,6 +611,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       collapseLinesTitle: 'Ver solo la línea principal',
       stepPrevTitle: 'Paso anterior (←)',
       stepNextTitle: 'Paso siguiente (→)',
+      replayStepTitle: 'Repetir secuencia',
     },
     notebook: {
       title: 'Cuaderno de errores',

@@ -6,6 +6,7 @@ import {
   formatVerifiedLinesForPrompt,
   parseCoachOutput,
   resolveStepBoardState,
+  resolveStepSequence,
 } from '../src/ai/coachSchema';
 import { parsePgnToGameData, SAMPLE_CLUB_GAME_PGN } from '../src/engine/lichess';
 import type { AnalyzedMove } from '../src/types/chess';
@@ -114,7 +115,14 @@ describe('Structured JSON Coach schema & parser', () => {
     expect(resolved?.lastTo).toBe('b3');
     expect(resolved?.movesLabel).toContain('Bxf7+');
     expect(resolved?.movesLabel).toContain('Qb3+');
-    expect(resolved?.shapes).toHaveLength(3); // 1 square + 2 arrows
+    // Replay step 2 into per-ply animated frames and verify preStepFen + sounds
+    const seq = resolveStepSequence(parsed.data.steps[1], bundle);
+    expect(seq).not.toBeNull();
+    expect(seq?.frames).toHaveLength(3); // Bxf7+, Kxf7, Qb3+
+    expect(seq?.frames.map((f) => f.san)).toEqual(['Bxf7+', 'Kxf7', 'Qb3+']);
+    expect(seq?.frames[0].sound).toBe('check');
+    expect(seq?.frames[1].sound).toBe('capture');
+    expect(seq?.frames[2].sound).toBe('check');
   });
 
   it('detects evaluate_moves tool calls and falls back cleanly on plain text', () => {

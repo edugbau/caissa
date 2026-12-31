@@ -67,7 +67,7 @@ REQUIRED JSON SCHEMA:
   ],
   "betterPlan": {
     "lineId": "L_BEST",
-    "caption": "1 short sentence explaining the human idea behind the best move (omit if played move was already best)"
+    "caption": "1 short sentence explaining the human idea behind the best move (omit if played move was book, best, brilliant, great, or lost < 1% win)"
   },
   "hint": "1 short spoiler-free nudge for future drill practice (omit if played move was good/best)",
   "arrows": [["fromSq", "toSq", "red"|"green"|"yellow"|"blue"]],

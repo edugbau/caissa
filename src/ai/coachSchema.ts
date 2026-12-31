@@ -372,6 +372,24 @@ export interface ResolvedStepBoardState {
   shapes: DrawShape[];
 }
 
+export interface ResolvedStepFrame {
+  plyIndex: number;
+  label: string;
+  san: string;
+  fen: string;
+  from: string;
+  to: string;
+  sound: 'move' | 'capture' | 'castle' | 'check';
+}
+
+export interface ResolvedStepSequence {
+  preStepFen: string;
+  frames: ResolvedStepFrame[];
+  movesLabel: string;
+  score: Score;
+  shapes: DrawShape[];
+}
+
 export function annotationsToDrawShapes(
   arrows: BoardAnnotationArrow[],
   squares: BoardAnnotationSquare[]
@@ -395,22 +413,40 @@ export function annotationsToDrawShapes(
 }
 
 /**
- * Replay a CoachStep deterministically using chess.js from its verified Stockfish line.
+ * Replay a CoachStep into per-ply frames so the board can smoothly animate
+ * multi-move sequences one move at a time and allow clicking any ply in the step.
  */
-export function resolveStepBoardState(
+export function resolveStepSequence(
   step: CoachStep,
   bundle: VerifiedLineBundle
-): ResolvedStepBoardState | null {
+): ResolvedStepSequence | null {
   const line = bundle[step.lineId];
   if (!line || line.pvUci.length === 0) return null;
 
   try {
     const chess = new Chess(line.startFen);
-    let lastFrom = '';
-    let lastTo = '';
     const endPly = Math.min(step.toPly, line.pvUci.length - 1);
+    const startPly = Math.max(0, Math.min(step.fromPly, endPly));
 
-    for (let i = 0; i <= endPly; i++) {
+    // Advance to the position immediately before this step begins
+    for (let i = 0; i < startPly; i++) {
+      const uci = line.pvUci[i];
+      if (!uci || uci.length < 4) return null;
+      const m = chess.move({
+        from: uci.slice(0, 2),
+        to: uci.slice(2, 4),
+        promotion: uci.length > 4 ? uci[4] : undefined,
+      });
+      if (!m) return null;
+    }
+
+    const preStepFen = chess.fen();
+    const parts = preStepFen.split(' ');
+    let side: 'w' | 'b' = parts[1] === 'b' ? 'b' : 'w';
+    let moveNum = parseInt(parts[5] || '1', 10) || 1;
+
+    const frames: ResolvedStepFrame[] = [];
+    for (let i = startPly; i <= endPly; i++) {
       const uci = line.pvUci[i];
       if (!uci || uci.length < 4) break;
       const move = chess.move({
@@ -419,40 +455,68 @@ export function resolveStepBoardState(
         promotion: uci.length > 4 ? uci[4] : undefined,
       });
       if (!move) break;
-      lastFrom = move.from;
-      lastTo = move.to;
+
+      let label: string;
+      if (side === 'w') {
+        label = `${moveNum}.${move.san}`;
+        side = 'b';
+      } else {
+        label = i === startPly ? `${moveNum}...${move.san}` : move.san;
+        side = 'w';
+        moveNum++;
+      }
+
+      const sound: ResolvedStepFrame['sound'] = chess.inCheck()
+        ? 'check'
+        : move.isKingsideCastle() || move.isQueensideCastle()
+          ? 'castle'
+          : move.captured
+            ? 'capture'
+            : 'move';
+
+      frames.push({
+        plyIndex: i,
+        label,
+        san: move.san,
+        fen: chess.fen(),
+        from: move.from,
+        to: move.to,
+        sound,
+      });
     }
 
-    if (!lastFrom || !lastTo) return null;
-
-    // Format only the slice [fromPly..toPly] for display on the step card
-    const sliceStartFen = (() => {
-      const c = new Chess(line.startFen);
-      for (let i = 0; i < step.fromPly; i++) {
-        const u = line.pvUci[i];
-        if (!u || u.length < 4) break;
-        c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u.length > 4 ? u[4] : undefined });
-      }
-      return c.fen();
-    })();
-
-    const movesLabel = formatPvWithNumbers(
-      sliceStartFen,
-      line.pvSan.slice(step.fromPly, endPly + 1),
-      endPly - step.fromPly + 1
-    );
+    if (frames.length === 0) return null;
 
     return {
-      fen: chess.fen(),
-      lastFrom,
-      lastTo,
-      movesLabel,
+      preStepFen,
+      frames,
+      movesLabel: frames.map((f) => f.label).join(' '),
       score: line.score,
       shapes: annotationsToDrawShapes(step.arrows, step.squares),
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * Replay a CoachStep deterministically using chess.js from its verified Stockfish line.
+ */
+export function resolveStepBoardState(
+  step: CoachStep,
+  bundle: VerifiedLineBundle
+): ResolvedStepBoardState | null {
+  const seq = resolveStepSequence(step, bundle);
+  if (!seq || seq.frames.length === 0) return null;
+  const last = seq.frames[seq.frames.length - 1];
+  return {
+    fen: last.fen,
+    lastFrom: last.from,
+    lastTo: last.to,
+    movesLabel: seq.movesLabel,
+    score: seq.score,
+    shapes: seq.shapes,
+  };
 }
 
 export function formatStepMovesLabel(step: CoachStep, bundle: VerifiedLineBundle): string {
