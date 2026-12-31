@@ -45,6 +45,7 @@ import {
   type StructuredCoachResponse,
   type VerifiedLineBundle,
 } from './ai/coachSchema';
+import { resolveHoveredNotation, type HoverBoardAnnotation } from './ai/notationHover';
 import {
   applyLanguageToDocument,
   loadSavedLanguage,
@@ -185,6 +186,10 @@ export function App() {
   }>({ fen: '', lines: [] });
   const [isEngineThinking, setIsEngineThinking] = useState(false);
   const [hoveredPvUci, setHoveredPvUci] = useState<string | null>(null);
+  const [hoveredNotation, setHoveredNotation] = useState<{
+    kind: 'move' | 'square';
+    text: string;
+  } | null>(null);
   const liveEngineAbortRef = useRef<AbortController | null>(null);
 
   const [exploration, setExploration] = useState<ExplorationState | null>(null);
@@ -246,6 +251,16 @@ export function App() {
         ? currentMove.fenAfter
         : game.initialFen;
   displayFenRef.current = displayFen;
+
+  const hoverAnnotation = useMemo<HoverBoardAnnotation | null>(() => {
+    if (!hoveredNotation || drillSession?.status === 'solving') return null;
+    return resolveHoveredNotation(hoveredNotation.kind, hoveredNotation.text, displayFen);
+  }, [hoveredNotation, displayFen, drillSession?.status]);
+
+  // Clear ephemeral notation hover whenever the visible board position changes
+  useEffect(() => {
+    setHoveredNotation(null);
+  }, [displayFen]);
 
   // Only expose live lines that strictly match `displayFen`
   const syncedLiveLines = useMemo<EngineLine[]>(
@@ -1657,6 +1672,7 @@ export function App() {
             arrowCount={prefs.engineEnabled ? prefs.arrowCount : 0}
             hoveredPvUci={hoveredPvUci}
             coachShapes={coachShapes}
+            hoverAnnotation={hoverAnnotation}
             drillView={drillView}
             highlightStyle={prefs.highlightStyle}
             showCoordinates={prefs.showCoordinates}
@@ -1719,6 +1735,7 @@ export function App() {
               }
               onOpenPopoverSettings={() => setPopoverOpen((o) => !o)}
               onHoverPvMove={setHoveredPvUci}
+              onHoverNotation={setHoveredNotation}
               aiConfig={aiConfig}
               messages={currentMessages}
               coachStatus={coachStatus}

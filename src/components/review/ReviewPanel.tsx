@@ -46,6 +46,7 @@ import {
   type StructuredCoachResponse,
   type VerifiedLineBundle,
 } from '../../ai/coachSchema';
+import { tokenizeChessProse } from '../../ai/notationHover';
 import { TRANSLATIONS, type Language } from '../../config/i18n';
 import { EvalGraph } from '../board/EvalGraph';
 import { MoveQualityBadge } from '../board/MoveQualityBadge';
@@ -68,6 +69,7 @@ interface ReviewPanelProps {
   onToggleEngine: (enabled: boolean) => void;
   onOpenPopoverSettings: () => void;
   onHoverPvMove: (uci: string | null) => void;
+  onHoverNotation?: (token: { kind: 'move' | 'square'; text: string } | null) => void;
   aiConfig: AIConfig;
   messages: ChatMessage[];
   coachStatus: 'idle' | 'stockfish' | 'streaming' | 'tool';
@@ -110,36 +112,57 @@ const SUMMARY_QUALITIES: MoveQuality[] = [
   'blunder',
 ];
 
-const CHESS_MOVE_TOKEN_RE =
-  /(\b\d{1,3}\.{1,3}(?:O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?)(?![A-Za-z0-9])|\b(?:O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?|[a-h]x[a-h][1-8](?:=[QRBN])?[+#]?)(?![A-Za-z0-9]))/g;
+type HoverNotationHandler = (token: { kind: 'move' | 'square'; text: string } | null) => void;
 
 /**
- * Highlight chess move notation cleanly inline (e.g. 8.Bxb4, Nxe5, 9.Qa4+, O-O-O)
- * so coach explanations scan effortlessly without altering the wording.
+ * Highlight chess move notation (`8.Bxb4`, `9.Bxf7+`, `O-O`) and square coordinates (`f7`, `b4`)
+ * cleanly inline. Hovering any token spotlights that square (and draws a preview arrow if the move
+ * is legal on the visible board) without changing the board position.
  */
-function renderChessProse(text: string) {
-  const parts = text.split(CHESS_MOVE_TOKEN_RE);
-  return parts.map((part, idx) => {
-    if (idx % 2 === 1) {
+function renderChessProse(text: string, onHoverNotation?: HoverNotationHandler) {
+  const tokens = tokenizeChessProse(text);
+  return tokens.map((tok, idx) => {
+    if (tok.type === 'move') {
       return (
         <code
           key={idx}
-          className="font-mono-num mx-[1px] px-1 py-[1px] text-[0.88em] font-semibold"
+          onMouseEnter={() => onHoverNotation?.({ kind: 'move', text: tok.text })}
+          onMouseLeave={() => onHoverNotation?.(null)}
+          className="caissa-notation-move font-mono-num mx-[1px] px-1 py-[1px] text-[0.88em] font-semibold"
           style={{
             backgroundColor: 'var(--surface-2)',
             color: 'var(--text)',
             borderRadius: 'var(--radius)',
           }}
         >
-          {part}
+          {tok.text}
         </code>
       );
     }
-    return <span key={idx}>{part}</span>;
+    if (tok.type === 'square') {
+      return (
+        <span
+          key={idx}
+          onMouseEnter={() => onHoverNotation?.({ kind: 'square', text: tok.text })}
+          onMouseLeave={() => onHoverNotation?.(null)}
+          className="caissa-notation-square font-mono-num rounded-[3px] px-0.5 text-[0.9em] font-semibold"
+          style={{ color: 'var(--text)' }}
+        >
+          {tok.text}
+        </span>
+      );
+    }
+    return <span key={idx}>{tok.text}</span>;
   });
 }
 
-function FormattedCoachText({ content }: { content: string }) {
+function FormattedCoachText({
+  content,
+  onHoverNotation,
+}: {
+  content: string;
+  onHoverNotation?: HoverNotationHandler;
+}) {
   const lines = content.split('\n');
 
   const renderInline = (text: string) => {
@@ -148,7 +171,7 @@ function FormattedCoachText({ content }: { content: string }) {
       if (tok.startsWith('**') && tok.endsWith('**')) {
         return (
           <strong key={i} className="font-semibold" style={{ color: 'var(--text)' }}>
-            {tok.slice(2, -2)}
+            {renderChessProse(tok.slice(2, -2), onHoverNotation)}
           </strong>
         );
       }
@@ -167,7 +190,7 @@ function FormattedCoachText({ content }: { content: string }) {
           </code>
         );
       }
-      return <span key={i}>{renderChessProse(tok)}</span>;
+      return <span key={i}>{renderChessProse(tok, onHoverNotation)}</span>;
     });
   };
 
@@ -363,6 +386,7 @@ function AssistantMessageBlock({
   onPreviewBetterPlan,
   onShowAnnotations,
   onClearChat,
+  onHoverNotation,
 }: {
   msg: ChatMessage;
   msgIdx: number;
@@ -388,6 +412,7 @@ function AssistantMessageBlock({
   onPreviewBetterPlan: (lineId: 'L_BEST' | 'L_ALT', bundle: VerifiedLineBundle) => void;
   onShowAnnotations: (arrows: BoardAnnotationArrow[], squares: BoardAnnotationSquare[]) => void;
   onClearChat: () => void;
+  onHoverNotation?: HoverNotationHandler;
 }) {
   const t = TRANSLATIONS[lang];
   const isActiveNetworkStream = isBusy && msgIdx === totalMessages - 1;
@@ -517,6 +542,7 @@ function AssistantMessageBlock({
             onActivateStep={onActivateStep}
             onPreviewBetterPlan={onPreviewBetterPlan}
             onShowAnnotations={onShowAnnotations}
+            onHoverNotation={onHoverNotation}
           />
         ) : isAnimating && partialStream?.kind === 'partial' ? (
           <StreamingCoachCard
@@ -546,7 +572,7 @@ function AssistantMessageBlock({
             </span>
           </div>
         ) : (
-          <FormattedCoachText content={msg.content || '…'} />
+          <FormattedCoachText content={msg.content || '…'} onHoverNotation={onHoverNotation} />
         )}
       </div>
     </div>
@@ -626,6 +652,7 @@ function StructuredCoachCard({
   onActivateStep,
   onPreviewBetterPlan,
   onShowAnnotations,
+  onHoverNotation,
 }: {
   msgId: string;
   data: StructuredCoachResponse;
@@ -645,6 +672,7 @@ function StructuredCoachCard({
   ) => void;
   onPreviewBetterPlan: (lineId: 'L_BEST' | 'L_ALT', bundle: VerifiedLineBundle) => void;
   onShowAnnotations: (arrows: BoardAnnotationArrow[], squares: BoardAnnotationSquare[]) => void;
+  onHoverNotation?: HoverNotationHandler;
 }) {
   const t = TRANSLATIONS[lang];
   const hasBoardHighlights = data.arrows.length > 0 || data.squares.length > 0;
@@ -654,7 +682,7 @@ function StructuredCoachCard({
       {/* Direct punchy headline or follow-up reply */}
       {data.headline && (
         <h3 className="font-display caissa-coach-headline font-semibold tracking-tight">
-          {data.headline}
+          {renderChessProse(data.headline, onHoverNotation)}
         </h3>
       )}
 
@@ -663,7 +691,7 @@ function StructuredCoachCard({
           className="font-coach caissa-coach-text"
           style={{ color: 'var(--text-secondary)' }}
         >
-          {renderChessProse(data.reply)}
+          {renderChessProse(data.reply, onHoverNotation)}
         </p>
       )}
 
@@ -733,7 +761,7 @@ function StructuredCoachCard({
                     className="font-coach caissa-coach-step"
                     style={{ color: isActive ? 'var(--text)' : 'var(--text-secondary)' }}
                   >
-                    {renderChessProse(step.caption)}
+                    {renderChessProse(step.caption, onHoverNotation)}
                   </p>
                 </div>
               </li>
@@ -760,7 +788,7 @@ function StructuredCoachCard({
               {t.review.betterPlanHeading}
             </div>
             <p className="font-coach caissa-coach-step" style={{ color: 'var(--text-secondary)' }}>
-              {renderChessProse(data.betterPlan.caption)}
+              {renderChessProse(data.betterPlan.caption, onHoverNotation)}
             </p>
           </div>
           <button
@@ -840,6 +868,7 @@ export function ReviewPanel({
   onToggleEngine,
   onOpenPopoverSettings,
   onHoverPvMove,
+  onHoverNotation,
   aiConfig,
   messages,
   coachStatus,
@@ -1393,6 +1422,7 @@ export function ReviewPanel({
                     }}
                     onShowAnnotations={onShowAnnotations}
                     onClearChat={onClearChat}
+                    onHoverNotation={onHoverNotation}
                   />
                 );
               }

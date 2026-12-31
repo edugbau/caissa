@@ -20,6 +20,7 @@ import type { Language } from '../../config/i18n';
 import { TRANSLATIONS } from '../../config/i18n';
 import { formatScore } from '../../engine/classification';
 import type { HighlightStyleOption } from '../../config/preferences';
+import type { HoverBoardAnnotation } from '../../ai/notationHover';
 import { EvalBar } from './EvalBar';
 import { MoveQualityBadge } from './MoveQualityBadge';
 import { BoardAnnotationsOverlay } from './BoardAnnotationsOverlay';
@@ -67,6 +68,8 @@ interface ChessBoardPanelProps {
   hoveredPvUci: string | null;
   /** Pedagogical arrows & highlighted squares from the active Coach step/reply */
   coachShapes: DrawShape[];
+  /** Ephemeral hover spotlight / arrow when hovering chess notation in Coach text */
+  hoverAnnotation?: HoverBoardAnnotation | null;
   /** Active blunder drill session (hides spoilers while solving) */
   drillView?: BoardDrillView | null;
   highlightStyle?: HighlightStyleOption;
@@ -195,6 +198,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
   arrowCount,
   hoveredPvUci,
   coachShapes,
+  hoverAnnotation = null,
   drillView,
   highlightStyle = 'tint',
   showCoordinates,
@@ -568,6 +572,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
             shapes={autoShapes}
             orientation={orientation}
             highlightStyle={highlightStyle}
+            hoverAnnotation={drillView?.status === 'solving' ? null : hoverAnnotation}
           />
 
           {qualityId && badgeCoords && (

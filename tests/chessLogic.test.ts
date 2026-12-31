@@ -17,6 +17,7 @@ import { buildCoachContextText, extractBoardFacts, findHangingPieces } from '../
 import { detectLanguageFromList } from '../src/config/i18n';
 import { buildSyncedArrows } from '../src/components/board/ChessBoardPanel';
 import { buildKnightArrowSvg, isKnightVector } from '../src/components/board/BoardAnnotationsOverlay';
+import { resolveHoveredNotation, tokenizeChessProse } from '../src/ai/notationHover';
 import { buildCliInvocation, buildCliPrompt } from '../server/localCliPlugin';
 
 describe('classification & win probability', () => {
@@ -213,6 +214,30 @@ describe('Lichess-style synced board arrows', () => {
     const geom = buildKnightArrowSvg(250, 250, 150, 450, 14, 20);
     expect(geom.pathD).toContain(' Q '); // smooth quadratic elbow
     expect(geom.headPoints.split(' ')).toHaveLength(3);
+  });
+
+  it('tokenizes chess prose into moves and standalone squares and resolves hover annotations honestly', () => {
+    const tokens = tokenizeChessProse('10.Qb3+ forks the king on f7 and the loose knight on b4.');
+    expect(tokens.filter((t) => t.type !== 'text')).toEqual([
+      { type: 'move', text: '10.Qb3+' },
+      { type: 'square', text: 'f7' },
+      { type: 'square', text: 'b4' },
+    ]);
+
+    const game = parsePgnToGameData(SAMPLE_CLUB_GAME_PGN, 'sample');
+    const fenAfterNxe4 = game.moves[13].fenAfter; // White to move after 7...Nxe4
+
+    // Legal move on visible board -> full from/to preview arrow + target square
+    const legalHover = resolveHoveredNotation('move', '8.Bxb4', fenAfterNxe4);
+    expect(legalHover).toEqual({ square: 'b4', from: 'd2', to: 'b4', label: 'Bxb4' });
+
+    // Future move (not legal on visible board) -> honest target square pulse only, no fake arrow
+    const futureHover = resolveHoveredNotation('move', '10.Qb3+', fenAfterNxe4);
+    expect(futureHover).toEqual({ square: 'b3', label: 'Qb3+' });
+
+    // Standalone square -> square pulse only (never invents a pawn arrow)
+    const sqHover = resolveHoveredNotation('square', 'f7', fenAfterNxe4);
+    expect(sqHover).toEqual({ square: 'f7', label: 'f7' });
   });
 });
 

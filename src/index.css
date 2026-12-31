@@ -254,8 +254,56 @@ textarea:focus-visible {
   animation: caissa-shape-in 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-[data-reduce-motion="true"] .caissa-shape-enter {
+@keyframes caissa-hover-ping {
+  0% {
+    transform: scale(0.82);
+    opacity: 0.9;
+  }
+  70% {
+    transform: scale(1.16);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.16);
+    opacity: 0;
+  }
+}
+
+.caissa-hover-ping {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: caissa-hover-ping 1.05s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+[data-reduce-motion="true"] .caissa-shape-enter,
+[data-reduce-motion="true"] .caissa-hover-ping {
   animation: none;
+}
+
+.caissa-notation-move {
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.caissa-notation-move:hover {
+  background-color: var(--accent-soft) !important;
+  color: var(--highlight) !important;
+  box-shadow: 0 0 0 1px var(--highlight);
+}
+
+.caissa-notation-square {
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--border-strong);
+  transition: color 140ms ease, text-decoration-color 140ms ease, background-color 140ms ease;
+}
+
+.caissa-notation-square:hover {
+  color: var(--highlight);
+  text-decoration-color: var(--highlight);
+  background-color: var(--accent-soft);
 }
 
 .caissa-stream-caret {

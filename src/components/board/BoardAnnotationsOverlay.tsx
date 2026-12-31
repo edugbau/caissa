@@ -1,11 +1,13 @@
 import { memo } from 'react';
 import type { DrawShape } from 'chessground/draw';
 import type { HighlightStyleOption } from '../../config/preferences';
+import type { HoverBoardAnnotation } from '../../ai/notationHover';
 
 interface BoardAnnotationsOverlayProps {
   shapes: DrawShape[];
   orientation: 'white' | 'black';
   highlightStyle: HighlightStyleOption;
+  hoverAnnotation?: HoverBoardAnnotation | null;
 }
 
 const SQ = 100; // 800x800 viewBox => 100 units per square
@@ -175,8 +177,9 @@ export const BoardAnnotationsOverlay = memo(function BoardAnnotationsOverlay({
   shapes,
   orientation,
   highlightStyle,
+  hoverAnnotation = null,
 }: BoardAnnotationsOverlayProps) {
-  if (shapes.length === 0) return null;
+  if (shapes.length === 0 && !hoverAnnotation) return null;
 
   const squareShapes = shapes.filter((s) => s.orig && !s.dest);
   const arrowShapes = shapes.filter((s) => s.orig && s.dest && s.orig !== s.dest);
@@ -330,6 +333,93 @@ export const BoardAnnotationsOverlay = memo(function BoardAnnotationsOverlay({
           );
         })}
       </g>
+
+      {/* 3. Live hover preview when hovering a move or square in Coach text */}
+      {hoverAnnotation && (() => {
+        const sqGrid = squareToGrid(hoverAnnotation.square, orientation);
+        if (!sqGrid) return null;
+        const sx = sqGrid.col * SQ;
+        const sy = sqGrid.row * SQ;
+
+        const fromCenter = hoverAnnotation.from
+          ? squareCenter(hoverAnnotation.from, orientation)
+          : null;
+        const toCenter = hoverAnnotation.to
+          ? squareCenter(hoverAnnotation.to, orientation)
+          : null;
+
+        return (
+          <g className="caissa-shape-enter">
+            {/* Soft spotlight + expanding ripple pulse on target square */}
+            <rect
+              x={sx + 4}
+              y={sy + 4}
+              width={SQ - 8}
+              height={SQ - 8}
+              rx={10}
+              fill="var(--highlight)"
+              fillOpacity={0.22}
+              stroke="var(--highlight)"
+              strokeWidth={4.5}
+              strokeOpacity={0.95}
+            />
+            <rect
+              x={sx + 6}
+              y={sy + 6}
+              width={SQ - 12}
+              height={SQ - 12}
+              rx={12}
+              fill="none"
+              stroke="var(--highlight)"
+              strokeWidth={4}
+              className="caissa-hover-ping"
+            />
+
+            {/* Preview arrow when hovered SAN move is legal on the visible board */}
+            {hoverAnnotation.from && hoverAnnotation.to && fromCenter && toCenter && (
+              <g filter="url(#caissa-arrow-shadow)" opacity={0.92}>
+                {isKnightVector(hoverAnnotation.from, hoverAnnotation.to) ? (
+                  (() => {
+                    const { pathD, headPoints } = buildKnightArrowSvg(
+                      fromCenter.x,
+                      fromCenter.y,
+                      toCenter.x,
+                      toCenter.y,
+                      13.5,
+                      24
+                    );
+                    return (
+                      <>
+                        <path
+                          d={pathD}
+                          fill="none"
+                          stroke="var(--highlight)"
+                          strokeWidth={13.5}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        <polygon points={headPoints} fill="var(--highlight)" strokeLinejoin="round" />
+                      </>
+                    );
+                  })()
+                ) : (
+                  <polygon
+                    points={buildStraightArrowPoints(
+                      fromCenter.x,
+                      fromCenter.y,
+                      toCenter.x,
+                      toCenter.y,
+                      13.5,
+                      24
+                    )}
+                    fill="var(--highlight)"
+                  />
+                )}
+              </g>
+            )}
+          </g>
+        );
+      })()}
     </svg>
   );
 });
