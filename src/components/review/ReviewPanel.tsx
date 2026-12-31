@@ -915,7 +915,7 @@ export function ReviewPanel({
               </div>
             )}
 
-            {messages.map((msg) =>
+            {messages.map((msg, msgIdx) =>
               msg.role === 'assistant' ? (
                 <div key={msg.id} className="space-y-1.5">
                   <div
@@ -948,7 +948,11 @@ export function ReviewPanel({
                       }}
                       onShowAnnotations={onShowAnnotations}
                     />
-                  ) : isBusy && msg.content.trim().startsWith('{') ? (
+                  ) : isBusy &&
+                    msgIdx === messages.length - 1 &&
+                    (msg.content.trim() === '' ||
+                      msg.content.trim().startsWith('{') ||
+                      msg.content.trim().startsWith('```')) ? (
                     <div
                       className="font-mono-num py-2 text-xs"
                       style={{ color: 'var(--text-muted)' }}

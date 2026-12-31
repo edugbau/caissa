@@ -64,8 +64,9 @@ export function parseAgyModelsOutput(raw: string): LocalCliModelOption[] {
     if (!line) continue;
     if (line.startsWith('Fetching ') || line.startsWith('Error:')) continue;
 
-    // Expected format: "<model-id>   <Human Readable Label>"
-    const match = line.match(/^([a-z0-9][a-z0-9._-]{2,})\s{2,}(.+)$/);
+    // Expected format: "<model-id>\t<Human Readable Label>" (pipe/non-TTY)
+    // or "<model-id>   <Human Readable Label>" (TTY aligned columns)
+    const match = line.match(/^([a-z0-9][a-z0-9._-]{2,})(?:\t+|\s{2,})(.+)$/);
     if (!match) continue;
 
     const id = match[1].trim();
@@ -335,9 +336,9 @@ export function createLocalCliHandlers(deps: LocalCliMiddlewareDeps = {}) {
         child.kill('SIGTERM');
       }, timeoutMs);
 
-      req.on('close', () => {
+      res.on('close', () => {
         clearTimeout(timeout);
-        if (!child.killed) {
+        if (!res.writableEnded && !child.killed) {
           child.kill('SIGTERM');
         }
       });

@@ -75,7 +75,7 @@ REQUIRED JSON SCHEMA:
   "followUps": ["2 concrete position-specific follow-up questions naming real moves/squares"]
 }
 
-Keep steps to 1–3 steps max. Only include arrows/squares that clarify the exact threat on the board.`;
+Keep steps to 1–3 steps max. The board displays the position AFTER toPly, so choose fromPly/toPly so arrows/squares match that exact resulting board (e.g. use fromPly=4, toPly=4 to show a check/fork before the opponent responds). Only include arrows/squares that clarify the exact threat on the board.`;
   }
 
   return `You are cAIssa, an interactive chess coach answering a student's follow-up question on the board.
@@ -470,7 +470,8 @@ export interface CoachCallResult {
 export async function executeEvaluateMovesTool(
   move: AnalyzedMove,
   call: EvaluateMovesToolCall,
-  analyzeFn?: (fen: string) => Promise<EngineLine[]>
+  analyzeFn?: (fen: string) => Promise<EngineLine[]>,
+  signal?: AbortSignal
 ): Promise<string> {
   const startFen = call.from === 'before' ? move.fenBefore : move.fenAfter;
   const chess = new Chess(startFen);
@@ -491,7 +492,7 @@ export async function executeEvaluateMovesTool(
   const endFen = chess.fen();
   const lines = analyzeFn
     ? await analyzeFn(endFen)
-    : await getStockfishEngine().analyzePosition(endFen, { depth: 13, multipv: 2 });
+    : await getStockfishEngine().analyzePosition(endFen, { depth: 13, multipv: 2, signal });
 
   const top = lines[0];
   const scoreText = formatScore(top?.score ?? null);
@@ -662,8 +663,14 @@ Mejor respuesta de Stockfish tras ${whatIf.playedSan}: ${refutationFormatted} ($
   const firstParsed: ParsedCoachOutput = parseCoachOutput(firstRaw, bundle);
 
   if (firstParsed.kind === 'tool_call') {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
     onToolRunning?.(firstParsed.call.moves);
-    const toolResult = await executeEvaluateMovesTool(move, firstParsed.call, analyzeFenFn);
+    const toolResult = await executeEvaluateMovesTool(move, firstParsed.call, analyzeFenFn, signal);
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
 
     const secondMessages: LLMMessage[] = [
       ...baseMessages,

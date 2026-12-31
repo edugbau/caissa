@@ -27,7 +27,6 @@ function createMockRes(): {
   res: ServerResponse;
   done: Promise<{ status: number; headers: Record<string, string>; body: string }>;
 } {
-  let status = 200;
   const headers: Record<string, string> = {};
   let body = '';
   let resolveDone!: (val: {
@@ -41,13 +40,9 @@ function createMockRes(): {
     }
   );
 
-  const res = {
-    get statusCode() {
-      return status;
-    },
-    set statusCode(code: number) {
-      status = code;
-    },
+  const resEmitter = new EventEmitter();
+  const mockObj = Object.assign(resEmitter, {
+    statusCode: 200,
     writableEnded: false,
     setHeader(k: string, v: string) {
       headers[k.toLowerCase()] = String(v);
@@ -58,11 +53,13 @@ function createMockRes(): {
     },
     end(chunk?: string | Buffer) {
       if (chunk) body += chunk.toString();
-      (res as unknown as { writableEnded: boolean }).writableEnded = true;
-      resolveDone({ status, headers, body });
-      return res;
+      mockObj.writableEnded = true;
+      resEmitter.emit('close');
+      resolveDone({ status: mockObj.statusCode, headers, body });
+      return mockObj;
     },
-  } as unknown as ServerResponse;
+  });
+  const res = mockObj as unknown as ServerResponse;
 
   return { res, done };
 }
@@ -154,6 +151,20 @@ process.stdin.on('end', () => {
       { id: 'gemini-helium-low', label: 'Gemini Helium (Low)', group: 'Gemini Helium' },
       { id: 'claude-sonnet-5-5-medium', label: 'Claude Sonnet 5.5 (Medium)', group: 'Claude' },
       { id: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)', group: 'Orchestrator' },
+    ]);
+  });
+
+  it('parses non-TTY tab-delimited `agy models` output returned when spawned with piped stdio', () => {
+    const raw =
+      'gemini-4-neon-high\tGemini Neon (High)\n' +
+      'gemini-helium-low\tGemini Helium (Low)\n' +
+      'claude-sonnet-5-5-medium\tClaude Sonnet 5.5 (Medium)\n';
+
+    const models = parseAgyModelsOutput(raw);
+    expect(models).toEqual([
+      { id: 'gemini-4-neon-high', label: 'Gemini Neon (High)', group: 'Gemini Neon' },
+      { id: 'gemini-helium-low', label: 'Gemini Helium (Low)', group: 'Gemini Helium' },
+      { id: 'claude-sonnet-5-5-medium', label: 'Claude Sonnet 5.5 (Medium)', group: 'Claude' },
     ]);
   });
 

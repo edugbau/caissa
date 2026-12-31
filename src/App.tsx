@@ -423,6 +423,8 @@ export function App() {
     setFullAnalysisProgress(null);
     setExploration(null);
     setHoveredPvUci(null);
+    setCoachShapes([]);
+    setActiveStepKey(null);
     stopCoachStream();
     setCoachError(null);
     setGame(newGame);
