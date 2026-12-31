@@ -513,6 +513,7 @@ export async function streamMoveExplanation(params: {
   config: AIConfig;
   game: GameData;
   move: AnalyzedMove;
+  playerMemory?: string;
   onDelta: (chunk: string) => void;
   signal?: AbortSignal;
 }): Promise<string> {
@@ -524,16 +525,18 @@ export async function explainMoveStructured(params: {
   config: AIConfig;
   game: GameData;
   move: AnalyzedMove;
+  playerMemory?: string;
   onDelta?: (chunk: string) => void;
   signal?: AbortSignal;
 }): Promise<CoachCallResult> {
-  const { config, game, move, onDelta = () => {}, signal } = params;
+  const { config, game, move, playerMemory, onDelta = () => {}, signal } = params;
   const facts = extractBoardFacts(move);
   const bundle = buildVerifiedLineBundle(move);
   const context = buildCoachContextText(game, move, facts, config.playerElo, config.language);
   const linesBlock = formatVerifiedLinesForPrompt(bundle);
+  const memoryBlock = playerMemory?.trim() ? `\n\n${playerMemory.trim()}` : '';
 
-  const userPrompt = `${context}
+  const userPrompt = `${context}${memoryBlock}
 
 === VERIFIED STOCKFISH LINES (USE THESE EXACT IDs & 0-BASED PLY INDICES) ===
 ${linesBlock || '(no engine lines available)'}
@@ -582,6 +585,7 @@ export async function streamCoachFollowUp(params: {
   history: ChatMessage[];
   question: string;
   whatIf?: WhatIfContext | null;
+  playerMemory?: string;
   onDelta: (chunk: string) => void;
   onToolRunning?: (moves: string[]) => void;
   analyzeFenFn?: (fen: string) => Promise<EngineLine[]>;
@@ -598,6 +602,7 @@ export async function coachFollowUpStructured(params: {
   history: ChatMessage[];
   question: string;
   whatIf?: WhatIfContext | null;
+  playerMemory?: string;
   onDelta?: (chunk: string) => void;
   onToolRunning?: (moves: string[]) => void;
   analyzeFenFn?: (fen: string) => Promise<EngineLine[]>;
@@ -610,6 +615,7 @@ export async function coachFollowUpStructured(params: {
     history,
     question,
     whatIf,
+    playerMemory,
     onDelta = () => {},
     onToolRunning,
     analyzeFenFn,
@@ -620,6 +626,7 @@ export async function coachFollowUpStructured(params: {
   const bundle: VerifiedLineBundle = buildVerifiedLineBundle(move);
   const context = buildCoachContextText(game, move, facts, config.playerElo, config.language);
   const linesBlock = formatVerifiedLinesForPrompt(bundle);
+  const memoryBlock = playerMemory?.trim() ? `\n\n${playerMemory.trim()}` : '';
 
   let extraBlock = '';
   if (whatIf) {
@@ -649,7 +656,7 @@ Mejor respuesta de Stockfish tras ${whatIf.playedSan}: ${refutationFormatted} ($
     { role: 'system', content: buildStructuredSystemPrompt(config, 'followup') },
     {
       role: 'user',
-      content: `${context}\n\n=== VERIFIED STOCKFISH LINES ===\n${linesBlock}${extraBlock}`,
+      content: `${context}${memoryBlock}\n\n=== VERIFIED STOCKFISH LINES ===\n${linesBlock}${extraBlock}`,
     },
     ...history.map((m) => ({
       role: m.role,
