@@ -10,7 +10,11 @@ import {
   X,
 } from 'lucide-react';
 import type { AIConfig, AIProviderId, LocalCliId } from '../../types/chess';
-import { PROVIDER_PRESETS } from '../../config/storage';
+import {
+  isApiKeySessionOnly,
+  PROVIDER_PRESETS,
+  setApiKeySessionOnly,
+} from '../../config/storage';
 import { fetchLocalCliStatus, type LocalCliStatus } from '../../ai/aiCoach';
 import {
   API_PROVIDER_MODEL_CATALOG,
@@ -23,6 +27,7 @@ import {
   type ModelOption,
 } from '../../ai/modelCatalog';
 import { TRANSLATIONS, type Language } from '../../config/i18n';
+import { ModalDialog } from './ModalDialog';
 
 interface AISettingsModalProps {
   lang: Language;
@@ -274,12 +279,16 @@ export function AISettingsModal({
 }: AISettingsModalProps) {
   const [draft, setDraft] = useState<AIConfig>(config);
   const [showKey, setShowKey] = useState(false);
+  const [sessionOnlyKey, setSessionOnlyKey] = useState(() => isApiKeySessionOnly());
   const [cliStatus, setCliStatus] = useState<LocalCliStatus | null>(null);
   const [checkingCli, setCheckingCli] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
 
   useEffect(() => {
-    if (open) setDraft(config);
+    if (open) {
+      setDraft(config);
+      setSessionOnlyKey(isApiKeySessionOnly());
+    }
   }, [open, config]);
 
   const refreshCliStatus = async (forceRefresh = false) => {
@@ -355,6 +364,7 @@ export function AISettingsModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setApiKeySessionOnly(sessionOnlyKey);
     onSave(draft);
     onClose();
   };
@@ -362,44 +372,35 @@ export function AISettingsModal({
   const liveModelsCount = activeCliInfo?.models?.length ?? 0;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
-      onClick={onClose}
+    <ModalDialog
+      open={open}
+      onClose={onClose}
+      ariaLabelledBy="ai-settings-title"
+      maxWidthClass="max-w-xl"
+      maxHeightClass="max-h-[88vh]"
     >
       <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="ai-settings-title"
-        className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden shadow-2xl"
-        style={{
-          backgroundColor: 'var(--surface)',
-          border: '1px solid var(--border-strong)',
-          borderRadius: 'var(--radius-lg)',
-          color: 'var(--text)',
-        }}
-        onClick={(e) => e.stopPropagation()}
+        className="flex items-center justify-between px-5 py-4"
+        style={{ borderBottom: '1px solid var(--border)' }}
       >
-        <div
-          className="flex items-center justify-between px-5 py-4"
-          style={{ borderBottom: '1px solid var(--border)' }}
-        >
-          <div>
-            <h2 id="ai-settings-title" className="font-display text-xl font-semibold">
-              {t.settingsModal.title}
-            </h2>
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              {t.settingsModal.subtitle}
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            className="inline-flex h-8 w-8 items-center justify-center rounded transition hover:opacity-70"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            <X className="h-4 w-4" />
-          </button>
+        <div>
+          <h2 id="ai-settings-title" className="font-display text-xl font-semibold">
+            {t.settingsModal.title}
+          </h2>
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            {t.settingsModal.subtitle}
+          </p>
         </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t.settingsModal.cancel}
+          className="inline-flex h-8 w-8 items-center justify-center rounded transition hover:opacity-70"
+          style={{ color: 'var(--text-muted)' }}
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
 
         <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto p-5">
           {/* Provider grid */}
@@ -446,16 +447,21 @@ export function AISettingsModal({
                   style={{ color: 'var(--text-muted)' }}
                 >
                   <RefreshCw className={`h-3 w-3 ${checkingCli ? 'animate-spin' : ''}`} />
-                  {checkingCli ? t.settingsModal.localCliChecking : 'Check'}
+                  {checkingCli
+                    ? t.settingsModal.localCliChecking
+                    : lang === 'es'
+                      ? 'Comprobar'
+                      : 'Check'}
                 </button>
               </div>
 
               {cliStatus && !cliStatus.bridgeAvailable && (
                 <div
-                  className="p-2.5 text-[11px]"
+                  className="p-2.5 text-[11px] font-medium"
                   style={{
-                    backgroundColor: 'rgba(229, 143, 42, 0.14)',
-                    color: '#e58f2a',
+                    backgroundColor: 'var(--surface-2)',
+                    color: 'var(--status-warn)',
+                    border: '1px solid var(--border)',
                     borderRadius: 'var(--radius)',
                   }}
                 >
@@ -536,7 +542,7 @@ export function AISettingsModal({
                       className="font-mono-num text-xs font-semibold"
                       style={{ color: 'var(--status-ok)' }}
                     >
-                      {liveModelsCount} live
+                      {lang === 'es' ? `${liveModelsCount} disponibles` : `${liveModelsCount} live`}
                     </span>
                   )}
                 </div>
@@ -574,10 +580,11 @@ export function AISettingsModal({
                     type="button"
                     onClick={() => void handleCopyInstallCmd()}
                     className="shrink-0 p-1 transition hover:opacity-75"
-                    title="Copy command"
+                    title={lang === 'es' ? 'Copiar comando' : 'Copy command'}
+                    aria-label={lang === 'es' ? 'Copiar comando' : 'Copy command'}
                   >
                     {copiedCmd ? (
-                      <Check className="h-3.5 w-3.5" style={{ color: '#81b64c' }} />
+                      <Check className="h-3.5 w-3.5" style={{ color: 'var(--status-ok)' }} />
                     ) : (
                       <Copy className="h-3.5 w-3.5" />
                     )}
@@ -589,10 +596,22 @@ export function AISettingsModal({
             /* STANDARD BYOK API KEY CONFIGURATION */
             <>
               <div>
-                <label className="mb-1 block text-xs font-medium">
-                  {t.settingsModal.apiKeyLabel}{' '}
-                  {!preset.requiresKey && t.settingsModal.optional}
-                </label>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium">
+                    {t.settingsModal.apiKeyLabel}{' '}
+                    {!preset.requiresKey && t.settingsModal.optional}
+                  </label>
+                  {draft.apiKey.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setDraft({ ...draft, apiKey: '' })}
+                      className="text-[11px] underline decoration-dotted underline-offset-2 transition hover:opacity-80"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {lang === 'es' ? 'Borrar clave' : 'Clear key'}
+                    </button>
+                  )}
+                </div>
                 <div className="relative">
                   <input
                     type={showKey ? 'text' : 'password'}
@@ -608,13 +627,34 @@ export function AISettingsModal({
                   <button
                     type="button"
                     onClick={() => setShowKey((s) => !s)}
-                    aria-label={showKey ? 'Hide API key' : 'Show API key'}
+                    aria-label={
+                      showKey
+                        ? lang === 'es'
+                          ? 'Ocultar API key'
+                          : 'Hide API key'
+                        : lang === 'es'
+                          ? 'Mostrar API key'
+                          : 'Show API key'
+                    }
                     className="absolute top-1/2 right-2.5 -translate-y-1/2"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     {showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                   </button>
                 </div>
+                <label className="mt-1.5 flex cursor-pointer items-center gap-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  <input
+                    type="checkbox"
+                    checked={sessionOnlyKey}
+                    onChange={(e) => setSessionOnlyKey(e.target.checked)}
+                    style={{ accentColor: 'var(--highlight)' }}
+                  />
+                  <span>
+                    {lang === 'es'
+                      ? 'Guardar la API key solo en esta sesión (se borra al cerrar la pestaña)'
+                      : 'Store API key for this session only (cleared when the tab closes)'}
+                  </span>
+                </label>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -746,7 +786,6 @@ export function AISettingsModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

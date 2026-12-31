@@ -355,8 +355,8 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
 
   return (
     <div className="caissa-board-column mx-auto flex flex-col gap-2.5 lg:mx-0">
-      {/* Fixed-height top bar (h-9): NEVER shifts the chessboard vertically when switching modes */}
-      <div className="flex h-9 items-center justify-between gap-2 px-0.5 text-sm">
+      {/* Fixed-height top bar on desktop (sm:h-9) so the board never shifts vertically; wraps gracefully on narrow mobile */}
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 px-0.5 text-sm sm:h-9 sm:flex-nowrap">
         {drillView ? (
           <>
             <div className="flex min-w-0 items-center gap-2">

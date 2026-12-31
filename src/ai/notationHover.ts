@@ -17,14 +17,37 @@ export interface HoverBoardAnnotation {
 }
 
 /**
- * Matches SAN chess moves (with optional move numbers like `8.Bxb4`, `7...Bxd2+`, `O-O`, `Nxb4`, `exd5`)
+ * Matches international SAN (`KQRBN`) AND Spanish SAN (`RDTAC`) chess moves
+ * (with optional move numbers like `8.Bxb4`, `8.Axb4`, `7...Cxd2+`, `O-O`, `Nxb4`, `exd5`)
  * as well as standalone square coordinates (`f7`, `b4`, `e4`, `d5`).
- * Move patterns come first so `8.Bxb4` or `7...Nxe4` matches as one move token, not a move + square.
  */
 const CHESS_PROSE_TOKEN_RE =
-  /(\b\d{1,3}\.{1,3}(?:O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?)(?![A-Za-z0-9])|\b(?:O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?|[a-h]x[a-h][1-8](?:=[QRBN])?[+#]?|[a-h][18]=[QRBN][+#]?)(?![A-Za-z0-9])|\b[a-h][1-8]\b(?![A-Za-z0-9]))/g;
+  /(\b\d{1,3}\.{1,3}(?:O-O-O|O-O|[KQRBNDTAC]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBNDTAC])?[+#]?)(?![A-Za-z0-9])|\b(?:O-O-O|O-O|[KQRBNDTAC][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBNDTAC])?[+#]?|[a-h]x[a-h][1-8](?:=[QRBNDTAC])?[+#]?|[a-h][18]=[QRBNDTAC][+#]?)(?![A-Za-z0-9])|\b[a-h][1-8]\b(?![A-Za-z0-9]))/g;
 
 const STANDALONE_SQUARE_RE = /^[a-h][1-8]$/;
+
+const ES_TO_EN_PIECE: Record<string, string> = {
+  R: 'K', // Rey -> King
+  D: 'Q', // Dama -> Queen
+  T: 'R', // Torre -> Rook
+  A: 'B', // Alfil -> Bishop
+  C: 'N', // Caballo -> Knight
+};
+
+/**
+ * Translate Spanish algebraic piece letters (D/T/A/C/R) to international SAN (Q/R/B/N/K)
+ * so `chess.js` can validate legality cleanly when the Coach explains in Spanish.
+ */
+function buildSanCandidates(cleanSan: string): string[] {
+  const candidates = [cleanSan];
+  const translated = cleanSan
+    .replace(/^[RDTAC]/, (ch) => ES_TO_EN_PIECE[ch] ?? ch)
+    .replace(/=([DTAC])/, (_m, p: string) => `=${ES_TO_EN_PIECE[p] ?? p}`);
+  if (translated !== cleanSan) {
+    candidates.push(translated);
+  }
+  return candidates;
+}
 
 export function tokenizeChessProse(text: string): ProseToken[] {
   if (!text) return [];
@@ -91,17 +114,24 @@ export function resolveHoveredNotation(
     const moveNumMatches = explicitMoveNum === null || explicitMoveNum === chess.moveNumber();
 
     if (sideMatches && moveNumMatches) {
-      const moved = chess.move(cleanSan);
-      const checkSuffixMatches =
-        (!cleanSan.endsWith('+') || moved.san.endsWith('+') || moved.san.endsWith('#')) &&
-        (!cleanSan.endsWith('#') || moved.san.endsWith('#'));
-      if (moved && checkSuffixMatches) {
-        return {
-          square: moved.to,
-          from: moved.from,
-          to: moved.to,
-          label: cleanSan,
-        };
+      for (const candidate of buildSanCandidates(cleanSan)) {
+        try {
+          const probe = new Chess(displayFen);
+          const moved = probe.move(candidate);
+          const checkSuffixMatches =
+            (!candidate.endsWith('+') || moved.san.endsWith('+') || moved.san.endsWith('#')) &&
+            (!candidate.endsWith('#') || moved.san.endsWith('#'));
+          if (moved && checkSuffixMatches) {
+            return {
+              square: moved.to,
+              from: moved.from,
+              to: moved.to,
+              label: cleanSan,
+            };
+          }
+        } catch {
+          // Try next candidate
+        }
       }
     }
   } catch {
@@ -119,7 +149,7 @@ export function resolveHoveredNotation(
     return { square: sq, label: cleanSan };
   }
 
-  const destMatch = cleanSan.match(/([a-h][1-8])(?=(?:=[QRBN])?[+#]?$)/);
+  const destMatch = cleanSan.match(/([a-h][1-8])(?=(?:=[QRBNDTAC])?[+#]?$)/);
   if (destMatch) {
     return { square: destMatch[1], label: cleanSan };
   }

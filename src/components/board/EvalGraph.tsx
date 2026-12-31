@@ -47,8 +47,31 @@ export const EvalGraph = memo(function EvalGraph({
     onSelectPly(Math.round(ratio * totalPlies));
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      onSelectPly(Math.max(0, currentPly - 1));
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      onSelectPly(Math.min(totalPlies, currentPly + 1));
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      onSelectPly(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      onSelectPly(totalPlies);
+    }
+  };
+
   return (
     <div
+      role="slider"
+      tabIndex={0}
+      aria-label="Evaluation graph"
+      aria-valuemin={0}
+      aria-valuemax={totalPlies}
+      aria-valuenow={currentPly}
+      onKeyDown={handleKeyDown}
       className="relative h-14 w-full shrink-0"
       style={{
         borderBottom: '1px solid var(--border)',
@@ -59,6 +82,7 @@ export const EvalGraph = memo(function EvalGraph({
         viewBox={`0 0 ${width} ${height}`}
         className="h-full w-full cursor-pointer"
         preserveAspectRatio="none"
+        aria-hidden="true"
         onClick={handleClick}
       >
         <path d={whiteAreaPath} fill="var(--graph-fill)" />

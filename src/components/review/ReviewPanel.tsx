@@ -126,8 +126,11 @@ function renderChessProse(text: string, onHoverNotation?: HoverNotationHandler) 
       return (
         <code
           key={idx}
+          tabIndex={0}
           onMouseEnter={() => onHoverNotation?.({ kind: 'move', text: tok.text })}
           onMouseLeave={() => onHoverNotation?.(null)}
+          onFocus={() => onHoverNotation?.({ kind: 'move', text: tok.text })}
+          onBlur={() => onHoverNotation?.(null)}
           className="caissa-notation-move font-mono-num mx-[1px] px-1 py-[1px] text-[0.88em] font-semibold"
           style={{
             backgroundColor: 'var(--surface-2)',
@@ -143,8 +146,11 @@ function renderChessProse(text: string, onHoverNotation?: HoverNotationHandler) 
       return (
         <span
           key={idx}
+          tabIndex={0}
           onMouseEnter={() => onHoverNotation?.({ kind: 'square', text: tok.text })}
           onMouseLeave={() => onHoverNotation?.(null)}
+          onFocus={() => onHoverNotation?.({ kind: 'square', text: tok.text })}
+          onBlur={() => onHoverNotation?.(null)}
           className="caissa-notation-square font-mono-num rounded-[3px] px-0.5 text-[0.9em] font-semibold"
           style={{ color: 'var(--text)' }}
         >
@@ -238,7 +244,7 @@ function StreamingCoachCard({
 }) {
   const t = TRANSLATIONS[lang];
   return (
-    <div className="space-y-3.5" onClick={onSkipReveal}>
+    <div className="space-y-3.5">
       {partial.headline && (
         <h3 className="font-display caissa-coach-headline font-semibold tracking-tight">
           {partial.headline}
@@ -356,6 +362,17 @@ function StreamingCoachCard({
           </span>
         </div>
       )}
+
+      {onSkipReveal && (
+        <button
+          type="button"
+          onClick={onSkipReveal}
+          className="font-mono-num text-[11px] underline decoration-dotted underline-offset-2 transition hover:opacity-80"
+          style={{ color: 'var(--text-muted)' }}
+        >
+          {lang === 'es' ? 'Mostrar todo' : 'Show full response'}
+        </button>
+      )}
     </div>
   );
 }
@@ -440,8 +457,25 @@ function AssistantMessageBlock({
   const needsDrain = shouldAnimate && !skipped && revealedLen < msg.content.length;
   const contentRef = useRef(msg.content);
   contentRef.current = msg.content;
-  const bundleRef = useRef(bundle);
-  bundleRef.current = bundle;
+  const typingVisibleRef = useRef<boolean>(false);
+
+  const isRevealing =
+    shouldAnimate && !skipped && revealedLen < msg.content.length;
+  const isAnimating = isActiveNetworkStream || isRevealing;
+
+  // Single parse per render (avoids redundant 120fps double-parsing inside rAF)
+  const partialStream = useMemo(() => {
+    if (!isAnimating) return null;
+    const slice = shouldAnimate && !skipped ? msg.content.slice(0, revealedLen) : msg.content;
+    return parsePartialCoachOutput(slice, bundle);
+  }, [isAnimating, shouldAnimate, skipped, msg.content, revealedLen, bundle]);
+
+  typingVisibleRef.current =
+    partialStream?.kind === 'partial' &&
+    (partialStream.data.activeField === 'headline' ||
+      partialStream.data.activeField === 'reply' ||
+      partialStream.data.activeField === 'step' ||
+      partialStream.data.activeField === 'betterPlan');
 
   // Smooth 60fps character drainer with fractional accumulator:
   // - Calm, silky ~110 chars/sec while typing visible prose (headline, reply, captions)
@@ -463,15 +497,7 @@ function AssistantMessageBlock({
 
       setRevealedLen((cur) => {
         if (cur >= fullContent.length) return fullContent.length;
-        const probe = parsePartialCoachOutput(fullContent.slice(0, cur), bundleRef.current);
-        const typingVisibleText =
-          probe.kind === 'partial' &&
-          (probe.data.activeField === 'headline' ||
-            probe.data.activeField === 'reply' ||
-            probe.data.activeField === 'step' ||
-            probe.data.activeField === 'betterPlan');
-
-        const charsPerSec = typingVisibleText ? 110 : 650;
+        const charsPerSec = typingVisibleRef.current ? 110 : 650;
         carryRef.current += (charsPerSec * dt) / 1000;
         const step = Math.floor(carryRef.current);
         if (step <= 0) return cur;
@@ -485,16 +511,6 @@ function AssistantMessageBlock({
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
   }, [needsDrain, shouldAnimate, skipped]);
-
-  const isRevealing =
-    shouldAnimate && !skipped && revealedLen < msg.content.length;
-  const isAnimating = isActiveNetworkStream || isRevealing;
-
-  const partialStream = useMemo(() => {
-    if (!isAnimating) return null;
-    const slice = shouldAnimate && !skipped ? msg.content.slice(0, revealedLen) : msg.content;
-    return parsePartialCoachOutput(slice, bundle);
-  }, [isAnimating, shouldAnimate, skipped, msg.content, revealedLen, bundle]);
 
   return (
     <div className="space-y-2">
@@ -1285,7 +1301,7 @@ export function ReviewPanel({
                     title={t.review.copyPromptTitle}
                   >
                     {copiedPrompt ? (
-                      <Check className="h-3.5 w-3.5" style={{ color: '#81b64c' }} />
+                      <Check className="h-3.5 w-3.5" style={{ color: 'var(--status-ok)' }} />
                     ) : (
                       <Copy className="h-3.5 w-3.5" />
                     )}

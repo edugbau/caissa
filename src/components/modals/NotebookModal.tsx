@@ -12,6 +12,7 @@ import type { MistakeEntry, NotebookSnapshot } from '../../notebook/types';
 import { computePatternStats, isMistakeDueForReview } from '../../notebook/notebookStore';
 import { MoveQualityBadge } from '../board/MoveQualityBadge';
 import { TRANSLATIONS, type Language } from '../../config/i18n';
+import { ModalDialog } from './ModalDialog';
 
 interface NotebookModalProps {
   lang: Language;
@@ -38,6 +39,7 @@ export function NotebookModal({
 }: NotebookModalProps) {
   const t = TRANSLATIONS[lang];
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const patternStats = useMemo(
     () => computePatternStats(notebook.entries),
@@ -57,25 +59,23 @@ export function NotebookModal({
     );
   }, [notebook.entries, selectedTag]);
 
+  const filteredDueEntries = useMemo(
+    () => filteredEntries.filter((e) => isMistakeDueForReview(e)),
+    [filteredEntries]
+  );
+
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t.notebook.title}
-      onClick={onClose}
+    <ModalDialog
+      open={open}
+      onClose={() => {
+        setConfirmDeleteId(null);
+        onClose();
+      }}
+      ariaLabel={t.notebook.title}
+      maxWidthClass="max-w-2xl"
     >
-      <div
-        className="flex max-h-[86vh] w-full max-w-2xl flex-col overflow-hidden shadow-2xl"
-        style={{
-          backgroundColor: 'var(--surface)',
-          border: '1px solid var(--border-strong)',
-          borderRadius: 'var(--radius-lg)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
         {/* Header */}
         <div
           className="flex items-start justify-between gap-3 px-5 py-4"
@@ -139,11 +139,12 @@ export function NotebookModal({
           }}
         >
           <div className="flex flex-wrap items-center gap-2">
-            {notebook.entries.length > 0 && (
+            {filteredEntries.length > 0 && (
               <button
                 type="button"
                 onClick={() => {
-                  const queue = dueEntries.length > 0 ? dueEntries : notebook.entries;
+                  const queue =
+                    filteredDueEntries.length > 0 ? filteredDueEntries : filteredEntries;
                   onClose();
                   onStartDrill(queue);
                 }}
@@ -155,9 +156,9 @@ export function NotebookModal({
                 }}
               >
                 <Play className="h-3.5 w-3.5" />
-                {dueEntries.length > 0
-                  ? t.notebook.drillDueBtn(dueEntries.length)
-                  : t.notebook.drillAllBtn(notebook.entries.length)}
+                {filteredDueEntries.length > 0
+                  ? t.notebook.drillDueBtn(filteredDueEntries.length)
+                  : t.notebook.drillAllBtn(filteredEntries.length)}
               </button>
             )}
             <button
@@ -344,16 +345,44 @@ export function NotebookModal({
                           <Play className="h-3 w-3" />
                           {t.notebook.practiceBtn}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteEntry(entry.id)}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded transition hover:opacity-75"
-                          style={{ color: 'var(--text-muted)' }}
-                          title={t.notebook.deleteTitle}
-                          aria-label={t.notebook.deleteTitle}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {confirmDeleteId === entry.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmDeleteId(null);
+                                onDeleteEntry(entry.id);
+                              }}
+                              className="px-2 py-1 text-xs font-semibold transition hover:opacity-90"
+                              style={{
+                                backgroundColor: 'var(--status-error-bg)',
+                                color: 'var(--status-error-fg)',
+                                borderRadius: 'var(--radius)',
+                              }}
+                            >
+                              {lang === 'es' ? 'Borrar' : 'Delete'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="px-1.5 py-1 text-xs transition hover:opacity-75"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              {t.settingsModal.cancel}
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(entry.id)}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded transition hover:opacity-75"
+                            style={{ color: 'var(--text-muted)' }}
+                            title={t.notebook.deleteTitle}
+                            aria-label={t.notebook.deleteTitle}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -362,7 +391,6 @@ export function NotebookModal({
             </>
           )}
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

@@ -18,6 +18,7 @@ import {
 } from '../../engine/lichess';
 import { loadSavedLichessUsername, saveLichessUsername } from '../../config/storage';
 import { TRANSLATIONS, type Language } from '../../config/i18n';
+import { ModalDialog } from './ModalDialog';
 
 interface ImportModalProps {
   lang: Language;
@@ -69,7 +70,13 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
       onGameLoaded(game, orient);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error cargando la partida.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : lang === 'es'
+            ? 'Error cargando la partida.'
+            : 'Failed to load game.'
+      );
     } finally {
       setLoadingGameId(null);
     }
@@ -85,7 +92,13 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
       onGameLoaded(game, orient);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error importando URL de Lichess.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : lang === 'es'
+            ? 'Error importando URL de Lichess.'
+            : 'Failed to import Lichess URL.'
+      );
     } finally {
       setLoading(false);
     }
@@ -99,7 +112,7 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
       onGameLoaded(game, 'white');
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'PGN inválido.');
+      setError(err instanceof Error ? err.message : t.errors.invalidPgn);
     }
   };
 
@@ -109,39 +122,29 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
-      onClick={onClose}
+    <ModalDialog
+      open={open}
+      onClose={onClose}
+      ariaLabelledBy="import-modal-title"
+      maxWidthClass="max-w-xl"
     >
       <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="import-modal-title"
-        className="flex max-h-[86vh] w-full max-w-xl flex-col overflow-hidden shadow-2xl"
-        style={{
-          backgroundColor: 'var(--surface)',
-          border: '1px solid var(--border-strong)',
-          borderRadius: 'var(--radius-lg)',
-          color: 'var(--text)',
-        }}
-        onClick={(e) => e.stopPropagation()}
+        className="flex items-center justify-between px-5 py-4"
+        style={{ borderBottom: '1px solid var(--border)' }}
       >
-        <div
-          className="flex items-center justify-between px-5 py-4"
-          style={{ borderBottom: '1px solid var(--border)' }}
+        <h2 id="import-modal-title" className="font-display text-xl font-semibold">
+          {t.importModal.title}
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t.settingsModal.cancel}
+          className="inline-flex h-8 w-8 items-center justify-center rounded transition hover:opacity-70"
+          style={{ color: 'var(--text-muted)' }}
         >
-          <h2 id="import-modal-title" className="font-display text-xl font-semibold">
-            {t.importModal.title}
-          </h2>
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            className="inline-flex h-8 w-8 items-center justify-center rounded transition hover:opacity-70"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+          <X className="h-4 w-4" />
+        </button>
+      </div>
 
         <div
           role="tablist"
@@ -256,7 +259,7 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
                         {g.hasAnalysis && (
                           <CheckCircle2
                             className="h-3.5 w-3.5"
-                            style={{ color: '#81b64c' }}
+                            style={{ color: 'var(--status-ok)' }}
                           />
                         )}
                         {loadingGameId === g.id && (
@@ -365,7 +368,6 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

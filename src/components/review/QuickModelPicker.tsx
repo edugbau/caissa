@@ -136,7 +136,7 @@ export function QuickModelPicker({
         <div
           role="menu"
           aria-label={t.review.quickModelTitle}
-          className="absolute bottom-full left-0 z-40 mb-2 w-68 overflow-hidden shadow-2xl"
+          className="absolute bottom-full left-0 z-40 mb-2 w-68 max-w-[calc(100vw-32px)] overflow-hidden shadow-2xl"
           style={{
             backgroundColor: 'var(--surface)',
             border: '1px solid var(--border-strong)',

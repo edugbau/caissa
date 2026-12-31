@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { ChevronRight, KeyRound } from 'lucide-react';
 import type { AnalysisPreferences } from '../../config/preferences';
 import { THEME_ORDER, THEMES, type ThemeId } from '../../config/themes';
@@ -7,6 +7,8 @@ import { TRANSLATIONS, type Language } from '../../config/i18n';
 interface SettingsPopoverProps {
   open: boolean;
   onClose: () => void;
+  /** Parent wrapper ref that includes both the trigger button and the popover */
+  containerRef?: RefObject<HTMLDivElement | null>;
   lang: Language;
   onLanguageChange: (lang: Language) => void;
   theme: ThemeId;
@@ -55,6 +57,7 @@ function ToggleRow({
 }
 
 function SliderRow({
+  id,
   label,
   value,
   valueLabel,
@@ -62,6 +65,7 @@ function SliderRow({
   max,
   onChange,
 }: {
+  id: string;
   label: string;
   value: number;
   valueLabel: string;
@@ -72,13 +76,13 @@ function SliderRow({
   return (
     <div className="space-y-1.5 py-1.5">
       <div className="flex items-center justify-between text-sm">
-        <label htmlFor={`slider-${label}`}>{label}</label>
+        <label htmlFor={id}>{label}</label>
         <span className="font-mono-num text-xs font-semibold" style={{ color: 'var(--highlight)' }}>
           {valueLabel}
         </span>
       </div>
       <input
-        id={`slider-${label}`}
+        id={id}
         type="range"
         min={min}
         max={max}
@@ -99,6 +103,7 @@ function SliderRow({
 export function SettingsPopover({
   open,
   onClose,
+  containerRef,
   lang,
   onLanguageChange,
   theme,
@@ -114,12 +119,16 @@ export function SettingsPopover({
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
+      const boundary = containerRef?.current ?? ref.current;
+      if (boundary && !boundary.contains(e.target as Node)) {
         onClose();
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
     };
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -127,7 +136,7 @@ export function SettingsPopover({
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, onClose]);
+  }, [open, onClose, containerRef]);
 
   if (!open) return null;
 
@@ -251,6 +260,7 @@ export function SettingsPopover({
           />
 
           <SliderRow
+            id="caissa-slider-arrows"
             label={t.popover.arrowsLabel}
             value={prefs.arrowCount}
             valueLabel={prefs.arrowCount === 0 ? t.popover.arrowsOff : String(prefs.arrowCount)}
@@ -266,6 +276,7 @@ export function SettingsPopover({
           />
 
           <SliderRow
+            id="caissa-slider-multipv"
             label={t.popover.multiPvLabel}
             value={prefs.multiPv}
             valueLabel={String(prefs.multiPv)}
@@ -280,6 +291,7 @@ export function SettingsPopover({
           />
 
           <SliderRow
+            id="caissa-slider-depth"
             label={t.popover.depthLabel}
             value={prefs.engineDepth}
             valueLabel={`d${prefs.engineDepth}`}
