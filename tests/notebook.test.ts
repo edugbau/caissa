@@ -19,11 +19,36 @@ import {
 import { parsePgnToGameData, SAMPLE_CLUB_GAME_PGN } from '../src/engine/lichess';
 import type { AnalyzedMove } from '../src/types/chess';
 
-function createMockReq(method: string, url: string, body?: unknown): IncomingMessage {
+function createMockReq(
+  method: string,
+  url: string,
+  body?: unknown,
+  opts: {
+    remoteAddress?: string;
+    headers?: Record<string, string>;
+    rawBody?: string;
+  } = {}
+): IncomingMessage {
   const emitter = new EventEmitter() as IncomingMessage;
   emitter.method = method;
   emitter.url = url;
-  if (body !== undefined) {
+  emitter.headers = {
+    host: '127.0.0.1:5173',
+    ...(body !== undefined || opts.rawBody !== undefined
+      ? { 'content-type': 'application/json' }
+      : {}),
+    ...(opts.headers ?? {}),
+  };
+  (emitter as unknown as { socket: { remoteAddress: string } }).socket = {
+    remoteAddress: opts.remoteAddress ?? '127.0.0.1',
+  };
+  (emitter as unknown as { destroy: () => void }).destroy = () => {};
+  if (opts.rawBody !== undefined) {
+    queueMicrotask(() => {
+      emitter.emit('data', Buffer.from(opts.rawBody!, 'utf8'));
+      emitter.emit('end');
+    });
+  } else if (body !== undefined) {
     queueMicrotask(() => {
       emitter.emit('data', Buffer.from(JSON.stringify(body), 'utf8'));
       emitter.emit('end');
@@ -217,5 +242,57 @@ describe('Local Mistake & Pattern Notebook (filesystem plugin + analytics + memo
     const memEs = buildPlayerPatternMemory([currentEntry, pastEntry1, pastEntry2], game, move, 'es');
     expect(memEs).toContain('PATRONES RECURRENTES DEL JUGADOR');
     expect(memEs).toContain('Weak f7 (2x');
+  });
+
+  it('rejects non-loopback requests, malformed percent-encoding, YAML injection, and oversize bodies', async () => {
+    const handlers = createNotebookHandlers({ baseDir: tmpDir });
+
+    // Non-loopback client -> 403
+    const lanRes = createMockRes();
+    handlers.handleRequest(
+      createMockReq('GET', '/', undefined, { remoteAddress: '10.0.0.99' }),
+      lanRes.res,
+      () => {}
+    );
+    expect((await lanRes.done).status).toBe(403);
+
+    // Malformed % in DELETE URL -> 400 (no uncaught URIError)
+    const badUriRes = createMockRes();
+    handlers.handleRequest(createMockReq('DELETE', '/entries/%E0%A4%A'), badUriRes.res, () => {});
+    expect((await badUriRes.done).status).toBe(400);
+
+    // Oversize body -> 413
+    const bigRes = createMockRes();
+    handlers.handleRequest(
+      createMockReq('POST', '/entries', undefined, { rawBody: 'a'.repeat(270_000) }),
+      bigRes.res,
+      () => {}
+    );
+    expect((await bigRes.done).status).toBe(413);
+
+    // Sparse entry missing tags/winProbLoss is safely sanitized and YAML-escaped without crashing
+    const postRes = createMockRes();
+    handlers.handleRequest(
+      createMockReq('POST', '/entries', {
+        entry: {
+          id: 'sparse-1',
+          fenBefore: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
+          bestMoveUci: 'e7e5',
+          playedSan: 'a6',
+          bestMoveSan: 'e5',
+          phase: 'opening\ninjected: true',
+          quality: 'blunder\nfoo: bar',
+        },
+      }),
+      postRes.res,
+      () => {}
+    );
+    const out = await postRes.done;
+    expect(out.status).toBe(200);
+    const parsed = JSON.parse(out.body);
+    const saved = parsed.entries.find((e: { id: string }) => e.id === 'sparse-1');
+    expect(saved.phase).toBe('middlegame'); // invalid enum coerced safely
+    expect(saved.quality).toBe('mistake');
+    expect(Array.isArray(saved.tags)).toBe(true);
   });
 });

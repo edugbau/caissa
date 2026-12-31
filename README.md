@@ -7,7 +7,7 @@ Chess game review with local Stockfish 19 (WASM) and an AI coach connected to yo
 ![Stockfish 19 WASM](https://img.shields.io/badge/Engine-Stockfish_19_NNUE_(WASM)-1f5c3a?style=flat-square)
 ![WCAG 2.1 AA](https://img.shields.io/badge/Accessibility-WCAG_2.1_AA-2563a6?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178c6?style=flat-square)
-![Tests](https://img.shields.io/badge/Tests-46_Passing-166534?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-50_Passing-166534?style=flat-square)
 ![License: MIT](https://img.shields.io/badge/License-MIT-524f48?style=flat-square)
 
 <br />
@@ -73,7 +73,7 @@ npm run dev
 
 The `postinstall` script copies `stockfish-19-lite-single.js` and `stockfish-19-lite-single.wasm` from `node_modules/stockfish` into `public/stockfish/`.
 
-Open `http://localhost:5173`. Vite listens on `0.0.0.0` by default, so you can also open `http://<your-lan-ip>:5173` from a phone or tablet on the same network.
+Open `http://127.0.0.1:5173`. By default Vite binds to loopback (`127.0.0.1`) and locks `/api/local-cli/*` and `/api/notebook/*` to local same-origin requests so your host CLIs and notebook are never exposed to other devices on your network. To opt in on a trusted LAN (for example from a tablet on the same Wi-Fi), start with `CAISSA_HOST=0.0.0.0 CAISSA_ALLOW_LAN_API=1 npm run dev`.
 
 ## Connecting an AI model
 
@@ -117,7 +117,7 @@ Click **Copy prompt** on any move. cAIssa finishes Stockfish analysis on that po
 
 ```bash
 npm run typecheck   # TypeScript strict check across src/, server/, and tests/
-npm test            # 46 Vitest tests (engine, streaming JSON coach & tool loop, notation hover, knight arrows, local notebook, mocked providers, mock CLIs, WCAG 2.1 AA)
+npm test            # 50 Vitest tests (engine & worker recovery, streaming JSON coach & tool loop, EN/ES notation hover, knight arrows, local notebook & security guards, mocked providers, mock CLIs, WCAG 2.1 AA)
 npm run build       # Production Vite bundle
 ```
 

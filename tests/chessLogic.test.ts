@@ -11,7 +11,8 @@ import {
   SAMPLE_CLUB_GAME_PGN,
   SAMPLE_OPERA_GAME_PGN,
 } from '../src/engine/lichess';
-import { formatPvWithNumbers, parseUciInfoLine } from '../src/engine/stockfish';
+import { formatPvWithNumbers, parseUciInfoLine, StockfishEngine } from '../src/engine/stockfish';
+import { parsePartialCoachOutput } from '../src/ai/coachSchema';
 import { Chess } from 'chess.js';
 import { buildCoachContextText, extractBoardFacts, findHangingPieces } from '../src/engine/boardFacts';
 import { detectLanguageFromList } from '../src/config/i18n';
@@ -238,6 +239,90 @@ describe('Lichess-style synced board arrows', () => {
     // Standalone square -> square pulse only (never invents a pawn arrow)
     const sqHover = resolveHoveredNotation('square', 'f7', fenAfterNxe4);
     expect(sqHover).toEqual({ square: 'f7', label: 'f7' });
+
+    // Spanish piece notation (`8.Axb4`, `Axf7+`) resolves cleanly to real board arrows!
+    const esTokens = tokenizeChessProse('Tras 8.Axb4 y Axf7+, la dama salta a b3.');
+    expect(esTokens.filter((t) => t.type !== 'text')).toEqual([
+      { type: 'move', text: '8.Axb4' },
+      { type: 'move', text: 'Axf7+' },
+      { type: 'square', text: 'b3' },
+    ]);
+    expect(resolveHoveredNotation('move', '8.Axb4', fenAfterNxe4)).toEqual({
+      square: 'b4',
+      from: 'd2',
+      to: 'b4',
+      label: 'Axb4',
+    });
+    expect(resolveHoveredNotation('move', 'Axf7+', fenAfterNxe4)).toEqual({
+      square: 'f7',
+      from: 'c4',
+      to: 'f7',
+      label: 'Axf7+',
+    });
+  });
+
+  it('decodes \\uXXXX escapes cleanly during progressive partial JSON streaming', () => {
+    const partial = parsePartialCoachOutput('{"headline":"Pe\\u00f3n colgado en e4', {});
+    expect(partial.kind).toBe('partial');
+    if (partial.kind === 'partial') {
+      expect(partial.data.headline).toBe('Peón colgado en e4');
+    }
+  });
+
+  it('recovers StockfishEngine cleanly after init failure and resets MultiPV after terminate()', async () => {
+    let attempts = 0;
+    const sentCommands: string[] = [];
+
+    class FakeWorker {
+      private listeners = new Map<string, Set<(ev: unknown) => void>>();
+      addEventListener(type: string, fn: (ev: unknown) => void) {
+        if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+        this.listeners.get(type)!.add(fn);
+      }
+      removeEventListener(type: string, fn: (ev: unknown) => void) {
+        this.listeners.get(type)?.delete(fn);
+      }
+      emit(type: string, ev: unknown) {
+        for (const fn of Array.from(this.listeners.get(type) ?? [])) fn(ev);
+      }
+      postMessage(cmd: string) {
+        sentCommands.push(cmd);
+        queueMicrotask(() => {
+          if (cmd === 'uci') this.emit('message', { data: 'uciok' });
+          else if (cmd === 'isready') this.emit('message', { data: 'readyok' });
+          else if (cmd.startsWith('go ')) {
+            this.emit('message', {
+              data: 'info depth 10 multipv 1 score cp 25 pv e2e4 e7e5\nbestmove e2e4',
+            });
+          }
+        });
+      }
+      terminate() {}
+    }
+
+    const engine = new StockfishEngine(() => {
+      attempts += 1;
+      if (attempts === 1) throw new Error('Simulated WASM load failure');
+      return new FakeWorker() as unknown as Worker;
+    });
+
+    const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+
+    // 1. First call fails to construct worker -> must NOT permanently poison readyPromise
+    await expect(engine.analyzePosition(startFen, { multipv: 3, depth: 10 })).rejects.toThrow(
+      'Simulated WASM load failure'
+    );
+
+    // 2. Second call spawns a fresh worker and sets MultiPV=3
+    const lines = await engine.analyzePosition(startFen, { multipv: 3, depth: 10 });
+    expect(lines[0].pvSan[0]).toBe('e4');
+    expect(sentCommands.filter((c) => c === 'setoption name MultiPV value 3')).toHaveLength(1);
+
+    // 3. terminate() resets currentMultiPv so next worker re-sends MultiPV=3
+    engine.terminate();
+    const lines2 = await engine.analyzePosition(startFen, { multipv: 3, depth: 10 });
+    expect(lines2[0].pvSan[0]).toBe('e4');
+    expect(sentCommands.filter((c) => c === 'setoption name MultiPV value 3')).toHaveLength(2);
   });
 });
 

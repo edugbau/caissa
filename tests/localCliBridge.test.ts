@@ -11,10 +11,34 @@ import {
   type LocalCliId,
 } from '../server/localCliPlugin';
 
-function createMockReq(method: string, body?: unknown): IncomingMessage {
+function createMockReq(
+  method: string,
+  body?: unknown,
+  opts: {
+    remoteAddress?: string;
+    headers?: Record<string, string>;
+    rawBody?: string;
+  } = {}
+): IncomingMessage {
   const emitter = new EventEmitter() as IncomingMessage;
   emitter.method = method;
-  if (body !== undefined) {
+  emitter.headers = {
+    host: '127.0.0.1:5173',
+    ...(body !== undefined || opts.rawBody !== undefined
+      ? { 'content-type': 'application/json' }
+      : {}),
+    ...(opts.headers ?? {}),
+  };
+  (emitter as unknown as { socket: { remoteAddress: string } }).socket = {
+    remoteAddress: opts.remoteAddress ?? '127.0.0.1',
+  };
+  (emitter as unknown as { destroy: () => void }).destroy = () => {};
+  if (opts.rawBody !== undefined) {
+    queueMicrotask(() => {
+      emitter.emit('data', Buffer.from(opts.rawBody!, 'utf8'));
+      emitter.emit('end');
+    });
+  } else if (body !== undefined) {
     queueMicrotask(() => {
       emitter.emit('data', Buffer.from(JSON.stringify(body), 'utf8'));
       emitter.emit('end');
@@ -290,5 +314,74 @@ process.stdin.on('end', () => {
       expect(inv.args).not.toContain('--model');
       expect(inv.args).not.toContain('-m');
     }
+  });
+
+  it('blocks non-loopback LAN clients, cross-site CSRF, non-JSON Content-Type, flag-injected models, and oversize bodies', async () => {
+    const handlers = createLocalCliHandlers({
+      resolveBinary: (cli: LocalCliId) => (cli === 'agy' ? mockAgyPath : null),
+    });
+
+    // 1. Non-loopback remoteAddress -> 403
+    const lanRes = createMockRes();
+    await handlers.handleStatus(
+      createMockReq('GET', undefined, { remoteAddress: '192.168.1.42' }),
+      lanRes.res,
+      () => {}
+    );
+    expect((await lanRes.done).status).toBe(403);
+
+    // 2. Cross-site Sec-Fetch-Site -> 403
+    const csrfRes = createMockRes();
+    handlers.handleChat(
+      createMockReq(
+        'POST',
+        { cli: 'agy', model: 'default', messages: [{ role: 'user', content: 'hi' }] },
+        { headers: { 'sec-fetch-site': 'cross-site' } }
+      ),
+      csrfRes.res,
+      () => {}
+    );
+    expect((await csrfRes.done).status).toBe(403);
+
+    // 3. text/plain Content-Type (simple CORS CSRF bypass attempt) -> 415
+    const mimeRes = createMockRes();
+    handlers.handleChat(
+      createMockReq(
+        'POST',
+        { cli: 'agy', model: 'default', messages: [{ role: 'user', content: 'hi' }] },
+        { headers: { 'content-type': 'text/plain' } }
+      ),
+      mimeRes.res,
+      () => {}
+    );
+    expect((await mimeRes.done).status).toBe(415);
+
+    // 4. Flag-injected model starting with '-' -> 400
+    const flagRes = createMockRes();
+    handlers.handleChat(
+      createMockReq('POST', {
+        cli: 'agy',
+        model: '--dangerously-skip-permissions',
+        messages: [{ role: 'user', content: 'hi' }],
+      }),
+      flagRes.res,
+      () => {}
+    );
+    expect((await flagRes.done).status).toBe(400);
+
+    // 5. Oversize request body (>512 KB) -> 413
+    const bigRes = createMockRes();
+    handlers.handleChat(
+      createMockReq('POST', undefined, { rawBody: 'x'.repeat(520_000) }),
+      bigRes.res,
+      () => {}
+    );
+    expect((await bigRes.done).status).toBe(413);
+
+    // 6. Status never leaks raw host binary path
+    const statusRes = createMockRes();
+    await handlers.handleStatus(createMockReq('GET'), statusRes.res, () => {});
+    const statusJson = JSON.parse((await statusRes.done).body);
+    expect(statusJson.clis.agy.path).toBeUndefined();
   });
 });
