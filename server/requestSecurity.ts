@@ -215,6 +215,7 @@ export function buildSafeCliEnv(pathList: string): NodeJS.ProcessEnv {
     'GEMINI_CLI_HOME',
     'ANTIGRAVITY_HOME',
     'AGY_HOME',
+    'AGY_CLI_FORCE_FILE_TOKEN_STORAGE',
     'GOOGLE_APPLICATION_CREDENTIALS',
   ]);
 
