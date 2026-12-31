@@ -1,8 +1,24 @@
-import moveUrl from '../assets/sounds/move.mp3';
-import captureUrl from '../assets/sounds/capture.mp3';
-import checkUrl from '../assets/sounds/check.mp3';
-import confirmationUrl from '../assets/sounds/confirmation.mp3';
-import errorUrl from '../assets/sounds/error.mp3';
+import lispMoveUrl from '../assets/sounds/lisp/move.mp3';
+import lispCaptureUrl from '../assets/sounds/lisp/capture.mp3';
+import lispCheckUrl from '../assets/sounds/lisp/check.mp3';
+import lispConfirmationUrl from '../assets/sounds/lisp/confirmation.mp3';
+import lispErrorUrl from '../assets/sounds/lisp/error.mp3';
+
+import pianoMoveUrl from '../assets/sounds/piano/move.mp3';
+import pianoCaptureUrl from '../assets/sounds/piano/capture.mp3';
+import pianoCheckUrl from '../assets/sounds/piano/check.mp3';
+
+import sfxMoveUrl from '../assets/sounds/sfx/move.mp3';
+import sfxCaptureUrl from '../assets/sounds/sfx/capture.mp3';
+import sfxCheckUrl from '../assets/sounds/sfx/check.mp3';
+
+import woodMoveUrl from '../assets/sounds/wood/move.mp3';
+import woodCaptureUrl from '../assets/sounds/wood/capture.mp3';
+import woodCheckUrl from '../assets/sounds/wood/check.mp3';
+
+export type SoundPackId = 'lisp' | 'piano' | 'sfx' | 'wood';
+
+export const SOUND_PACK_ORDER: SoundPackId[] = ['lisp', 'piano', 'sfx', 'wood'];
 
 export type ChessSoundKind =
   | 'move'
@@ -14,34 +30,69 @@ export type ChessSoundKind =
 
 type SampleKey = 'move' | 'capture' | 'check' | 'confirmation' | 'error';
 
-const SAMPLE_URLS: Record<SampleKey, string> = {
-  move: moveUrl,
-  capture: captureUrl,
-  check: checkUrl,
-  confirmation: confirmationUrl,
-  error: errorUrl,
+const PACK_URLS: Record<SoundPackId, Record<SampleKey, string>> = {
+  lisp: {
+    move: lispMoveUrl,
+    capture: lispCaptureUrl,
+    check: lispCheckUrl,
+    confirmation: lispConfirmationUrl,
+    error: lispErrorUrl,
+  },
+  piano: {
+    move: pianoMoveUrl,
+    capture: pianoCaptureUrl,
+    check: pianoCheckUrl,
+    confirmation: lispConfirmationUrl,
+    error: lispErrorUrl,
+  },
+  sfx: {
+    move: sfxMoveUrl,
+    capture: sfxCaptureUrl,
+    check: sfxCheckUrl,
+    confirmation: lispConfirmationUrl,
+    error: lispErrorUrl,
+  },
+  wood: {
+    move: woodMoveUrl,
+    capture: woodCaptureUrl,
+    check: woodCheckUrl,
+    confirmation: lispConfirmationUrl,
+    error: lispErrorUrl,
+  },
 };
 
 export const DEFAULT_SOUND_VOLUME = 50;
+export const DEFAULT_SOUND_PACK: SoundPackId = 'lisp';
 
 let masterVolume = DEFAULT_SOUND_VOLUME / 100;
+let activePack: SoundPackId = DEFAULT_SOUND_PACK;
 
 let audioCtx: AudioContext | null = null;
 let masterGain: GainNode | null = null;
-const decodedBuffers: Partial<Record<SampleKey, AudioBuffer>> = {};
-const rawArrayBuffers: Partial<Record<SampleKey, ArrayBuffer>> = {};
-let preloadStarted = false;
+const decodedByUrl = new Map<string, AudioBuffer>();
+const rawByUrl = new Map<string, ArrayBuffer>();
+const preloadedPacks = new Set<SoundPackId>();
 let unlockListenersAttached = false;
 
 /**
  * Set master chess sound volume (0..100 percentage).
  */
 export function setChessSoundVolume(percent: number): void {
-  const clamped = Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : DEFAULT_SOUND_VOLUME;
+  const clamped = Number.isFinite(percent)
+    ? Math.max(0, Math.min(100, percent))
+    : DEFAULT_SOUND_VOLUME;
   masterVolume = clamped / 100;
   if (audioCtx && masterGain) {
     masterGain.gain.setValueAtTime(masterVolume, audioCtx.currentTime);
   }
+}
+
+/**
+ * Switch the active open-source chess sound pack and eagerly preload its samples.
+ */
+export function setChessSoundPack(pack: SoundPackId): void {
+  activePack = pack in PACK_URLS ? pack : DEFAULT_SOUND_PACK;
+  preloadPack(activePack);
 }
 
 function getAudioContext(): AudioContext | null {
@@ -59,31 +110,33 @@ function getAudioContext(): AudioContext | null {
   return audioCtx;
 }
 
-async function decodeSample(ctx: AudioContext, key: SampleKey): Promise<AudioBuffer | null> {
-  if (decodedBuffers[key]) return decodedBuffers[key]!;
+async function decodeUrl(ctx: AudioContext, url: string): Promise<AudioBuffer | null> {
+  const cached = decodedByUrl.get(url);
+  if (cached) return cached;
   try {
-    let raw = rawArrayBuffers[key];
+    let raw = rawByUrl.get(url);
     if (!raw) {
-      const res = await fetch(SAMPLE_URLS[key]);
+      const res = await fetch(url);
       if (!res.ok) return null;
       raw = await res.arrayBuffer();
-      rawArrayBuffers[key] = raw;
+      rawByUrl.set(url, raw);
     }
     const decoded = await ctx.decodeAudioData(raw.slice(0));
-    decodedBuffers[key] = decoded;
+    decodedByUrl.set(url, decoded);
     return decoded;
   } catch {
     return null;
   }
 }
 
-function preloadSamples(): void {
-  if (preloadStarted || typeof window === 'undefined') return;
-  preloadStarted = true;
+function preloadPack(pack: SoundPackId): void {
+  if (preloadedPacks.has(pack) || typeof window === 'undefined') return;
   const ctx = getAudioContext();
   if (!ctx) return;
-  for (const key of Object.keys(SAMPLE_URLS) as SampleKey[]) {
-    void decodeSample(ctx, key);
+  preloadedPacks.add(pack);
+  const urls = PACK_URLS[pack];
+  for (const key of Object.keys(urls) as SampleKey[]) {
+    void decodeUrl(ctx, urls[key]);
   }
 }
 
@@ -93,7 +146,7 @@ function attachUnlockListeners(): void {
 
   const unlock = () => {
     const ctx = getAudioContext();
-    preloadSamples();
+    preloadPack(activePack);
     if (ctx && ctx.state === 'suspended') {
       void ctx.resume();
     }
@@ -131,10 +184,10 @@ function playBuffer(
   src.start(startTime);
 }
 
-function playHtmlFallback(key: SampleKey, volume = 1): void {
+function playHtmlFallback(url: string, volume = 1): void {
   if (typeof Audio === 'undefined' || masterVolume <= 0) return;
   try {
-    const el = new Audio(SAMPLE_URLS[key]);
+    const el = new Audio(url);
     el.volume = Math.max(0, Math.min(1, volume * masterVolume));
     void el.play().catch(() => {
       // Ignore autoplay blocks prior to user gesture
@@ -144,19 +197,21 @@ function playHtmlFallback(key: SampleKey, volume = 1): void {
   }
 }
 
-function scheduleSound(ctx: AudioContext, kind: ChessSoundKind): void {
+function scheduleSound(ctx: AudioContext, kind: ChessSoundKind, pack: SoundPackId): void {
+  const urls = PACK_URLS[pack];
   const playOrLoad = (key: SampleKey, opts: { delay?: number; gain?: number } = {}) => {
-    const existing = decodedBuffers[key];
+    const url = urls[key];
+    const existing = decodedByUrl.get(url);
     if (existing) {
       playBuffer(ctx, existing, opts);
       return;
     }
-    void decodeSample(ctx, key);
+    void decodeUrl(ctx, url);
     if (!opts.delay) {
-      playHtmlFallback(key, opts.gain ?? 1);
+      playHtmlFallback(url, opts.gain ?? 1);
     } else {
       window.setTimeout(
-        () => playHtmlFallback(key, opts.gain ?? 1),
+        () => playHtmlFallback(url, opts.gain ?? 1),
         Math.round(opts.delay * 1000)
       );
     }
@@ -191,13 +246,14 @@ function scheduleSound(ctx: AudioContext, kind: ChessSoundKind): void {
 }
 
 /**
- * Official Lichess "Lisp" sound pack (CC BY-NC-SA 4.0 by EdinburghCollective).
- * Preloaded into Web Audio AudioBuffers for zero-latency polyphonic playback with HTMLAudio fallback.
+ * Open-source multi-pack chess sound engine (Lichess Lisp, Piano, Classic SFX, and CC0 Wood).
+ * Lazily preloads only the active pack into Web Audio AudioBuffers with HTMLAudio fallback.
  */
-export function playChessSound(kind: ChessSoundKind): void {
+export function playChessSound(kind: ChessSoundKind, packOverride?: SoundPackId): void {
   if (masterVolume <= 0) return;
+  const pack = packOverride && packOverride in PACK_URLS ? packOverride : activePack;
   const ctx = getAudioContext();
-  preloadSamples();
+  preloadPack(pack);
   if (!ctx) {
     const key: SampleKey =
       kind === 'capture'
@@ -209,19 +265,19 @@ export function playChessSound(kind: ChessSoundKind): void {
             : kind === 'blunder'
               ? 'error'
               : 'move';
-    playHtmlFallback(key);
+    playHtmlFallback(PACK_URLS[pack][key]);
     return;
   }
 
   if (ctx.state === 'suspended') {
     void ctx
       .resume()
-      .then(() => scheduleSound(ctx, kind))
+      .then(() => scheduleSound(ctx, kind, pack))
       .catch(() => {
-        playHtmlFallback(kind === 'capture' ? 'capture' : 'move');
+        playHtmlFallback(PACK_URLS[pack][kind === 'capture' ? 'capture' : 'move']);
       });
     return;
   }
 
-  scheduleSound(ctx, kind);
+  scheduleSound(ctx, kind, pack);
 }

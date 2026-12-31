@@ -86,6 +86,8 @@ export interface TranslationDict {
     badgesToggle: string;
     coordinatesToggle: string;
     soundsToggle: string;
+    soundPackLabel: string;
+    soundPackOptions: Record<'lisp' | 'piano' | 'sfx' | 'wood', string>;
     soundVolumeLabel: string;
     highlightStyleLabel: string;
     highlightStyleOptions: Record<'tint' | 'ring' | 'corners', string>;
@@ -301,6 +303,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       badgesToggle: 'Move quality badges',
       coordinatesToggle: 'Coordinates',
       soundsToggle: 'Move sounds',
+      soundPackLabel: 'Sound pack',
+      soundPackOptions: { lisp: 'Lisp', piano: 'Piano', sfx: 'Classic SFX', wood: 'Wood' },
       soundVolumeLabel: 'Sound volume',
       highlightStyleLabel: 'Square highlights',
       highlightStyleOptions: { tint: 'Soft tint', ring: 'Ring', corners: 'Corners' },
@@ -568,6 +572,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       badgesToggle: 'Insignias de jugada',
       coordinatesToggle: 'Coordenadas',
       soundsToggle: 'Sonidos',
+      soundPackLabel: 'Pack de sonido',
+      soundPackOptions: { lisp: 'Lisp', piano: 'Piano', sfx: 'SFX clásico', wood: 'Madera' },
       soundVolumeLabel: 'Volumen',
       highlightStyleLabel: 'Resaltado de casillas',
       highlightStyleOptions: { tint: 'Suave', ring: 'Anillo', corners: 'Esquinas' },

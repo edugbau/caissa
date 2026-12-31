@@ -106,7 +106,7 @@ import {
   saveWatchProfile,
   type WatchProfile,
 } from './config/watchProfile';
-import { playChessSound, setChessSoundVolume } from './config/sounds';
+import { playChessSound, setChessSoundPack, setChessSoundVolume } from './config/sounds';
 import { LatestGamePopover } from './components/header/LatestGamePopover';
 import {
   ChessBoardPanel,
@@ -226,6 +226,7 @@ export function App() {
   const [prefs, setPrefs] = useState<AnalysisPreferences>(() => {
     const initialPrefs = loadAnalysisPrefs();
     applyReadingPrefsToDocument(initialPrefs);
+    setChessSoundPack(initialPrefs.soundPack);
     setChessSoundVolume(initialPrefs.soundVolume);
     return initialPrefs;
   });
@@ -418,6 +419,7 @@ export function App() {
   const handlePrefsChange = useCallback((next: AnalysisPreferences) => {
     setPrefs(next);
     applyReadingPrefsToDocument(next);
+    setChessSoundPack(next.soundPack);
     setChessSoundVolume(next.soundVolume);
     saveAnalysisPrefs(next);
   }, []);

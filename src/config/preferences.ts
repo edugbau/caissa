@@ -1,4 +1,5 @@
 import type { NotationStyle } from '../engine/notation';
+import type { SoundPackId } from './sounds';
 
 export type TextScaleOption = 'normal' | 'large' | 'xlarge';
 export type CoachFontOption = 'editorial' | 'sans';
@@ -20,6 +21,8 @@ export interface AnalysisPreferences {
   showCoordinates: boolean;
   showQualityBadges: boolean;
   soundEnabled: boolean;
+  /** Open-source sound pack ('lisp' | 'piano' | 'sfx' | 'wood') */
+  soundPack: SoundPackId;
   /** Master chess sound volume percentage (0..100) */
   soundVolume: number;
   /** Board highlight style for coach target squares */
@@ -51,6 +54,7 @@ export const DEFAULT_ANALYSIS_PREFS: AnalysisPreferences = {
   showCoordinates: true,
   showQualityBadges: true,
   soundEnabled: true,
+  soundPack: 'lisp',
   soundVolume: 50,
   highlightStyle: 'tint',
   textScale: 'normal',
@@ -82,6 +86,12 @@ export function loadAnalysisPrefs(): AnalysisPreferences {
         ? parsed.highlightStyle
         : 'tint';
     const coachMode: CoachModeOption = parsed.coachMode === 'socratic' ? 'socratic' : 'direct';
+    const soundPack: SoundPackId =
+      parsed.soundPack === 'piano' ||
+      parsed.soundPack === 'sfx' ||
+      parsed.soundPack === 'wood'
+        ? parsed.soundPack
+        : 'lisp';
     return {
       engineEnabled:
         typeof parsed.engineEnabled === 'boolean'
@@ -107,6 +117,7 @@ export function loadAnalysisPrefs(): AnalysisPreferences {
         typeof parsed.soundEnabled === 'boolean'
           ? parsed.soundEnabled
           : DEFAULT_ANALYSIS_PREFS.soundEnabled,
+      soundPack,
       soundVolume: clampInt(parsed.soundVolume, 0, 100, DEFAULT_ANALYSIS_PREFS.soundVolume),
       highlightStyle,
       textScale,
