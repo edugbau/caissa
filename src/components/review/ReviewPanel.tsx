@@ -3,6 +3,10 @@ import {
   AlertCircle,
   Check,
   Copy,
+  Eye,
+  Lightbulb,
+  Play,
+  RotateCcw,
   Send,
   Settings2,
   SlidersHorizontal,
@@ -27,6 +31,15 @@ import {
 } from '../../engine/classification';
 import { extractBoardFacts } from '../../engine/boardFacts';
 import { validateAIConfig } from '../../ai/aiCoach';
+import {
+  buildVerifiedLineBundle,
+  formatStepMovesLabel,
+  type BoardAnnotationArrow,
+  type BoardAnnotationSquare,
+  type CoachStep,
+  type StructuredCoachResponse,
+  type VerifiedLineBundle,
+} from '../../ai/coachSchema';
 import { TRANSLATIONS, type Language } from '../../config/i18n';
 import { PROVIDER_PRESETS } from '../../config/storage';
 import { EvalGraph } from '../board/EvalGraph';
@@ -49,8 +62,11 @@ interface ReviewPanelProps {
   onHoverPvMove: (uci: string | null) => void;
   aiConfig: AIConfig;
   messages: ChatMessage[];
-  coachStatus: 'idle' | 'stockfish' | 'streaming';
+  coachStatus: 'idle' | 'stockfish' | 'streaming' | 'tool';
+  coachToolLabel: string | null;
   coachError: string | null;
+  activeStepKey: string | null;
+  hasActiveCoachAnnotations: boolean;
   onSelectPly: (ply: number) => void;
   onPreviewPvStep: (
     fenStart: string,
@@ -58,6 +74,9 @@ interface ReviewPanelProps {
     stepIndex: number,
     score: EngineLine['score']
   ) => void;
+  onActivateCoachStep: (stepKey: string, step: CoachStep) => void;
+  onShowAnnotations: (arrows: BoardAnnotationArrow[], squares: BoardAnnotationSquare[]) => void;
+  onClearAnnotations: () => void;
   onExplainMove: () => void;
   onCopyPrompt: () => Promise<boolean>;
   onSendQuestion: (question: string) => void;
@@ -191,6 +210,210 @@ function ClickablePvLine({
   );
 }
 
+function StructuredCoachCard({
+  msgId,
+  data,
+  bundle,
+  lang,
+  activeStepKey,
+  onActivateStep,
+  onPreviewBetterPlan,
+  onShowAnnotations,
+}: {
+  msgId: string;
+  data: StructuredCoachResponse;
+  bundle: VerifiedLineBundle;
+  lang: Language;
+  activeStepKey: string | null;
+  onActivateStep: (stepKey: string, step: CoachStep) => void;
+  onPreviewBetterPlan: (lineId: 'L_BEST' | 'L_ALT') => void;
+  onShowAnnotations: (arrows: BoardAnnotationArrow[], squares: BoardAnnotationSquare[]) => void;
+}) {
+  const t = TRANSLATIONS[lang];
+  const [hintRevealed, setHintRevealed] = useState(false);
+  const hasBoardHighlights = data.arrows.length > 0 || data.squares.length > 0;
+
+  return (
+    <div className="space-y-3">
+      {/* Direct punchy headline or follow-up reply */}
+      {data.headline && (
+        <h3 className="font-display text-lg leading-snug font-semibold tracking-tight">
+          {data.headline}
+        </h3>
+      )}
+
+      {data.reply && (
+        <p className="font-coach text-base leading-[1.6]" style={{ color: 'var(--text-secondary)' }}>
+          {data.reply}
+        </p>
+      )}
+
+      {/* Pattern tags */}
+      {data.tags.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {data.tags.map((tag) => (
+            <span
+              key={tag}
+              className="font-mono-num px-2 py-0.5 text-[11px] font-semibold"
+              style={{
+                backgroundColor: 'var(--surface-2)',
+                color: 'var(--text)',
+                border: '1px solid var(--border)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              {tag}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* Optional spoiler-free hint pill */}
+      {data.hint && (
+        <div
+          className="p-2.5 text-xs"
+          style={{
+            backgroundColor: 'var(--surface-2)',
+            borderRadius: 'var(--radius)',
+          }}
+        >
+          {hintRevealed ? (
+            <div className="flex items-start gap-2">
+              <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: 'var(--highlight)' }} />
+              <span style={{ color: 'var(--text-secondary)' }}>{data.hint}</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setHintRevealed(true)}
+              className="inline-flex items-center gap-1.5 font-semibold transition hover:opacity-80"
+              style={{ color: 'var(--highlight)' }}
+            >
+              <Lightbulb className="h-3.5 w-3.5" />
+              {t.review.showHintBtn}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Interactive walkthrough steps linked strictly to verified Stockfish lines */}
+      {data.steps.length > 0 && (
+        <div className="space-y-1.5">
+          {data.steps.map((step, idx) => {
+            const stepKey = `${msgId}:step:${idx}`;
+            const isActive = activeStepKey === stepKey;
+            const movesLabel = formatStepMovesLabel(step, bundle);
+            const hasShapes = step.arrows.length > 0 || step.squares.length > 0;
+            return (
+              <button
+                key={stepKey}
+                type="button"
+                onClick={() => onActivateStep(stepKey, step)}
+                className="flex w-full flex-col gap-1 p-2.5 text-left transition hover:opacity-90"
+                style={{
+                  backgroundColor: isActive ? 'var(--accent-soft)' : 'var(--surface-2)',
+                  border: isActive
+                    ? '1px solid var(--highlight)'
+                    : '1px solid var(--border)',
+                  borderRadius: 'var(--radius)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5">
+                    <Play
+                      className="h-3 w-3 shrink-0"
+                      style={{ color: isActive ? 'var(--highlight)' : 'var(--text-muted)' }}
+                    />
+                    <span
+                      className="font-mono-num text-[11px] font-bold uppercase"
+                      style={{ color: isActive ? 'var(--highlight)' : 'var(--text-muted)' }}
+                    >
+                      {t.review.stepLabel(idx)}
+                    </span>
+                    {movesLabel && (
+                      <code
+                        className="font-mono-num text-xs font-semibold"
+                        style={{ color: 'var(--text)' }}
+                      >
+                        {movesLabel}
+                      </code>
+                    )}
+                  </span>
+                  {hasShapes && (
+                    <Eye className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} />
+                  )}
+                </div>
+                <p
+                  className="font-coach text-sm leading-snug"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {step.caption}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Better Plan card */}
+      {data.betterPlan && bundle[data.betterPlan.lineId] && (
+        <div
+          className="flex items-start justify-between gap-3 p-2.5"
+          style={{
+            backgroundColor: 'var(--surface-2)',
+            borderLeft: '3px solid var(--highlight)',
+            borderRadius: 'var(--radius)',
+          }}
+        >
+          <div className="space-y-0.5">
+            <div
+              className="font-mono-num text-[11px] font-bold tracking-wide uppercase"
+              style={{ color: 'var(--highlight)' }}
+            >
+              {t.review.betterPlanHeading}: {bundle[data.betterPlan.lineId]!.pvSan[0]}
+            </div>
+            <p className="font-coach text-sm leading-snug" style={{ color: 'var(--text-secondary)' }}>
+              {data.betterPlan.caption}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onPreviewBetterPlan(data.betterPlan!.lineId)}
+            className="inline-flex shrink-0 items-center gap-1 px-2 py-1 text-xs font-semibold transition hover:opacity-85"
+            style={{
+              backgroundColor: 'var(--surface)',
+              color: 'var(--text)',
+              border: '1px solid var(--border)',
+              borderRadius: 'var(--radius)',
+            }}
+          >
+            <Play className="h-3 w-3" />
+            {t.review.previewLineBtn}
+          </button>
+        </div>
+      )}
+
+      {/* Show top-level board annotations button (useful on follow-up replies) */}
+      {hasBoardHighlights && data.steps.length === 0 && (
+        <button
+          type="button"
+          onClick={() => onShowAnnotations(data.arrows, data.squares)}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold transition hover:opacity-85"
+          style={{
+            backgroundColor: 'var(--surface-2)',
+            color: 'var(--highlight)',
+            border: '1px solid var(--border)',
+            borderRadius: 'var(--radius)',
+          }}
+        >
+          <Eye className="h-3.5 w-3.5" />
+          {t.review.showAnnotationsBtn}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function ReviewPanel({
   lang,
   isDarkTheme,
@@ -208,9 +431,15 @@ export function ReviewPanel({
   aiConfig,
   messages,
   coachStatus,
+  coachToolLabel,
   coachError,
+  activeStepKey,
+  hasActiveCoachAnnotations,
   onSelectPly,
   onPreviewPvStep,
+  onActivateCoachStep,
+  onShowAnnotations,
+  onClearAnnotations,
   onExplainMove,
   onCopyPrompt,
   onSendQuestion,
@@ -255,6 +484,19 @@ export function ReviewPanel({
     () => (currentMove ? extractBoardFacts(currentMove) : null),
     [currentMove]
   );
+  const lineBundle = useMemo<VerifiedLineBundle>(
+    () => (currentMove ? buildVerifiedLineBundle(currentMove) : {}),
+    [currentMove]
+  );
+
+  // Use contextual follow-ups from the latest structured Coach message when available
+  const contextualFollowUps = useMemo<string[]>(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const fu = messages[i].structured?.followUps;
+      if (fu && fu.length > 0) return fu;
+    }
+    return t.review.quickQuestions;
+  }, [messages, t.review.quickQuestions]);
 
   const whiteAcc = useMemo(() => computeSideAccuracy(game.moves, 'w'), [game.moves]);
   const blackAcc = useMemo(() => computeSideAccuracy(game.moves, 'b'), [game.moves]);
@@ -573,11 +815,13 @@ export function ReviewPanel({
                     <Sparkles className="h-3.5 w-3.5" />
                     {coachStatus === 'stockfish'
                       ? t.review.statusStockfish
-                      : coachStatus === 'streaming'
-                        ? t.review.statusStreaming
-                        : messages.length > 0
-                          ? t.review.reExplain
-                          : t.review.explain}
+                      : coachStatus === 'tool'
+                        ? t.review.statusToolRunning(coachToolLabel || '')
+                        : coachStatus === 'streaming'
+                          ? t.review.statusStreaming
+                          : messages.length > 0
+                            ? t.review.reExplain
+                            : t.review.explain}
                   </button>
                   {isBusy && (
                     <button
@@ -653,6 +897,24 @@ export function ReviewPanel({
               </div>
             )}
 
+            {hasActiveCoachAnnotations && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={onClearAnnotations}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium transition hover:opacity-80"
+                  style={{
+                    backgroundColor: 'var(--surface-2)',
+                    color: 'var(--text-muted)',
+                    borderRadius: 'var(--radius)',
+                  }}
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  {t.review.clearAnnotationsBtn}
+                </button>
+              </div>
+            )}
+
             {messages.map((msg) =>
               msg.role === 'assistant' ? (
                 <div key={msg.id} className="space-y-1.5">
@@ -670,7 +932,34 @@ export function ReviewPanel({
                         : `${preset.name} / ${aiConfig.model}`}
                     </span>
                   </div>
-                  <FormattedCoachText content={msg.content || '…'} />
+                  {msg.structured ? (
+                    <StructuredCoachCard
+                      msgId={msg.id}
+                      data={msg.structured}
+                      bundle={lineBundle}
+                      lang={lang}
+                      activeStepKey={activeStepKey}
+                      onActivateStep={onActivateCoachStep}
+                      onPreviewBetterPlan={(lineId) => {
+                        const line = lineBundle[lineId];
+                        if (line) {
+                          onPreviewPvStep(line.startFen, line.pvUci, 0, line.score);
+                        }
+                      }}
+                      onShowAnnotations={onShowAnnotations}
+                    />
+                  ) : isBusy && msg.content.trim().startsWith('{') ? (
+                    <div
+                      className="font-mono-num py-2 text-xs"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {coachStatus === 'tool' && coachToolLabel
+                        ? t.review.statusToolRunning(coachToolLabel)
+                        : t.review.statusStreaming}
+                    </div>
+                  ) : (
+                    <FormattedCoachText content={msg.content || '…'} />
+                  )}
                 </div>
               ) : (
                 <div
@@ -696,7 +985,7 @@ export function ReviewPanel({
               style={{ borderTop: '1px solid var(--border)' }}
             >
               <div className="mb-2 flex flex-wrap gap-1.5">
-                {t.review.quickQuestions.map((q) => (
+                {contextualFollowUps.map((q) => (
                   <button
                     key={q}
                     disabled={isBusy}

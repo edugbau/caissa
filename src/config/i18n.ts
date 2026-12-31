@@ -138,6 +138,16 @@ export interface TranslationDict {
     copyPromptTitle: string;
     copyPromptBtn: string;
     copiedPromptBtn: string;
+    statusToolRunning: (moves: string) => string;
+    stepLabel: (index: number) => string;
+    betterPlanHeading: string;
+    previewLineBtn: string;
+    hintLabel: string;
+    showHintBtn: string;
+    revealSolutionBtn: string;
+    showAnnotationsBtn: string;
+    clearAnnotationsBtn: string;
+    walkthroughBanner: string;
   };
   qualities: Record<MoveQuality, { label: string; shortLabel: string }>;
   phases: Record<'opening' | 'middlegame' | 'endgame', string>;
@@ -287,6 +297,16 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       copyPromptTitle: 'Copy Stockfish-verified prompt to paste into ChatGPT / Claude / Gemini web',
       copyPromptBtn: 'Copy prompt',
       copiedPromptBtn: 'Copied!',
+      statusToolRunning: (moves) => `Stockfish checking ${moves}…`,
+      stepLabel: (idx) => `Step ${idx + 1}`,
+      betterPlanHeading: 'Better plan',
+      previewLineBtn: 'Show on board',
+      hintLabel: 'Hint',
+      showHintBtn: 'Try hint first',
+      revealSolutionBtn: 'Show full breakdown',
+      showAnnotationsBtn: 'Show on board',
+      clearAnnotationsBtn: 'Reset board',
+      walkthroughBanner: 'Coach step',
     },
     qualities: {
       book: { label: 'Book', shortLabel: 'Book' },
@@ -480,6 +500,16 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       copyPromptTitle: 'Copiar prompt verificado con Stockfish para pegar en ChatGPT / Claude / Gemini web',
       copyPromptBtn: 'Copiar prompt',
       copiedPromptBtn: '¡Copiado!',
+      statusToolRunning: (moves) => `Stockfish evaluando ${moves}…`,
+      stepLabel: (idx) => `Paso ${idx + 1}`,
+      betterPlanHeading: 'Mejor plan',
+      previewLineBtn: 'Ver en tablero',
+      hintLabel: 'Pista',
+      showHintBtn: 'Ver pista primero',
+      revealSolutionBtn: 'Ver explicación completa',
+      showAnnotationsBtn: 'Ver en tablero',
+      clearAnnotationsBtn: 'Restaurar tablero',
+      walkthroughBanner: 'Paso del Coach',
     },
     qualities: {
       book: { label: 'Libro', shortLabel: 'Libro' },

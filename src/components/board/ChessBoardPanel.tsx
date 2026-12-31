@@ -21,7 +21,7 @@ import { formatScore, MOVE_QUALITY_META } from '../../engine/classification';
 import { EvalBar } from './EvalBar';
 
 export interface BoardOverlayPreview {
-  mode: 'whatif' | 'pv';
+  mode: 'whatif' | 'pv' | 'coach';
   label: string;
   from: string;
   to: string;
@@ -44,6 +44,8 @@ interface ChessBoardPanelProps {
   arrowCount: number;
   /** Optional UCI move hovered in the PV list (for `displayFen`) */
   hoveredPvUci: string | null;
+  /** Pedagogical arrows & highlighted squares from the active Coach step/reply */
+  coachShapes: DrawShape[];
   showCoordinates: boolean;
   showQualityBadges: boolean;
   orientation: 'white' | 'black';
@@ -168,6 +170,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
   isEngineThinking,
   arrowCount,
   hoveredPvUci,
+  coachShapes,
   showCoordinates,
   showQualityBadges,
   orientation,
@@ -229,10 +232,14 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
     return () => window.clearTimeout(timer);
   }, [displayFen, liveEngineLines, isEngineThinking]);
 
-  const autoShapes = useMemo<DrawShape[]>(
-    () => buildSyncedArrows(displayFen, settledArrowLines, arrowCount, hoveredPvUci),
-    [displayFen, settledArrowLines, arrowCount, hoveredPvUci]
-  );
+  const autoShapes = useMemo<DrawShape[]>(() => {
+    // When inspecting Coach pedagogical annotations/steps, keep the board clean by showing those shapes
+    if (coachShapes.length > 0 && !hoveredPvUci) {
+      return coachShapes;
+    }
+    const engineShapes = buildSyncedArrows(displayFen, settledArrowLines, arrowCount, hoveredPvUci);
+    return coachShapes.length > 0 ? [...engineShapes, ...coachShapes] : engineShapes;
+  }, [displayFen, settledArrowLines, arrowCount, hoveredPvUci, coachShapes]);
 
   useEffect(() => {
     if (!boardContainerRef.current) return;
@@ -355,7 +362,11 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
               className="font-mono-num text-[10px] font-bold tracking-wider uppercase"
               style={{ color: 'var(--highlight)' }}
             >
-              {overlayPreview.mode === 'whatif' ? t.board.whatIfTag : t.board.pvTag}
+              {overlayPreview.mode === 'whatif'
+                ? t.board.whatIfTag
+                : overlayPreview.mode === 'coach'
+                  ? t.review.walkthroughBanner
+                  : t.board.pvTag}
             </span>
             <span className="font-mono-num font-semibold">{overlayPreview.label}</span>
             <span className="font-mono-num text-[11px]" style={{ color: 'var(--text-muted)' }}>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
+import type { DrawShape } from 'chessground/draw';
 import {
   ChevronDown,
   Cpu,
@@ -28,11 +29,20 @@ import { getStockfishEngine } from './engine/stockfish';
 import {
   buildExplanationCacheKey,
   buildStandaloneCoachPrompt,
-  streamCoachFollowUp,
-  streamMoveExplanation,
+  coachFollowUpStructured,
+  explainMoveStructured,
   validateAIConfig,
   type WhatIfContext,
 } from './ai/aiCoach';
+import {
+  annotationsToDrawShapes,
+  buildVerifiedLineBundle,
+  resolveStepBoardState,
+  type BoardAnnotationArrow,
+  type BoardAnnotationSquare,
+  type CoachStep,
+  type StructuredCoachResponse,
+} from './ai/coachSchema';
 import {
   applyLanguageToDocument,
   loadSavedLanguage,
@@ -66,7 +76,7 @@ import { ImportModal } from './components/modals/ImportModal';
 import { AISettingsModal } from './components/modals/AISettingsModal';
 
 interface ExplorationState {
-  mode: 'whatif' | 'pv';
+  mode: 'whatif' | 'pv' | 'coach';
   baseFen: string;
   fenAfter: string;
   label: string;
@@ -121,8 +131,11 @@ export function App() {
   const [exploration, setExploration] = useState<ExplorationState | null>(null);
 
   const [chatsByKey, setChatsByKey] = useState<Record<string, ChatMessage[]>>({});
-  const [coachStatus, setCoachStatus] = useState<'idle' | 'stockfish' | 'streaming'>('idle');
+  const [coachStatus, setCoachStatus] = useState<'idle' | 'stockfish' | 'streaming' | 'tool'>('idle');
+  const [coachToolLabel, setCoachToolLabel] = useState<string | null>(null);
   const [coachError, setCoachError] = useState<string | null>(null);
+  const [coachShapes, setCoachShapes] = useState<DrawShape[]>([]);
+  const [activeStepKey, setActiveStepKey] = useState<string | null>(null);
   const coachAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -177,11 +190,27 @@ export function App() {
     const cacheKey = buildExplanationCacheKey(game.id, currentMove.ply, aiConfig);
     const cached = getCachedExplanation(cacheKey);
     if (cached) {
+      let structured: StructuredCoachResponse | undefined;
+      let content = cached;
+      try {
+        const parsed = JSON.parse(cached) as {
+          __caissa_v2?: boolean;
+          rawText?: string;
+          structured?: StructuredCoachResponse;
+        };
+        if (parsed && parsed.__caissa_v2) {
+          content = parsed.rawText ?? '';
+          structured = parsed.structured;
+        }
+      } catch {
+        // Legacy plain-text cached entry
+      }
       return [
         {
           id: `cached-${cacheKey}`,
           role: 'assistant',
-          content: cached,
+          content,
+          structured,
           createdAt: 0,
         },
       ];
@@ -200,6 +229,13 @@ export function App() {
     coachAbortRef.current?.abort();
     coachAbortRef.current = null;
     setCoachStatus('idle');
+    setCoachToolLabel(null);
+  }, []);
+
+  const clearCoachOverlay = useCallback(() => {
+    setCoachShapes([]);
+    setActiveStepKey(null);
+    setExploration((prev) => (prev?.mode === 'coach' ? null : prev));
   }, []);
 
   const handleGoToPly = useCallback(
@@ -225,6 +261,8 @@ export function App() {
       }
       setExploration(null);
       setHoveredPvUci(null);
+      setCoachShapes([]);
+      setActiveStepKey(null);
       stopCoachStream();
       setCoachError(null);
       setCurrentPly(clamped);
@@ -514,7 +552,7 @@ export function App() {
         ],
       }));
 
-      const fullText = await streamMoveExplanation({
+      const result = await explainMoveStructured({
         config: aiConfig,
         game,
         move: enriched,
@@ -532,10 +570,37 @@ export function App() {
         },
       });
 
-      if (!controller.signal.aborted && fullText.trim()) {
+      if (!controller.signal.aborted && result.rawText.trim()) {
+        setChatsByKey((prev) => {
+          const list = prev[chatKey] ?? [];
+          return {
+            ...prev,
+            [chatKey]: list.map((m) =>
+              m.id === assistantMsgId
+                ? { ...m, content: result.rawText, structured: result.structured }
+                : m
+            ),
+          };
+        });
+
+        // Paint top-level pedagogical annotations immediately if provided
+        if (result.structured) {
+          const shapes = annotationsToDrawShapes(
+            result.structured.arrows,
+            result.structured.squares
+          );
+          if (shapes.length > 0) {
+            setCoachShapes(shapes);
+          }
+        }
+
         setCachedExplanation(
           buildExplanationCacheKey(game.id, enriched.ply, aiConfig),
-          fullText
+          JSON.stringify({
+            __caissa_v2: true,
+            rawText: result.rawText,
+            structured: result.structured,
+          })
         );
       }
     } catch (err) {
@@ -588,7 +653,7 @@ export function App() {
       if (controller.signal.aborted) return;
 
       setCoachStatus('streaming');
-      await streamCoachFollowUp({
+      const result = await coachFollowUpStructured({
         config: aiConfig,
         game,
         move: enriched,
@@ -596,7 +661,20 @@ export function App() {
         question: questionText,
         whatIf,
         signal: controller.signal,
+        onToolRunning: (moves) => {
+          setCoachStatus('tool');
+          setCoachToolLabel(moves.join(' '));
+          // Clear initial tool-call JSON text before the grounded final answer streams
+          setChatsByKey((prev) => {
+            const list = prev[chatKey] ?? [];
+            return {
+              ...prev,
+              [chatKey]: list.map((m) => (m.id === assistantMsgId ? { ...m, content: '' } : m)),
+            };
+          });
+        },
         onDelta: (chunk) => {
+          setCoachStatus('streaming');
           setChatsByKey((prev) => {
             const list = prev[chatKey] ?? [];
             return {
@@ -608,6 +686,29 @@ export function App() {
           });
         },
       });
+
+      if (!controller.signal.aborted) {
+        setChatsByKey((prev) => {
+          const list = prev[chatKey] ?? [];
+          return {
+            ...prev,
+            [chatKey]: list.map((m) =>
+              m.id === assistantMsgId
+                ? { ...m, content: result.rawText, structured: result.structured }
+                : m
+            ),
+          };
+        });
+        if (result.structured) {
+          const shapes = annotationsToDrawShapes(
+            result.structured.arrows,
+            result.structured.squares
+          );
+          if (shapes.length > 0) {
+            setCoachShapes(shapes);
+          }
+        }
+      }
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
         setCoachError(err instanceof Error ? err.message : t.errors.followUpError);
@@ -615,6 +716,7 @@ export function App() {
     } finally {
       if (coachAbortRef.current === controller) coachAbortRef.current = null;
       setCoachStatus('idle');
+      setCoachToolLabel(null);
     }
   };
 
@@ -650,6 +752,40 @@ export function App() {
     } finally {
       setCoachStatus('idle');
     }
+  };
+
+  const handleActivateCoachStep = (stepKey: string, step: CoachStep) => {
+    if (!currentMove) return;
+    if (activeStepKey === stepKey) {
+      clearCoachOverlay();
+      return;
+    }
+    const bundle = buildVerifiedLineBundle(currentMove);
+    const resolved = resolveStepBoardState(step, bundle);
+    if (!resolved) return;
+
+    if (prefs.soundEnabled) playChessSound('move');
+    setHoveredPvUci(null);
+    setActiveStepKey(stepKey);
+    setCoachShapes(resolved.shapes);
+    setExploration({
+      mode: 'coach',
+      baseFen: bundle[step.lineId]?.startFen ?? currentMove.fenAfter,
+      fenAfter: resolved.fen,
+      label: resolved.movesLabel,
+      from: resolved.lastFrom,
+      to: resolved.lastTo,
+      initialScore: resolved.score,
+    });
+  };
+
+  const handleShowAnnotations = (
+    arrows: BoardAnnotationArrow[],
+    squares: BoardAnnotationSquare[]
+  ) => {
+    setActiveStepKey(null);
+    setExploration((prev) => (prev?.mode === 'coach' ? null : prev));
+    setCoachShapes(annotationsToDrawShapes(arrows, squares));
   };
 
   const handleAskAboutWhatIf = () => {
@@ -859,6 +995,7 @@ export function App() {
             isEngineThinking={isEngineThinking}
             arrowCount={prefs.engineEnabled ? prefs.arrowCount : 0}
             hoveredPvUci={hoveredPvUci}
+            coachShapes={coachShapes}
             showCoordinates={prefs.showCoordinates}
             showQualityBadges={prefs.showQualityBadges}
             orientation={orientation}
@@ -869,6 +1006,8 @@ export function App() {
             onExitOverlay={() => {
               setExploration(null);
               setHoveredPvUci(null);
+              setCoachShapes([]);
+              setActiveStepKey(null);
             }}
             onAskAboutWhatIf={handleAskAboutWhatIf}
             onGoToPly={handleGoToPly}
@@ -897,9 +1036,15 @@ export function App() {
             aiConfig={aiConfig}
             messages={currentMessages}
             coachStatus={coachStatus}
+            coachToolLabel={coachToolLabel}
             coachError={coachError}
+            activeStepKey={activeStepKey}
+            hasActiveCoachAnnotations={coachShapes.length > 0 || activeStepKey !== null}
             onSelectPly={handleGoToPly}
             onPreviewPvStep={handlePreviewPvStep}
+            onActivateCoachStep={handleActivateCoachStep}
+            onShowAnnotations={handleShowAnnotations}
+            onClearAnnotations={clearCoachOverlay}
             onExplainMove={handleExplainMove}
             onCopyPrompt={handleCopyPrompt}
             onSendQuestion={(q) => void handleSendQuestion(q)}
