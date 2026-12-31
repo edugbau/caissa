@@ -401,43 +401,65 @@ function AssistantMessageBlock({
     shouldAnimate ? 0 : msg.content.length
   );
   const [skipped, setSkipped] = useState(false);
+  const carryRef = useRef<number>(0);
 
   // Reset if message content gets cleared (e.g. after evaluate_moves tool call)
   useEffect(() => {
     if (msg.content.length < revealedLen) {
+      carryRef.current = 0;
       setRevealedLen(0);
       setSkipped(false);
     }
   }, [msg.content.length, revealedLen]);
 
-  // Smooth 60fps character drainer (~320 chars/sec on JSON, so ~240 readable chars/sec)
+  const needsDrain = shouldAnimate && !skipped && revealedLen < msg.content.length;
+  const contentRef = useRef(msg.content);
+  contentRef.current = msg.content;
+  const bundleRef = useRef(bundle);
+  bundleRef.current = bundle;
+
+  // Smooth 60fps character drainer with fractional accumulator:
+  // - Calm, silky ~110 chars/sec while typing visible prose (headline, reply, captions)
+  // - Fast ~650 chars/sec across invisible JSON metadata (arrows, squares, keys) so there are no dead pauses
   useEffect(() => {
     if (!shouldAnimate || skipped) {
-      setRevealedLen(msg.content.length);
+      setRevealedLen(contentRef.current.length);
       return;
     }
-    if (revealedLen >= msg.content.length) return;
+    if (!needsDrain) return;
 
     let rafId = 0;
     let lastTs = performance.now();
 
     const tick = (now: number) => {
-      const dt = Math.min(48, Math.max(8, now - lastTs));
+      const dt = Math.min(48, Math.max(4, now - lastTs));
       lastTs = now;
+      const fullContent = contentRef.current;
+
       setRevealedLen((cur) => {
-        const remaining = msg.content.length - cur;
-        if (remaining <= 0) return msg.content.length;
-        // Adaptive speed: crisp & natural, speeds up smoothly if a huge burst is buffered
-        const charsPerSec = remaining > 450 ? 480 : 320;
-        const step = Math.max(2, Math.round((charsPerSec * dt) / 1000));
-        return Math.min(msg.content.length, cur + step);
+        if (cur >= fullContent.length) return fullContent.length;
+        const probe = parsePartialCoachOutput(fullContent.slice(0, cur), bundleRef.current);
+        const typingVisibleText =
+          probe.kind === 'partial' &&
+          (probe.data.activeField === 'headline' ||
+            probe.data.activeField === 'reply' ||
+            probe.data.activeField === 'step' ||
+            probe.data.activeField === 'betterPlan');
+
+        const charsPerSec = typingVisibleText ? 110 : 650;
+        carryRef.current += (charsPerSec * dt) / 1000;
+        const step = Math.floor(carryRef.current);
+        if (step <= 0) return cur;
+        carryRef.current -= step;
+        return Math.min(fullContent.length, cur + step);
       });
+
       rafId = window.requestAnimationFrame(tick);
     };
 
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [msg.content.length, revealedLen, shouldAnimate, skipped]);
+  }, [needsDrain, shouldAnimate, skipped]);
 
   const isRevealing =
     shouldAnimate && !skipped && revealedLen < msg.content.length;
