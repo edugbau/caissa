@@ -1,3 +1,4 @@
+import { Chess } from 'chess.js';
 import type {
   AIConfig,
   AnalyzedMove,
@@ -8,39 +9,92 @@ import type {
 } from '../types/chess';
 import { buildCoachContextText, extractBoardFacts } from '../engine/boardFacts';
 import { formatScore } from '../engine/classification';
-import { formatPvWithNumbers } from '../engine/stockfish';
+import { formatPvWithNumbers, getStockfishEngine } from '../engine/stockfish';
 import { TRANSLATIONS } from '../config/i18n';
 import { PROVIDER_PRESETS } from '../config/storage';
+import type { ModelOption } from './modelCatalog';
+import {
+  buildVerifiedLineBundle,
+  formatVerifiedLinesForPrompt,
+  parseCoachOutput,
+  type EvaluateMovesToolCall,
+  type ParsedCoachOutput,
+  type StructuredCoachResponse,
+  type VerifiedLineBundle,
+} from './coachSchema';
 
 interface LLMMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
 }
 
-function buildSystemPrompt(config: AIConfig): string {
-  if (config.language === 'en') {
-    return `You are cAIssa, an expert, friendly chess coach explaining Stockfish analysis to a ~${config.playerElo} ELO player.
+function buildStructuredSystemPrompt(config: AIConfig, mode: 'explain' | 'followup'): string {
+  const isEn = config.language === 'en';
+  const langRule = isEn
+    ? 'Write all text fields in concise, natural English.'
+    : 'Escribe todos los textos en español claro, directo y natural.';
 
-STRICT RULES:
-1. NEVER calculate your own chess lines or invent tactics. Base every tactical claim strictly on the verified Stockfish + chess.js data provided.
-2. Explain the HUMAN idea ("why"): king safety, hanging pieces, center control, development, piece activity, forks/pins/discovered attacks shown by the engine line.
-3. Keep it clear, encouraging, and concise (around 100–160 words). Avoid robotic recitation of long variations; mention only the key 1–3 moves that illustrate the point.
-4. Structure your initial move explanation with:
-   - **Verdict**: 1 punchy sentence summarizing the move.
-   - **Why**: The concrete tactical or positional reason backed by the engine line.
-   - **Better plan / takeaway**: What to look for next time (or why the played move was strong).`;
+  const antiSlopRules = isEn
+    ? `STYLE RULES (STRICT):
+- No greetings, filler, meta-talk, or generic chess advice ("develop pieces", "control the center") unless directly proven by the engine lines.
+- NEVER invent chess variations. Every step MUST reference one of the verified Stockfish line IDs (L_REF, L_BEST, L_ALT) using their exact 0-based ply indices.
+- Be concrete and punchy: explain the exact tactic or positional threat shown by Stockfish for a ~${config.playerElo} ELO player.
+- Output ONLY a single raw JSON object (no markdown prose outside JSON).`
+    : `REGLAS DE ESTILO (ESTRICTAS):
+- Prohibidos saludos, relleno, muletillas o consejos genéricos ("desarrolla tus piezas", "controla el centro") salvo que lo demuestre la línea del motor.
+- NUNCA inventes variantes. Cada paso DEBE referenciar uno de los IDs verificados de Stockfish (L_REF, L_BEST, L_ALT) usando sus índices 0-based exactos.
+- Sé concreto y directo: explica la táctica o amenaza exacta que muestra Stockfish para un jugador de ~${config.playerElo} ELO.
+- Devuelve ÚNICAMENTE un único objeto JSON válido (sin texto fuera del JSON).`;
+
+  if (mode === 'explain') {
+    return `You are cAIssa, an interactive chess coach driving a chessboard UI.
+${langRule}
+${antiSlopRules}
+
+REQUIRED JSON SCHEMA:
+{
+  "headline": "Max 12 words summarizing the move directly (no prefix like 'Verdict:')",
+  "tags": ["2-3 short tactical/positional pattern labels, e.g. 'Double attack', 'Weak f7'"],
+  "steps": [
+    {
+      "lineId": "L_REF" | "L_BEST" | "L_ALT",
+      "fromPly": 0,
+      "toPly": 1,
+      "caption": "1 crisp sentence explaining what happens in these exact plies (max 140 chars)",
+      "arrows": [["fromSq", "toSq", "green"|"red"|"yellow"|"blue"]],
+      "squares": [["sq", "red"|"yellow"|"green"|"blue"]]
+    }
+  ],
+  "betterPlan": {
+    "lineId": "L_BEST",
+    "caption": "1 short sentence explaining the human idea behind the best move (omit if played move was already best)"
+  },
+  "hint": "1 short spoiler-free nudge pointing the student where to look (omit if played move was good/best)",
+  "arrows": [["fromSq", "toSq", "red"|"green"|"yellow"|"blue"]],
+  "squares": [["sq", "red"|"yellow"|"green"|"blue"]],
+  "followUps": ["2 concrete position-specific follow-up questions naming real moves/squares"]
+}
+
+Keep steps to 1–3 steps max. Only include arrows/squares that clarify the exact threat on the board.`;
   }
 
-  return `Eres cAIssa, una entrenadora de ajedrez experta, cercana y muy clara. Explicas el análisis de Stockfish a un jugador de aproximadamente ${config.playerElo} ELO.
+  return `You are cAIssa, an interactive chess coach answering a student's follow-up question on the board.
+${langRule}
+${antiSlopRules}
 
-REGLAS ESTRICTAS:
-1. NUNCA calcules variantes por tu cuenta ni inventes tácticas, piezas o casillas. Apóyate SIEMPRE en los datos verificados por Stockfish y chess.js que se te dan en el contexto.
-2. Traduce el cálculo del motor a IDEAS HUMANAS comprensibles: piezas colgadas, seguridad del rey, desarrollo, control del centro, clavadas, horquillas, actividad de piezas o estructura de peones.
-3. Sé directa, didáctica y concisa (entre 100 y 170 palabras). No recites listas robóticas de jugadas; menciona solo las 1–3 jugadas clave de la línea de Stockfish que demuestran el concepto.
-4. Para explicar una jugada usa esta estructura ligera en Markdown:
-   - **Resumen**: 1 frase directa sobre qué tal fue la jugada.
-   - **El porqué**: Qué amenaza permite (o crea) basándote en la línea de Stockfish.
-   - **Clave para mejorar**: La idea práctica detrás de la mejor jugada (o el principio a recordar).`;
+You have ONE Stockfish tool if the student asks about a specific move or sequence NOT already in L_REF / L_BEST / L_ALT:
+To call the tool, respond ONLY with:
+{"tool":"evaluate_moves","from":"before"|"after","moves":["SAN_move_1"]}
+("before" = play from FEN before the game move; "after" = play from FEN after the game move).
+
+Otherwise, answer directly with ONLY this JSON object:
+{
+  "reply": "Direct 2-4 sentence answer backed strictly by Stockfish data. No fluff.",
+  "arrows": [["fromSq", "toSq", "green"|"red"|"yellow"|"blue"]],
+  "squares": [["sq", "red"|"yellow"|"green"|"blue"]],
+  "steps": [/* optional 0-2 steps referencing L_REF/L_BEST/L_ALT */],
+  "followUps": ["1-2 concrete next questions"]
+}`;
 }
 
 async function streamOpenAICompatible(
@@ -73,7 +127,7 @@ async function streamOpenAICompatible(
       model: config.model,
       messages,
       stream: true,
-      temperature: 0.35,
+      temperature: 0.25,
     }),
   });
 
@@ -152,8 +206,8 @@ async function streamAnthropic(
     signal,
     body: JSON.stringify({
       model: config.model,
-      max_tokens: 700,
-      temperature: 0.35,
+      max_tokens: 900,
+      temperature: 0.25,
       system: systemMsg,
       messages: chatMessages,
       stream: true,
@@ -189,7 +243,7 @@ async function streamAnthropic(
 
     for (const rawLine of lines) {
       const line = rawLine.trim();
-      if (!line.startsWith('data:')) continue;
+      if (!line || !line.startsWith('data:')) continue;
       const payload = line.slice(5).trim();
       try {
         const parsed = JSON.parse(payload) as {
@@ -256,8 +310,6 @@ export function validateAIConfig(config: AIConfig): string | null {
   }
   return null;
 }
-
-import type { ModelOption } from './modelCatalog';
 
 export interface LocalCliStatus {
   bridgeAvailable: boolean;
@@ -385,7 +437,7 @@ export function buildExplanationCacheKey(
 ): string {
   const providerKey =
     config.provider === 'local-cli' ? `local-cli:${config.localCli}` : config.provider;
-  return `${gameId}:${ply}:${providerKey}:${config.model}:${config.playerElo}:${config.language}`;
+  return `v2:${gameId}:${ply}:${providerKey}:${config.model}:${config.playerElo}:${config.language}`;
 }
 
 /**
@@ -401,13 +453,60 @@ export function buildStandaloneCoachPrompt(
   const facts = extractBoardFacts(move);
   const context = buildCoachContextText(game, move, facts, playerElo, language);
   if (language === 'en') {
-    return `Act as a friendly chess coach for a ~${playerElo} ELO player. Do NOT calculate your own lines or invent tactics — rely strictly on the verified Stockfish + chess.js data below. Explain clearly why **${move.san}** got this evaluation and the human idea behind the best move.\n\n${context}`;
+    return `Act as a direct chess coach for a ~${playerElo} ELO player. Do NOT invent tactics — rely strictly on the verified Stockfish + chess.js data below. No filler or generic advice. Explain concisely why **${move.san}** got this evaluation and the concrete idea behind the best move.\n\n${context}`;
   }
-  return `Actúa como un entrenador de ajedrez cercano para un jugador de ~${playerElo} ELO. NO calcules variantes por tu cuenta ni inventes tácticas: apóyate estrictamente en los datos verificados de Stockfish + chess.js de abajo. Explica con claridad por qué **${move.san}** recibió esta valoración y la idea humana detrás de la mejor jugada.\n\n${context}`;
+  return `Actúa como un entrenador de ajedrez directo para un jugador de ~${playerElo} ELO. NO inventes tácticas: apóyate estrictamente en los datos verificados de Stockfish + chess.js de abajo. Sin relleno ni consejos genéricos. Explica de forma concisa por qué **${move.san}** recibió esta valoración y la idea concreta detrás de la mejor jugada.\n\n${context}`;
+}
+
+export interface CoachCallResult {
+  rawText: string;
+  structured?: StructuredCoachResponse;
+  toolResultSummary?: string;
 }
 
 /**
- * Generate a grounded explanation for a specific move in the game.
+ * Execute the `evaluate_moves` tool locally using chess.js + Stockfish 19 WASM.
+ */
+export async function executeEvaluateMovesTool(
+  move: AnalyzedMove,
+  call: EvaluateMovesToolCall,
+  analyzeFn?: (fen: string) => Promise<EngineLine[]>
+): Promise<string> {
+  const startFen = call.from === 'before' ? move.fenBefore : move.fenAfter;
+  const chess = new Chess(startFen);
+  const playedSan: string[] = [];
+
+  for (const token of call.moves) {
+    try {
+      const m = chess.move(token);
+      if (!m) {
+        return `TOOL RESULT (evaluate_moves): Illegal move "${token}" from ${call.from} position (${startFen}). Legal moves include: ${chess.moves().slice(0, 12).join(', ')}.`;
+      }
+      playedSan.push(m.san);
+    } catch {
+      return `TOOL RESULT (evaluate_moves): Illegal move "${token}" from ${call.from} position (${startFen}).`;
+    }
+  }
+
+  const endFen = chess.fen();
+  const lines = analyzeFn
+    ? await analyzeFn(endFen)
+    : await getStockfishEngine().analyzePosition(endFen, { depth: 13, multipv: 2 });
+
+  const top = lines[0];
+  const scoreText = formatScore(top?.score ?? null);
+  const replyPv =
+    top && top.pvSan.length > 0 ? formatPvWithNumbers(endFen, top.pvSan, 6) : '(terminal / none)';
+
+  return `TOOL RESULT (evaluate_moves verified by Stockfish 19):
+Played from ${call.from}: ${playedSan.join(' ')}
+Resulting FEN: ${endFen}
+Stockfish evaluation (White perspective): ${scoreText}
+Best continuation after ${playedSan.join(' ')}: ${replyPv}`;
+}
+
+/**
+ * Generate a structured JSON coaching review for a move (single fast LLM call).
  */
 export async function streamMoveExplanation(params: {
   config: AIConfig;
@@ -416,21 +515,42 @@ export async function streamMoveExplanation(params: {
   onDelta: (chunk: string) => void;
   signal?: AbortSignal;
 }): Promise<string> {
-  const { config, game, move, onDelta, signal } = params;
-  const facts = extractBoardFacts(move);
-  const context = buildCoachContextText(game, move, facts, config.playerElo, config.language);
+  const result = await explainMoveStructured(params);
+  return result.rawText;
+}
 
-  const userPrompt =
-    config.language === 'en'
-      ? `${context}\n\nExplain why **${move.san}** received this evaluation and what the key chess idea is.`
-      : `${context}\n\nExplícame por qué **${move.san}** recibió esta valoración y cuál es la idea ajedrecística clave frente a la mejor opción de Stockfish.`;
+export async function explainMoveStructured(params: {
+  config: AIConfig;
+  game: GameData;
+  move: AnalyzedMove;
+  onDelta?: (chunk: string) => void;
+  signal?: AbortSignal;
+}): Promise<CoachCallResult> {
+  const { config, game, move, onDelta = () => {}, signal } = params;
+  const facts = extractBoardFacts(move);
+  const bundle = buildVerifiedLineBundle(move);
+  const context = buildCoachContextText(game, move, facts, config.playerElo, config.language);
+  const linesBlock = formatVerifiedLinesForPrompt(bundle);
+
+  const userPrompt = `${context}
+
+=== VERIFIED STOCKFISH LINES (USE THESE EXACT IDs & 0-BASED PLY INDICES) ===
+${linesBlock || '(no engine lines available)'}
+
+Return the JSON coaching card for **${move.san}**.`;
 
   const messages: LLMMessage[] = [
-    { role: 'system', content: buildSystemPrompt(config) },
+    { role: 'system', content: buildStructuredSystemPrompt(config, 'explain') },
     { role: 'user', content: userPrompt },
   ];
 
-  return runLLMStream(config, messages, onDelta, signal);
+  const rawText = await runLLMStream(config, messages, onDelta, signal);
+  const parsed = parseCoachOutput(rawText, bundle);
+
+  if (parsed.kind === 'structured') {
+    return { rawText, structured: parsed.data };
+  }
+  return { rawText };
 }
 
 export interface WhatIfContext {
@@ -441,8 +561,18 @@ export interface WhatIfContext {
   refutationLine: EngineLine | null;
 }
 
+function serializeHistoryMessage(m: ChatMessage): string {
+  if (m.structured) {
+    if (m.structured.reply) return m.structured.reply;
+    const stepsText = m.structured.steps.map((s) => s.caption).join(' ');
+    return `${m.structured.headline} ${stepsText}`.trim();
+  }
+  return m.content;
+}
+
 /**
- * Stream a follow-up answer in the Coach chat (including "What if I played X?" explorations).
+ * Stream a follow-up answer in the Coach chat with optional 1-step Stockfish
+ * `evaluate_moves` tool execution when the student asks about an unanalyzed line.
  */
 export async function streamCoachFollowUp(params: {
   config: AIConfig;
@@ -452,11 +582,43 @@ export async function streamCoachFollowUp(params: {
   question: string;
   whatIf?: WhatIfContext | null;
   onDelta: (chunk: string) => void;
+  onToolRunning?: (moves: string[]) => void;
+  analyzeFenFn?: (fen: string) => Promise<EngineLine[]>;
   signal?: AbortSignal;
 }): Promise<string> {
-  const { config, game, move, history, question, whatIf, onDelta, signal } = params;
+  const result = await coachFollowUpStructured(params);
+  return result.rawText;
+}
+
+export async function coachFollowUpStructured(params: {
+  config: AIConfig;
+  game: GameData;
+  move: AnalyzedMove;
+  history: ChatMessage[];
+  question: string;
+  whatIf?: WhatIfContext | null;
+  onDelta?: (chunk: string) => void;
+  onToolRunning?: (moves: string[]) => void;
+  analyzeFenFn?: (fen: string) => Promise<EngineLine[]>;
+  signal?: AbortSignal;
+}): Promise<CoachCallResult> {
+  const {
+    config,
+    game,
+    move,
+    history,
+    question,
+    whatIf,
+    onDelta = () => {},
+    onToolRunning,
+    analyzeFenFn,
+    signal,
+  } = params;
+
   const facts = extractBoardFacts(move);
+  const bundle: VerifiedLineBundle = buildVerifiedLineBundle(move);
   const context = buildCoachContextText(game, move, facts, config.playerElo, config.language);
+  const linesBlock = formatVerifiedLinesForPrompt(bundle);
 
   let extraBlock = '';
   if (whatIf) {
@@ -482,23 +644,47 @@ Mejor respuesta de Stockfish tras ${whatIf.playedSan}: ${refutationFormatted} ($
           )})`;
   }
 
-  const followUpIntro =
-    config.language === 'en'
-      ? 'The student has a follow-up question about this position. Answer concisely relying only on the verified analysis.'
-      : 'El alumno tiene una pregunta de seguimiento sobre esta posición. Responde de forma concisa y apoyándote solo en el análisis verificado.';
-
-  const messages: LLMMessage[] = [
-    { role: 'system', content: buildSystemPrompt(config) },
+  const baseMessages: LLMMessage[] = [
+    { role: 'system', content: buildStructuredSystemPrompt(config, 'followup') },
     {
       role: 'user',
-      content: `${context}${extraBlock}\n\n${followUpIntro}`,
+      content: `${context}\n\n=== VERIFIED STOCKFISH LINES ===\n${linesBlock}${extraBlock}`,
     },
     ...history.map((m) => ({
       role: m.role,
-      content: m.content,
+      content: serializeHistoryMessage(m),
     })),
     { role: 'user', content: question },
   ];
 
-  return runLLMStream(config, messages, onDelta, signal);
+  // First call: model either answers directly in JSON or calls `evaluate_moves`
+  const firstRaw = await runLLMStream(config, baseMessages, onDelta, signal);
+  const firstParsed: ParsedCoachOutput = parseCoachOutput(firstRaw, bundle);
+
+  if (firstParsed.kind === 'tool_call') {
+    onToolRunning?.(firstParsed.call.moves);
+    const toolResult = await executeEvaluateMovesTool(move, firstParsed.call, analyzeFenFn);
+
+    const secondMessages: LLMMessage[] = [
+      ...baseMessages,
+      { role: 'assistant', content: firstRaw },
+      {
+        role: 'user',
+        content: `${toolResult}\n\nNow return the final JSON answer (do NOT call any tool again).`,
+      },
+    ];
+
+    const secondRaw = await runLLMStream(config, secondMessages, onDelta, signal);
+    const secondParsed = parseCoachOutput(secondRaw, bundle);
+    return {
+      rawText: secondRaw,
+      structured: secondParsed.kind === 'structured' ? secondParsed.data : undefined,
+      toolResultSummary: toolResult,
+    };
+  }
+
+  return {
+    rawText: firstRaw,
+    structured: firstParsed.kind === 'structured' ? firstParsed.data : undefined,
+  };
 }

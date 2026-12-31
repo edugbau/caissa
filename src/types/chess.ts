@@ -113,10 +113,13 @@ export interface AIConfig {
   language: 'es' | 'en';
 }
 
+import type { StructuredCoachResponse } from '../ai/coachSchema';
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  structured?: StructuredCoachResponse;
   createdAt: number;
 }
 

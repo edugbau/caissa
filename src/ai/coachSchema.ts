@@ -1,0 +1,456 @@
+import { Chess } from 'chess.js';
+import type { DrawShape } from 'chessground/draw';
+import type { Key } from 'chessground/types';
+import type { AnalyzedMove, Score } from '../types/chess';
+import { formatPvWithNumbers } from '../engine/stockfish';
+
+export type VerifiedLineId = 'L_REF' | 'L_BEST' | 'L_ALT';
+export type AnnotationColor = 'green' | 'red' | 'yellow' | 'blue';
+
+export interface VerifiedLineData {
+  id: VerifiedLineId;
+  startFen: string;
+  pvUci: string[];
+  pvSan: string[];
+  score: Score;
+}
+
+export type VerifiedLineBundle = Partial<Record<VerifiedLineId, VerifiedLineData>>;
+
+export interface BoardAnnotationArrow {
+  from: string;
+  to: string;
+  color: AnnotationColor;
+}
+
+export interface BoardAnnotationSquare {
+  square: string;
+  color: AnnotationColor;
+}
+
+export interface CoachStep {
+  lineId: VerifiedLineId;
+  fromPly: number;
+  toPly: number;
+  caption: string;
+  arrows: BoardAnnotationArrow[];
+  squares: BoardAnnotationSquare[];
+}
+
+export interface StructuredCoachResponse {
+  headline: string;
+  tags: string[];
+  steps: CoachStep[];
+  betterPlan?: {
+    lineId: 'L_BEST' | 'L_ALT';
+    caption: string;
+  };
+  hint?: string;
+  followUps: string[];
+  arrows: BoardAnnotationArrow[];
+  squares: BoardAnnotationSquare[];
+  reply?: string;
+}
+
+export interface EvaluateMovesToolCall {
+  tool: 'evaluate_moves';
+  from: 'before' | 'after';
+  moves: string[];
+}
+
+export type ParsedCoachOutput =
+  | { kind: 'structured'; data: StructuredCoachResponse }
+  | { kind: 'tool_call'; call: EvaluateMovesToolCall }
+  | { kind: 'text'; text: string };
+
+const SQUARE_RE = /^[a-h][1-8]$/;
+const VALID_COLORS = new Set<AnnotationColor>(['green', 'red', 'yellow', 'blue']);
+const VALID_LINE_IDS = new Set<VerifiedLineId>(['L_REF', 'L_BEST', 'L_ALT']);
+
+/**
+ * Build the verified Stockfish line bundle for a move so the LLM can only
+ * reference engine-calculated moves by line ID and ply indices.
+ */
+export function buildVerifiedLineBundle(move: AnalyzedMove): VerifiedLineBundle {
+  const bundle: VerifiedLineBundle = {};
+
+  if (move.refutationLine && move.refutationLine.pvUci.length > 0) {
+    bundle.L_REF = {
+      id: 'L_REF',
+      startFen: move.fenAfter,
+      pvUci: move.refutationLine.pvUci.slice(0, 8),
+      pvSan: move.refutationLine.pvSan.slice(0, 8),
+      score: move.refutationLine.score,
+    };
+  }
+
+  const best = move.topLinesBefore[0];
+  if (best && best.pvUci.length > 0) {
+    bundle.L_BEST = {
+      id: 'L_BEST',
+      startFen: move.fenBefore,
+      pvUci: best.pvUci.slice(0, 8),
+      pvSan: best.pvSan.slice(0, 8),
+      score: best.score,
+    };
+  }
+
+  const alt = move.topLinesBefore[1];
+  if (alt && alt.pvUci.length > 0) {
+    bundle.L_ALT = {
+      id: 'L_ALT',
+      startFen: move.fenBefore,
+      pvUci: alt.pvUci.slice(0, 8),
+      pvSan: alt.pvSan.slice(0, 8),
+      score: alt.score,
+    };
+  }
+
+  return bundle;
+}
+
+/**
+ * Format the verified lines with explicit 0-based ply indices for the LLM prompt.
+ */
+export function formatVerifiedLinesForPrompt(bundle: VerifiedLineBundle): string {
+  const lines: string[] = [];
+  for (const id of ['L_REF', 'L_BEST', 'L_ALT'] as const) {
+    const entry = bundle[id];
+    if (!entry || entry.pvSan.length === 0) continue;
+    const indexed = entry.pvSan.map((san, idx) => `[${idx}]${san}`).join(' ');
+    const role =
+      id === 'L_REF'
+        ? 'Refutation/reply AFTER the played move'
+        : id === 'L_BEST'
+          ? 'Best Stockfish line BEFORE the played move'
+          : '2nd best Stockfish line BEFORE the played move';
+    lines.push(`${id} (${role}): ${indexed}`);
+  }
+  return lines.join('\n');
+}
+
+function normalizeColor(raw: unknown, fallback: AnnotationColor): AnnotationColor {
+  if (typeof raw === 'string' && VALID_COLORS.has(raw.toLowerCase() as AnnotationColor)) {
+    return raw.toLowerCase() as AnnotationColor;
+  }
+  return fallback;
+}
+
+function parseArrows(raw: unknown): BoardAnnotationArrow[] {
+  if (!Array.isArray(raw)) return [];
+  const out: BoardAnnotationArrow[] = [];
+  for (const item of raw.slice(0, 6)) {
+    if (Array.isArray(item) && item.length >= 2) {
+      const from = String(item[0] ?? '').trim().toLowerCase();
+      const to = String(item[1] ?? '').trim().toLowerCase();
+      if (SQUARE_RE.test(from) && SQUARE_RE.test(to) && from !== to) {
+        out.push({ from, to, color: normalizeColor(item[2], 'green') });
+      }
+    } else if (item && typeof item === 'object') {
+      const obj = item as Record<string, unknown>;
+      const from = String(obj.from ?? '').trim().toLowerCase();
+      const to = String(obj.to ?? '').trim().toLowerCase();
+      if (SQUARE_RE.test(from) && SQUARE_RE.test(to) && from !== to) {
+        out.push({ from, to, color: normalizeColor(obj.color, 'green') });
+      }
+    }
+  }
+  return out;
+}
+
+function parseSquares(raw: unknown): BoardAnnotationSquare[] {
+  if (!Array.isArray(raw)) return [];
+  const out: BoardAnnotationSquare[] = [];
+  const seen = new Set<string>();
+  for (const item of raw.slice(0, 6)) {
+    let square = '';
+    let color: AnnotationColor = 'yellow';
+    if (Array.isArray(item) && item.length >= 1) {
+      square = String(item[0] ?? '').trim().toLowerCase();
+      color = normalizeColor(item[1], 'yellow');
+    } else if (item && typeof item === 'object') {
+      const obj = item as Record<string, unknown>;
+      square = String(obj.square ?? '').trim().toLowerCase();
+      color = normalizeColor(obj.color, 'yellow');
+    }
+    if (SQUARE_RE.test(square) && !seen.has(square)) {
+      seen.add(square);
+      out.push({ square, color });
+    }
+  }
+  return out;
+}
+
+/**
+ * Extract the first balanced JSON object from raw LLM output (handles ```json fences
+ * or brief preambles emitted by local CLIs).
+ */
+export function extractJsonObject(raw: string): Record<string, unknown> | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // Strip ```json ... ``` wrapper if present
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : trimmed;
+
+  const start = candidate.indexOf('{');
+  if (start === -1) return null;
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < candidate.length; i++) {
+    const ch = candidate[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+      if (depth === 0) {
+        const slice = candidate.slice(start, i + 1);
+        try {
+          const parsed = JSON.parse(slice);
+          return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+            ? (parsed as Record<string, unknown>)
+            : null;
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Parse and validate an LLM response into either a Stockfish tool call,
+ * a verified structured coach card, or a graceful plain-text fallback.
+ */
+export function parseCoachOutput(
+  raw: string,
+  bundle: VerifiedLineBundle
+): ParsedCoachOutput {
+  const obj = extractJsonObject(raw);
+  if (!obj) {
+    return { kind: 'text', text: raw.trim() };
+  }
+
+  // 1. Check for Stockfish evaluation tool call
+  if (obj.tool === 'evaluate_moves' && Array.isArray(obj.moves)) {
+    const moves = obj.moves
+      .map((m) => String(m ?? '').trim())
+      .filter((m) => m.length >= 2 && m.length <= 8)
+      .slice(0, 4);
+    if (moves.length > 0) {
+      return {
+        kind: 'tool_call',
+        call: {
+          tool: 'evaluate_moves',
+          from: obj.from === 'before' ? 'before' : 'after',
+          moves,
+        },
+      };
+    }
+  }
+
+  // 2. Validate structured response fields
+  const headline = typeof obj.headline === 'string' ? obj.headline.trim() : '';
+  const reply = typeof obj.reply === 'string' ? obj.reply.trim() : '';
+  if (!headline && !reply) {
+    return { kind: 'text', text: raw.trim() };
+  }
+
+  const tags = Array.isArray(obj.tags)
+    ? obj.tags
+        .map((t) => String(t ?? '').trim())
+        .filter((t) => t.length > 0 && t.length <= 36)
+        .slice(0, 4)
+    : [];
+
+  const steps: CoachStep[] = [];
+  if (Array.isArray(obj.steps)) {
+    for (const rawStep of obj.steps.slice(0, 4)) {
+      if (!rawStep || typeof rawStep !== 'object') continue;
+      const s = rawStep as Record<string, unknown>;
+      const lineId = String(s.lineId ?? '').trim() as VerifiedLineId;
+      if (!VALID_LINE_IDS.has(lineId)) continue;
+      const line = bundle[lineId];
+      if (!line || line.pvUci.length === 0) continue;
+
+      const maxIdx = line.pvUci.length - 1;
+      const rawFrom = typeof s.fromPly === 'number' && Number.isFinite(s.fromPly) ? s.fromPly : 0;
+      const rawTo = typeof s.toPly === 'number' && Number.isFinite(s.toPly) ? s.toPly : rawFrom;
+      const fromPly = Math.max(0, Math.min(maxIdx, Math.round(rawFrom)));
+      const toPly = Math.max(fromPly, Math.min(maxIdx, Math.round(rawTo)));
+      const caption = typeof s.caption === 'string' ? s.caption.trim() : '';
+      if (!caption) continue;
+
+      steps.push({
+        lineId,
+        fromPly,
+        toPly,
+        caption,
+        arrows: parseArrows(s.arrows),
+        squares: parseSquares(s.squares),
+      });
+    }
+  }
+
+  let betterPlan: StructuredCoachResponse['betterPlan'];
+  if (obj.betterPlan && typeof obj.betterPlan === 'object') {
+    const bp = obj.betterPlan as Record<string, unknown>;
+    const bpLineId: 'L_BEST' | 'L_ALT' = bp.lineId === 'L_ALT' ? 'L_ALT' : 'L_BEST';
+    const caption = typeof bp.caption === 'string' ? bp.caption.trim() : '';
+    if (caption && bundle[bpLineId]) {
+      betterPlan = { lineId: bpLineId, caption };
+    }
+  }
+
+  const hint =
+    typeof obj.hint === 'string' && obj.hint.trim().length > 0 ? obj.hint.trim() : undefined;
+
+  const followUps = Array.isArray(obj.followUps)
+    ? obj.followUps
+        .map((q) => String(q ?? '').trim())
+        .filter((q) => q.length > 0 && q.length <= 120)
+        .slice(0, 3)
+    : [];
+
+  return {
+    kind: 'structured',
+    data: {
+      headline,
+      tags,
+      steps,
+      betterPlan,
+      hint,
+      followUps,
+      arrows: parseArrows(obj.arrows),
+      squares: parseSquares(obj.squares),
+      reply: reply || undefined,
+    },
+  };
+}
+
+export interface ResolvedStepBoardState {
+  fen: string;
+  lastFrom: string;
+  lastTo: string;
+  movesLabel: string;
+  score: Score;
+  shapes: DrawShape[];
+}
+
+export function annotationsToDrawShapes(
+  arrows: BoardAnnotationArrow[],
+  squares: BoardAnnotationSquare[]
+): DrawShape[] {
+  const shapes: DrawShape[] = [];
+  for (const sq of squares) {
+    shapes.push({
+      orig: sq.square as Key,
+      brush: sq.color,
+    });
+  }
+  for (const ar of arrows) {
+    shapes.push({
+      orig: ar.from as Key,
+      dest: ar.to as Key,
+      brush: ar.color,
+      modifiers: { lineWidth: 10 },
+    });
+  }
+  return shapes;
+}
+
+/**
+ * Replay a CoachStep deterministically using chess.js from its verified Stockfish line.
+ */
+export function resolveStepBoardState(
+  step: CoachStep,
+  bundle: VerifiedLineBundle
+): ResolvedStepBoardState | null {
+  const line = bundle[step.lineId];
+  if (!line || line.pvUci.length === 0) return null;
+
+  try {
+    const chess = new Chess(line.startFen);
+    let lastFrom = '';
+    let lastTo = '';
+    const endPly = Math.min(step.toPly, line.pvUci.length - 1);
+
+    for (let i = 0; i <= endPly; i++) {
+      const uci = line.pvUci[i];
+      if (!uci || uci.length < 4) break;
+      const move = chess.move({
+        from: uci.slice(0, 2),
+        to: uci.slice(2, 4),
+        promotion: uci.length > 4 ? uci[4] : undefined,
+      });
+      if (!move) break;
+      lastFrom = move.from;
+      lastTo = move.to;
+    }
+
+    if (!lastFrom || !lastTo) return null;
+
+    // Format only the slice [fromPly..toPly] for display on the step card
+    const sliceStartFen = (() => {
+      const c = new Chess(line.startFen);
+      for (let i = 0; i < step.fromPly; i++) {
+        const u = line.pvUci[i];
+        if (!u || u.length < 4) break;
+        c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u.length > 4 ? u[4] : undefined });
+      }
+      return c.fen();
+    })();
+
+    const movesLabel = formatPvWithNumbers(
+      sliceStartFen,
+      line.pvSan.slice(step.fromPly, endPly + 1),
+      endPly - step.fromPly + 1
+    );
+
+    return {
+      fen: chess.fen(),
+      lastFrom,
+      lastTo,
+      movesLabel,
+      score: line.score,
+      shapes: annotationsToDrawShapes(step.arrows, step.squares),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function formatStepMovesLabel(step: CoachStep, bundle: VerifiedLineBundle): string {
+  const line = bundle[step.lineId];
+  if (!line || line.pvSan.length === 0) return '';
+  try {
+    const c = new Chess(line.startFen);
+    for (let i = 0; i < step.fromPly; i++) {
+      const u = line.pvUci[i];
+      if (!u || u.length < 4) break;
+      c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u.length > 4 ? u[4] : undefined });
+    }
+    return formatPvWithNumbers(
+      c.fen(),
+      line.pvSan.slice(step.fromPly, step.toPly + 1),
+      step.toPly - step.fromPly + 1
+    );
+  } catch {
+    return line.pvSan.slice(step.fromPly, step.toPly + 1).join(' ');
+  }
+}
