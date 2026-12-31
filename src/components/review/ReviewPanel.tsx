@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Bookmark,
+  BookmarkCheck,
   Check,
   Copy,
   Eye,
@@ -67,6 +69,9 @@ interface ReviewPanelProps {
   coachError: string | null;
   activeStepKey: string | null;
   hasActiveCoachAnnotations: boolean;
+  isCurrentMoveSaved: boolean;
+  isSavingMistake: boolean;
+  onSaveCurrentMove: () => void;
   onSelectPly: (ply: number) => void;
   onPreviewPvStep: (
     fenStart: string,
@@ -435,6 +440,9 @@ export function ReviewPanel({
   coachError,
   activeStepKey,
   hasActiveCoachAnnotations,
+  isCurrentMoveSaved,
+  isSavingMistake,
+  onSaveCurrentMove,
   onSelectPly,
   onPreviewPvStep,
   onActivateCoachStep,
@@ -782,6 +790,38 @@ export function ReviewPanel({
 
                 {/* Action CTAs */}
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {currentMove.quality &&
+                    ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(currentMove.quality) && (
+                      <button
+                        type="button"
+                        onClick={onSaveCurrentMove}
+                        disabled={isSavingMistake}
+                        className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium transition hover:opacity-80 disabled:opacity-50"
+                        style={{
+                          backgroundColor: isCurrentMoveSaved
+                            ? 'var(--accent-soft)'
+                            : 'var(--surface-2)',
+                          color: isCurrentMoveSaved ? 'var(--highlight)' : 'var(--text)',
+                          borderRadius: 'var(--radius)',
+                        }}
+                        title={
+                          isCurrentMoveSaved
+                            ? t.review.savedToNotebookBtn
+                            : t.review.saveToNotebookBtn
+                        }
+                      >
+                        {isCurrentMoveSaved ? (
+                          <BookmarkCheck className="h-3.5 w-3.5" />
+                        ) : (
+                          <Bookmark className="h-3.5 w-3.5" />
+                        )}
+                        <span className="hidden xl:inline">
+                          {isCurrentMoveSaved
+                            ? t.review.savedToNotebookBtn
+                            : t.review.saveToNotebookBtn}
+                        </span>
+                      </button>
+                    )}
                   <button
                     onClick={() => void handleCopyPromptClick()}
                     disabled={isBusy}

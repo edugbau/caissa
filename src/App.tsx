@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import type { DrawShape } from 'chessground/draw';
 import {
+  BookMarked,
   ChevronDown,
   Cpu,
   ExternalLink,
@@ -69,11 +70,27 @@ import {
   type AnalysisPreferences,
 } from './config/preferences';
 import { playChessSound } from './config/sounds';
-import { ChessBoardPanel, type BoardOverlayPreview } from './components/board/ChessBoardPanel';
+import {
+  ChessBoardPanel,
+  type BoardDrillView,
+  type BoardOverlayPreview,
+} from './components/board/ChessBoardPanel';
 import { ReviewPanel } from './components/review/ReviewPanel';
 import { SettingsPopover } from './components/modals/SettingsPopover';
 import { ImportModal } from './components/modals/ImportModal';
 import { AISettingsModal } from './components/modals/AISettingsModal';
+import { NotebookModal } from './components/modals/NotebookModal';
+import type { MistakeEntry, NotebookSnapshot } from './notebook/types';
+import {
+  buildMistakeEntryFromMove,
+  buildPlayerPatternMemory,
+  deleteMistakeEntry,
+  isMistakeDueForReview,
+  loadNotebook,
+  makeMistakeId,
+  recordMistakePractice,
+  saveMistakeEntries,
+} from './notebook/notebookStore';
 
 interface ExplorationState {
   mode: 'whatif' | 'pv' | 'coach';
@@ -83,6 +100,18 @@ interface ExplorationState {
   from: string;
   to: string;
   initialScore: Score | null;
+}
+
+interface DrillSessionState {
+  queue: MistakeEntry[];
+  index: number;
+  status: 'solving' | 'solved' | 'revealed';
+  feedback: string | null;
+  hintVisible: boolean;
+  displayFen: string;
+  lastFrom: string | null;
+  lastTo: string | null;
+  resetNonce: number;
 }
 
 export function App() {
@@ -113,7 +142,17 @@ export function App() {
   });
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [notebookOpen, setNotebookOpen] = useState(false);
   const [popoverOpen, setPopoverOpen] = useState(false);
+
+  const [notebook, setNotebook] = useState<NotebookSnapshot>({
+    storageMode: 'browser',
+    entries: [],
+  });
+  const [isSavingMistake, setIsSavingMistake] = useState(false);
+  const [isImportingMistakes, setIsImportingMistakes] = useState(false);
+  const [importMistakeNotice, setImportMistakeNotice] = useState<string | null>(null);
+  const [drillSession, setDrillSession] = useState<DrillSessionState | null>(null);
 
   const [fullAnalysisProgress, setFullAnalysisProgress] =
     useState<FullAnalysisProgress | null>(null);
@@ -143,6 +182,10 @@ export function App() {
     saveTheme(theme);
   }, [theme]);
 
+  useEffect(() => {
+    void loadNotebook().then(setNotebook);
+  }, []);
+
   const handlePrefsChange = useCallback((next: AnalysisPreferences) => {
     setPrefs(next);
     saveAnalysisPrefs(next);
@@ -162,11 +205,13 @@ export function App() {
   const currentMove: AnalyzedMove | null =
     currentPly > 0 ? game.moves[currentPly - 1] ?? null : null;
 
-  const displayFen = exploration
-    ? exploration.fenAfter
-    : currentMove
-      ? currentMove.fenAfter
-      : game.initialFen;
+  const displayFen = drillSession
+    ? drillSession.displayFen
+    : exploration
+      ? exploration.fenAfter
+      : currentMove
+        ? currentMove.fenAfter
+        : game.initialFen;
 
   // Only expose live lines that strictly match `displayFen`
   const syncedLiveLines = useMemo<EngineLine[]>(
@@ -225,6 +270,17 @@ export function App() {
     [game.moves]
   );
 
+  const dueMistakeCount = useMemo(
+    () => notebook.entries.filter((e) => isMistakeDueForReview(e)).length,
+    [notebook.entries]
+  );
+
+  const isCurrentMoveSaved = useMemo(() => {
+    if (!currentMove) return false;
+    const id = makeMistakeId(game.id, currentMove.ply);
+    return notebook.entries.some((e) => e.id === id);
+  }, [currentMove, game.id, notebook.entries]);
+
   const stopCoachStream = useCallback(() => {
     coachAbortRef.current?.abort();
     coachAbortRef.current = null;
@@ -260,6 +316,7 @@ export function App() {
         }
       }
       setExploration(null);
+      setDrillSession(null);
       setHoveredPvUci(null);
       setCoachShapes([]);
       setActiveStepKey(null);
@@ -273,7 +330,7 @@ export function App() {
   // Keyboard navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (importOpen || settingsOpen) return;
+      if (importOpen || settingsOpen || notebookOpen || drillSession) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -301,7 +358,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentPly, game.moves.length, handleGoToPly, importOpen, settingsOpen]);
+  }, [currentPly, game.moves.length, handleGoToPly, importOpen, settingsOpen, notebookOpen, drillSession]);
 
   // Lichess-style live Stockfish analysis on the EXACT `displayFen` currently on the board.
   // Debounced slightly (140ms) so fast move scrubbing stays silky-smooth at 60fps.
@@ -309,9 +366,9 @@ export function App() {
     liveEngineAbortRef.current?.abort();
     setHoveredPvUci(null);
 
-    if (!prefs.engineEnabled || fullAnalysisProgress !== null) {
+    if (!prefs.engineEnabled || fullAnalysisProgress !== null || drillSession?.status === 'solving') {
       setIsEngineThinking(false);
-      if (!prefs.engineEnabled) {
+      if (!prefs.engineEnabled || drillSession?.status === 'solving') {
         setLiveAnalysis({ fen: '', lines: [] });
       }
       return;
@@ -380,6 +437,7 @@ export function App() {
     prefs.arrowCount,
     prefs.engineDepth,
     fullAnalysisProgress !== null,
+    drillSession?.status === 'solving',
   ]);
 
   const handleRunFullAnalysis = async () => {
@@ -422,6 +480,7 @@ export function App() {
     fullAnalysisAbortRef.current?.abort();
     setFullAnalysisProgress(null);
     setExploration(null);
+    setDrillSession(null);
     setHoveredPvUci(null);
     setCoachShapes([]);
     setActiveStepKey(null);
@@ -486,7 +545,196 @@ export function App() {
     }
   };
 
+  const handleStartDrill = (entries: MistakeEntry[]) => {
+    if (entries.length === 0) return;
+    const first = entries[0];
+    setExploration(null);
+    setHoveredPvUci(null);
+    setActiveStepKey(null);
+    setCoachShapes([]);
+    stopCoachStream();
+    setOrientation(first.side === 'w' ? 'white' : 'black');
+    setDrillSession({
+      queue: entries,
+      index: 0,
+      status: 'solving',
+      feedback: null,
+      hintVisible: false,
+      displayFen: first.fenBefore,
+      lastFrom: null,
+      lastTo: null,
+      resetNonce: 0,
+    });
+  };
+
+  const handleDrillReveal = () => {
+    if (!drillSession || drillSession.status !== 'solving') return;
+    const entry = drillSession.queue[drillSession.index];
+    const from = entry.bestMoveUci.slice(0, 2);
+    const to = entry.bestMoveUci.slice(2, 4);
+    try {
+      const chess = new Chess(entry.fenBefore);
+      chess.move({
+        from,
+        to,
+        promotion: entry.bestMoveUci.length > 4 ? entry.bestMoveUci[4] : undefined,
+      });
+      setCoachShapes(
+        annotationsToDrawShapes([{ from, to, color: 'green' }], [{ square: to, color: 'green' }])
+      );
+      setDrillSession({
+        ...drillSession,
+        status: 'revealed',
+        feedback: t.notebook.drillRevealed(entry.bestMoveSan),
+        displayFen: chess.fen(),
+        lastFrom: from,
+        lastTo: to,
+      });
+      void recordMistakePractice(entry.id, false).then(setNotebook);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDrillNext = () => {
+    if (!drillSession) return;
+    const nextIdx = drillSession.index + 1;
+    if (nextIdx >= drillSession.queue.length) {
+      setDrillSession(null);
+      setCoachShapes([]);
+      return;
+    }
+    const nextEntry = drillSession.queue[nextIdx];
+    setCoachShapes([]);
+    setOrientation(nextEntry.side === 'w' ? 'white' : 'black');
+    setDrillSession({
+      queue: drillSession.queue,
+      index: nextIdx,
+      status: 'solving',
+      feedback: null,
+      hintVisible: false,
+      displayFen: nextEntry.fenBefore,
+      lastFrom: null,
+      lastTo: null,
+      resetNonce: 0,
+    });
+  };
+
+  const handleSaveCurrentMoveToNotebook = async () => {
+    if (!currentMove || isSavingMistake) return;
+    setIsSavingMistake(true);
+    try {
+      const enriched =
+        currentMove.bestMoveUci && currentMove.bestMoveSan
+          ? currentMove
+          : await enrichMoveForCoach(currentMove, { depth: 12 });
+      const latestStructured = [...currentMessages]
+        .reverse()
+        .find((m) => m.role === 'assistant' && m.structured)?.structured;
+      const entry = buildMistakeEntryFromMove(game, enriched, latestStructured);
+      if (entry) {
+        const updated = await saveMistakeEntries([entry]);
+        setNotebook(updated);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setIsSavingMistake(false);
+    }
+  };
+
+  const handleImportGameMistakes = async () => {
+    if (isImportingMistakes) return;
+    const candidateMoves = game.moves.filter(
+      (m) => m.quality && ['blunder', 'mistake', 'miss'].includes(m.quality)
+    );
+    if (candidateMoves.length === 0) {
+      setImportMistakeNotice(t.notebook.noMistakesInGame);
+      return;
+    }
+    setIsImportingMistakes(true);
+    setImportMistakeNotice(null);
+    try {
+      const engine = getStockfishEngine();
+      const entries: MistakeEntry[] = [];
+      for (const m of candidateMoves.slice(0, 8)) {
+        let enriched = m;
+        if (!m.bestMoveUci || !m.bestMoveSan) {
+          const lines = await engine.analyzePosition(m.fenBefore, { depth: 12, multipv: 1 });
+          if (lines[0]?.pvUci[0] && lines[0]?.pvSan[0]) {
+            enriched = {
+              ...m,
+              bestMoveUci: lines[0].pvUci[0],
+              bestMoveSan: lines[0].pvSan[0],
+              topLinesBefore: lines,
+            };
+          }
+        }
+        const built = buildMistakeEntryFromMove(game, enriched);
+        if (built) entries.push(built);
+      }
+      if (entries.length > 0) {
+        const updated = await saveMistakeEntries(entries);
+        setNotebook(updated);
+      } else {
+        setImportMistakeNotice(t.notebook.noMistakesInGame);
+      }
+    } catch {
+      setImportMistakeNotice(t.errors.stockfishAnalysisError);
+    } finally {
+      setIsImportingMistakes(false);
+    }
+  };
+
   const handleUserMove = (from: string, to: string) => {
+    if (drillSession) {
+      if (drillSession.status !== 'solving') return;
+      const entry = drillSession.queue[drillSession.index];
+      try {
+        const chess = new Chess(entry.fenBefore);
+        const promotion =
+          entry.bestMoveUci.length > 4 &&
+          entry.bestMoveUci.slice(0, 4) === `${from}${to}`
+            ? entry.bestMoveUci[4]
+            : 'q';
+        const move = chess.move({ from, to, promotion });
+        if (!move) return;
+        const playedUci = `${move.from}${move.to}${move.promotion ?? ''}`;
+        if (playedUci === entry.bestMoveUci || move.san === entry.bestMoveSan) {
+          if (prefs.soundEnabled) playChessSound('brilliant');
+          setCoachShapes(
+            annotationsToDrawShapes(
+              [{ from: move.from, to: move.to, color: 'green' }],
+              [{ square: move.to, color: 'green' }]
+            )
+          );
+          setDrillSession({
+            ...drillSession,
+            status: 'solved',
+            feedback: t.notebook.drillSolved(entry.bestMoveSan),
+            displayFen: chess.fen(),
+            lastFrom: move.from,
+            lastTo: move.to,
+          });
+          void recordMistakePractice(entry.id, true).then(setNotebook);
+        } else {
+          if (prefs.soundEnabled) playChessSound('blunder');
+          // Reset piece back to fenBefore and let user retry
+          setDrillSession({
+            ...drillSession,
+            feedback: t.notebook.drillWrong(move.san),
+            displayFen: entry.fenBefore,
+            lastFrom: null,
+            lastTo: null,
+            resetNonce: drillSession.resetNonce + 1,
+          });
+        }
+      } catch {
+        // ignore illegal drill move
+      }
+      return;
+    }
+
     const baseFen = displayFen;
     try {
       const chess = new Chess(baseFen);
@@ -554,10 +802,18 @@ export function App() {
         ],
       }));
 
+      const playerMemory = buildPlayerPatternMemory(
+        notebook.entries,
+        game,
+        enriched,
+        aiConfig.language
+      );
+
       const result = await explainMoveStructured({
         config: aiConfig,
         game,
         move: enriched,
+        playerMemory,
         signal: controller.signal,
         onDelta: (chunk) => {
           setChatsByKey((prev) => {
@@ -655,6 +911,12 @@ export function App() {
       if (controller.signal.aborted) return;
 
       setCoachStatus('streaming');
+      const playerMemory = buildPlayerPatternMemory(
+        notebook.entries,
+        game,
+        enriched,
+        aiConfig.language
+      );
       const result = await coachFollowUpStructured({
         config: aiConfig,
         game,
@@ -662,6 +924,7 @@ export function App() {
         history: priorHistory,
         question: questionText,
         whatIf,
+        playerMemory,
         signal: controller.signal,
         onToolRunning: (moves) => {
           setCoachStatus('tool');
@@ -805,16 +1068,53 @@ export function App() {
 
   const isAIConfigured = validateAIConfig(aiConfig) === null;
 
-  const overlayPreview: BoardOverlayPreview | null = exploration
-    ? {
-        mode: exploration.mode,
-        label: exploration.label,
-        from: exploration.from,
-        to: exploration.to,
-        evalScore: syncedLiveLines[0]?.score ?? exploration.initialScore,
-        loading: prefs.engineEnabled && isEngineThinking && syncedLiveLines.length === 0,
-      }
+  const drillView: BoardDrillView | null = drillSession
+    ? (() => {
+        const entry = drillSession.queue[drillSession.index];
+        return {
+          index: drillSession.index,
+          total: drillSession.queue.length,
+          moveLabel: `${entry.moveNumber}${entry.side === 'w' ? '.' : '...'}${entry.playedSan}`,
+          opening: entry.opening,
+          status: drillSession.status,
+          feedback: drillSession.feedback,
+          hint: entry.hint,
+          hintVisible: drillSession.hintVisible,
+          resetNonce: drillSession.resetNonce,
+          caption: entry.betterPlanCaption || entry.headline,
+          onShowHint: () =>
+            setDrillSession((prev) => (prev ? { ...prev, hintVisible: true } : null)),
+          onRevealSolution: handleDrillReveal,
+          onNext: handleDrillNext,
+          onExit: () => {
+            setDrillSession(null);
+            setCoachShapes([]);
+          },
+        };
+      })()
     : null;
+
+  const overlayPreview: BoardOverlayPreview | null = drillSession
+    ? drillSession.lastFrom && drillSession.lastTo
+      ? {
+          mode: 'coach',
+          label: drillSession.queue[drillSession.index].bestMoveSan,
+          from: drillSession.lastFrom,
+          to: drillSession.lastTo,
+          evalScore: null,
+          loading: false,
+        }
+      : null
+    : exploration
+      ? {
+          mode: exploration.mode,
+          label: exploration.label,
+          from: exploration.from,
+          to: exploration.to,
+          evalScore: syncedLiveLines[0]?.score ?? exploration.initialScore,
+          loading: prefs.engineEnabled && isEngineThinking && syncedLiveLines.length === 0,
+        }
+      : null;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -916,6 +1216,34 @@ export function App() {
             </button>
 
             <button
+              onClick={() => {
+                setImportMistakeNotice(null);
+                setNotebookOpen(true);
+              }}
+              className="relative inline-flex h-9 w-9 items-center justify-center transition hover:opacity-80"
+              style={{
+                backgroundColor: notebookOpen ? 'var(--accent)' : 'var(--surface-2)',
+                color: notebookOpen ? 'var(--accent-fg)' : 'var(--text)',
+                borderRadius: 'var(--radius)',
+              }}
+              title={t.header.notebookTitle}
+              aria-label={t.header.notebookTitle}
+            >
+              <BookMarked className="h-4 w-4" />
+              {dueMistakeCount > 0 && (
+                <span
+                  className="font-mono-num absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold"
+                  style={{
+                    backgroundColor: 'var(--accent)',
+                    color: 'var(--accent-fg)',
+                  }}
+                >
+                  {dueMistakeCount > 9 ? '9+' : dueMistakeCount}
+                </span>
+              )}
+            </button>
+
+            <button
               onClick={() => setSettingsOpen(true)}
               className="relative inline-flex h-9 w-9 items-center justify-center transition hover:opacity-80"
               style={{
@@ -998,6 +1326,7 @@ export function App() {
             arrowCount={prefs.engineEnabled ? prefs.arrowCount : 0}
             hoveredPvUci={hoveredPvUci}
             coachShapes={coachShapes}
+            drillView={drillView}
             showCoordinates={prefs.showCoordinates}
             showQualityBadges={prefs.showQualityBadges}
             orientation={orientation}
@@ -1042,6 +1371,9 @@ export function App() {
             coachError={coachError}
             activeStepKey={activeStepKey}
             hasActiveCoachAnnotations={coachShapes.length > 0 || activeStepKey !== null}
+            isCurrentMoveSaved={isCurrentMoveSaved}
+            isSavingMistake={isSavingMistake}
+            onSaveCurrentMove={() => void handleSaveCurrentMoveToNotebook()}
             onSelectPly={handleGoToPly}
             onPreviewPvStep={handlePreviewPvStep}
             onActivateCoachStep={handleActivateCoachStep}
@@ -1055,6 +1387,18 @@ export function App() {
           />
         </section>
       </main>
+
+      <NotebookModal
+        lang={lang}
+        open={notebookOpen}
+        notebook={notebook}
+        isImportingGame={isImportingMistakes}
+        importNotice={importMistakeNotice}
+        onClose={() => setNotebookOpen(false)}
+        onImportGameMistakes={() => void handleImportGameMistakes()}
+        onStartDrill={handleStartDrill}
+        onDeleteEntry={(id) => void deleteMistakeEntry(id).then(setNotebook)}
+      />
 
       <ImportModal
         lang={lang}

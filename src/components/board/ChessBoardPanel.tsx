@@ -9,7 +9,9 @@ import {
   ChevronLast,
   ChevronLeft,
   ChevronRight,
+  Eye,
   FlipVertical2,
+  Lightbulb,
   RotateCcw,
   Sparkles,
   Target,
@@ -29,6 +31,23 @@ export interface BoardOverlayPreview {
   loading: boolean;
 }
 
+export interface BoardDrillView {
+  index: number;
+  total: number;
+  moveLabel: string;
+  opening?: string;
+  status: 'solving' | 'solved' | 'revealed';
+  feedback: string | null;
+  hint?: string;
+  hintVisible: boolean;
+  resetNonce?: number;
+  caption?: string;
+  onShowHint: () => void;
+  onRevealSolution: () => void;
+  onNext: () => void;
+  onExit: () => void;
+}
+
 interface ChessBoardPanelProps {
   lang: Language;
   game: GameData;
@@ -46,6 +65,8 @@ interface ChessBoardPanelProps {
   hoveredPvUci: string | null;
   /** Pedagogical arrows & highlighted squares from the active Coach step/reply */
   coachShapes: DrawShape[];
+  /** Active blunder drill session (hides spoilers while solving) */
+  drillView?: BoardDrillView | null;
   showCoordinates: boolean;
   showQualityBadges: boolean;
   orientation: 'white' | 'black';
@@ -171,6 +192,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
   arrowCount,
   hoveredPvUci,
   coachShapes,
+  drillView,
   showCoordinates,
   showQualityBadges,
   orientation,
@@ -233,13 +255,17 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
   }, [displayFen, liveEngineLines, isEngineThinking]);
 
   const autoShapes = useMemo<DrawShape[]>(() => {
+    // During an active blunder drill, never leak Stockfish arrows as spoilers
+    if (drillView) {
+      return drillView.status === 'solving' ? [] : coachShapes;
+    }
     // When inspecting Coach pedagogical annotations/steps, keep the board clean by showing those shapes
     if (coachShapes.length > 0 && !hoveredPvUci) {
       return coachShapes;
     }
     const engineShapes = buildSyncedArrows(displayFen, settledArrowLines, arrowCount, hoveredPvUci);
     return coachShapes.length > 0 ? [...engineShapes, ...coachShapes] : engineShapes;
-  }, [displayFen, settledArrowLines, arrowCount, hoveredPvUci, coachShapes]);
+  }, [displayFen, settledArrowLines, arrowCount, hoveredPvUci, coachShapes, drillView]);
 
   useEffect(() => {
     if (!boardContainerRef.current) return;
@@ -271,6 +297,8 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
   const lastMoveFrom = overlayPreview ? overlayPreview.from : currentMove?.from ?? null;
   const lastMoveTo = overlayPreview ? overlayPreview.to : currentMove?.to ?? null;
 
+  const drillResetNonce = drillView?.resetNonce ?? 0;
+
   useEffect(() => {
     const api = cgApiRef.current;
     if (!api) return;
@@ -299,6 +327,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
     legalDests,
     lastMoveFrom,
     lastMoveTo,
+    drillResetNonce,
   ]);
 
   // Arrows update independently without touching piece positions or interrupting slide animations
@@ -314,7 +343,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
   const bottomAcc = orientation === 'white' ? whiteAccuracy : blackAccuracy;
 
   const qualityBadge =
-    showQualityBadges && !overlayPreview && currentMove?.quality
+    showQualityBadges && !overlayPreview && !drillView && currentMove?.quality
       ? MOVE_QUALITY_META[currentMove.quality]
       : null;
   const badgeCoords =
@@ -347,8 +376,130 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
         )}
       </div>
 
+      {/* Live Blunder Drill banner */}
+      {drillView && (
+        <div
+          className="space-y-2 px-3 py-2.5 text-xs"
+          style={{
+            backgroundColor: 'var(--surface)',
+            border: '1px solid var(--highlight)',
+            borderRadius: 'var(--radius)',
+          }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className="font-mono-num px-1.5 py-0.5 text-[10px] font-bold tracking-wider uppercase"
+                style={{
+                  backgroundColor: 'var(--accent)',
+                  color: 'var(--accent-fg)',
+                  borderRadius: 'var(--radius)',
+                }}
+              >
+                {t.notebook.drillTag(drillView.index, drillView.total)}
+              </span>
+              <span className="font-semibold">
+                {t.notebook.drillPrompt(drillView.moveLabel)}
+              </span>
+              {drillView.opening && (
+                <span style={{ color: 'var(--text-muted)' }}>· {drillView.opening}</span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5">
+              {drillView.status === 'solving' && drillView.hint && !drillView.hintVisible && (
+                <button
+                  type="button"
+                  onClick={drillView.onShowHint}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium transition hover:opacity-80"
+                  style={{
+                    backgroundColor: 'var(--surface-2)',
+                    color: 'var(--highlight)',
+                    borderRadius: 'var(--radius)',
+                  }}
+                >
+                  <Lightbulb className="h-3 w-3" />
+                  {t.notebook.drillHintBtn}
+                </button>
+              )}
+              {drillView.status === 'solving' && (
+                <button
+                  type="button"
+                  onClick={drillView.onRevealSolution}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium transition hover:opacity-80"
+                  style={{
+                    backgroundColor: 'var(--surface-2)',
+                    color: 'var(--text)',
+                    borderRadius: 'var(--radius)',
+                  }}
+                >
+                  <Eye className="h-3 w-3" />
+                  {t.notebook.drillRevealBtn}
+                </button>
+              )}
+              {drillView.status !== 'solving' && (
+                <button
+                  type="button"
+                  onClick={drillView.onNext}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold transition hover:opacity-90"
+                  style={{
+                    backgroundColor: 'var(--accent)',
+                    color: 'var(--accent-fg)',
+                    borderRadius: 'var(--radius)',
+                  }}
+                >
+                  {drillView.index + 1 < drillView.total
+                    ? t.notebook.drillNextBtn
+                    : t.notebook.drillFinishBtn}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={drillView.onExit}
+                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium transition hover:opacity-80"
+                style={{
+                  backgroundColor: 'var(--surface-2)',
+                  color: 'var(--text-muted)',
+                  borderRadius: 'var(--radius)',
+                }}
+              >
+                <RotateCcw className="h-3 w-3" />
+                {t.notebook.drillExitBtn}
+              </button>
+            </div>
+          </div>
+
+          {drillView.hintVisible && drillView.hint && (
+            <div className="flex items-start gap-1.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
+              <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: 'var(--highlight)' }} />
+              <span>{drillView.hint}</span>
+            </div>
+          )}
+
+          {drillView.feedback && (
+            <div
+              className="text-xs font-semibold"
+              style={{
+                color:
+                  drillView.status === 'solved'
+                    ? 'var(--status-ok)'
+                    : drillView.status === 'revealed'
+                      ? 'var(--highlight)'
+                      : 'var(--status-error-fg)',
+              }}
+            >
+              {drillView.feedback}
+              {drillView.status !== 'solving' && drillView.caption && (
+                <span className="ml-1.5 font-normal" style={{ color: 'var(--text-secondary)' }}>
+                  — {drillView.caption}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Preview / What-If banner */}
-      {overlayPreview && (
+      {!drillView && overlayPreview && (
         <div
           className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
           style={{
@@ -413,7 +564,11 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
           borderRadius: 'var(--radius-lg)',
         }}
       >
-        <EvalBar score={displayScore} orientation={orientation} lang={lang} />
+        <EvalBar
+          score={drillView?.status === 'solving' ? null : displayScore}
+          orientation={orientation}
+          lang={lang}
+        />
 
         <div className="relative aspect-square w-full">
           <div ref={boardContainerRef} className="h-full w-full" />

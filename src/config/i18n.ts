@@ -71,6 +71,7 @@ export interface TranslationDict {
     switchLanguageTitle: string;
     menuTitle: string;
     importBtn: string;
+    notebookTitle: string;
   };
   popover: {
     themeSection: string;
@@ -148,6 +149,40 @@ export interface TranslationDict {
     showAnnotationsBtn: string;
     clearAnnotationsBtn: string;
     walkthroughBanner: string;
+    saveToNotebookBtn: string;
+    savedToNotebookBtn: string;
+  };
+  notebook: {
+    title: string;
+    subtitle: string;
+    storageFs: (dir: string) => string;
+    storageBrowser: string;
+    loggedCount: (n: number) => string;
+    dueCount: (n: number) => string;
+    drillDueBtn: (n: number) => string;
+    drillAllBtn: (n: number) => string;
+    importGameMistakesBtn: string;
+    importingMistakes: string;
+    noMistakesInGame: string;
+    patternsHeading: string;
+    allPatternsBtn: string;
+    emptyTitle: string;
+    emptyDesc: string;
+    betterLabel: string;
+    practiceBtn: string;
+    deleteTitle: string;
+    solvedBadge: (solved: number, attempts: number) => string;
+    dueBadge: string;
+    drillTag: (idx: number, total: number) => string;
+    drillPrompt: (moveLabel: string) => string;
+    drillWrong: (playedSan: string) => string;
+    drillSolved: (bestSan: string) => string;
+    drillRevealed: (bestSan: string) => string;
+    drillHintBtn: string;
+    drillRevealBtn: string;
+    drillNextBtn: string;
+    drillFinishBtn: string;
+    drillExitBtn: string;
   };
   qualities: Record<MoveQuality, { label: string; shortLabel: string }>;
   phases: Record<'opening' | 'middlegame' | 'endgame', string>;
@@ -224,6 +259,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       switchLanguageTitle: 'Switch interface & Coach language',
       menuTitle: 'Board & engine settings',
       importBtn: 'Import',
+      notebookTitle: 'Mistake notebook & practice drills',
     },
     popover: {
       themeSection: 'Theme',
@@ -307,6 +343,41 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       showAnnotationsBtn: 'Show on board',
       clearAnnotationsBtn: 'Reset board',
       walkthroughBanner: 'Coach step',
+      saveToNotebookBtn: 'Save mistake',
+      savedToNotebookBtn: 'Saved',
+    },
+    notebook: {
+      title: 'Mistake Notebook',
+      subtitle: 'Your local pattern memory & blunder drills (never touches personal vaults).',
+      storageFs: (dir) => `Local folder: ${dir}`,
+      storageBrowser: 'Browser storage',
+      loggedCount: (n) => `${n} logged`,
+      dueCount: (n) => `${n} due`,
+      drillDueBtn: (n) => `Drill due (${n})`,
+      drillAllBtn: (n) => `Practice all (${n})`,
+      importGameMistakesBtn: 'Import game mistakes',
+      importingMistakes: 'Scanning with Stockfish…',
+      noMistakesInGame: 'No blunders, mistakes, or misses found in this game.',
+      patternsHeading: 'Recurring patterns',
+      allPatternsBtn: 'All',
+      emptyTitle: 'No mistakes saved yet',
+      emptyDesc:
+        'Click “Save mistake” after reviewing a blunder, or import the mistakes from the current game to build your personal pattern profile.',
+      betterLabel: 'Better:',
+      practiceBtn: 'Practice',
+      deleteTitle: 'Remove from notebook',
+      solvedBadge: (s, a) => `${s}/${a} solved`,
+      dueBadge: 'Due',
+      drillTag: (idx, total) => `Drill ${idx + 1}/${total}`,
+      drillPrompt: (moveLabel) => `Find a better move than ${moveLabel}`,
+      drillWrong: (san) => `${san} isn’t the best move — try again.`,
+      drillSolved: (best) => `Correct! ${best} fixes the blunder.`,
+      drillRevealed: (best) => `Solution: ${best}`,
+      drillHintBtn: 'Hint',
+      drillRevealBtn: 'Solution',
+      drillNextBtn: 'Next',
+      drillFinishBtn: 'Done',
+      drillExitBtn: 'Exit',
     },
     qualities: {
       book: { label: 'Book', shortLabel: 'Book' },
@@ -427,6 +498,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       switchLanguageTitle: 'Cambiar idioma de interfaz y Coach',
       menuTitle: 'Ajustes de tablero y motor',
       importBtn: 'Importar',
+      notebookTitle: 'Cuaderno de errores y práctica',
     },
     popover: {
       themeSection: 'Tema',
@@ -510,6 +582,41 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       showAnnotationsBtn: 'Ver en tablero',
       clearAnnotationsBtn: 'Restaurar tablero',
       walkthroughBanner: 'Paso del Coach',
+      saveToNotebookBtn: 'Guardar error',
+      savedToNotebookBtn: 'Guardado',
+    },
+    notebook: {
+      title: 'Cuaderno de errores',
+      subtitle: 'Tu memoria local de patrones y práctica de blunders (aislado de tu vault personal).',
+      storageFs: (dir) => `Carpeta local: ${dir}`,
+      storageBrowser: 'Almacenamiento local',
+      loggedCount: (n) => `${n} guardados`,
+      dueCount: (n) => `${n} pendientes`,
+      drillDueBtn: (n) => `Practicar pendientes (${n})`,
+      drillAllBtn: (n) => `Practicar todos (${n})`,
+      importGameMistakesBtn: 'Importar errores de esta partida',
+      importingMistakes: 'Analizando con Stockfish…',
+      noMistakesInGame: 'No se encontraron blunders, errores ni oportunidades perdidas en esta partida.',
+      patternsHeading: 'Patrones recurrentes',
+      allPatternsBtn: 'Todos',
+      emptyTitle: 'Todavía no hay errores guardados',
+      emptyDesc:
+        'Pulsa «Guardar error» tras revisar un blunder o importa los errores de la partida actual para crear tu perfil de patrones.',
+      betterLabel: 'Mejor:',
+      practiceBtn: 'Practicar',
+      deleteTitle: 'Eliminar del cuaderno',
+      solvedBadge: (s, a) => `${s}/${a} resueltos`,
+      dueBadge: 'Pendiente',
+      drillTag: (idx, total) => `Práctica ${idx + 1}/${total}`,
+      drillPrompt: (moveLabel) => `Encuentra una jugada mejor que ${moveLabel}`,
+      drillWrong: (san) => `${san} no es la mejor jugada — inténtalo de nuevo.`,
+      drillSolved: (best) => `¡Correcto! ${best} corrige el error.`,
+      drillRevealed: (best) => `Solución: ${best}`,
+      drillHintBtn: 'Pista',
+      drillRevealBtn: 'Solución',
+      drillNextBtn: 'Siguiente',
+      drillFinishBtn: 'Terminar',
+      drillExitBtn: 'Salir',
     },
     qualities: {
       book: { label: 'Libro', shortLabel: 'Libro' },
