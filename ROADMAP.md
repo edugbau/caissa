@@ -31,13 +31,13 @@ This roadmap tracks completed milestones and planned phases for **cAIssa** (Stoc
 - **Lazy Maia-3 Human ELO Lens (`onnxruntime-web/wasm`)**: pinned Hugging Face revision of `maia3-5m.fp16.onnx` (~10.8 MB, downloaded on demand and cached in browser Cache API), strict-CSP safe SIMD WASM inference, empirical Chess.com ↔ Lichess ELO offset, human-findability verdicts & practical alternatives surfaced in the UI and AI Coach context, with deterministic heuristic fallback when off or offline.
 - **Fast Multi-Game Scanner (Last 15–25 Games → Mistake Notebook)**: batch-fetches recent Lichess or Chess.com games, runs an isolated parallel Stockfish worker pool (+ IndexedDB cache and server eval reuse), aggregates phase impact, recurring opening leaks, and increment-aware clock habits, and populates `~/.caissa/notebook/` with human-prioritized mistakes in one click.
 
+### Phase 3 — Daily Flow & Reading Polish
+- **Global Chess Notation Selector (`KQRBN` / `RDTAC` / Figurines `♔♕♖♗♘`)**: switches piece notation globally across the move verdict header, live Stockfish MultiPV lines, Coach cards & prose, Moves list, Critical moments, Facts refutation, Board overlay banners, Drills, and Notebook cards — with full figurine support in interactive hover (`8.♗xb4`, `♘f3`).
+- **One-Click «Latest Game» & Post-Game Auto-Watch**: compact header control to configure your Lichess or Chess.com handle, pull your most recently finished game in one click (automatically flipping to your color and launching 2-pass Stockfish analysis when needed), pre-fill the Notebook scanner handle, and optionally auto-watch every 25s while the tab is visible (auto-loading when idle or showing a non-intrusive «New game» pill when busy in a Drill or Coach session).
+
 ---
 
 ## Planned Phases
-
-### Phase 3 — Daily Flow & Reading Polish
-3. **Global Chess Notation Selector (`KQRBN` / `RDTAC` / Figurines `♔♕♖♗♘`)** across the move list, live PV lines, and Coach cards.
-4. **One-Click «Latest Game» & Post-Game Auto-Watch** in the header to immediately pull and analyze your most recently finished Lichess or Chess.com game.
 
 ### Phase 4 — Active Learning & Deep Analysis
 5. **Multi-Move Tactical Drills (2–3 ply puzzles) + «No-Hint» Mode** (mixing tactical, defensive, and quiet positions so you don't know in advance whether a tactic exists).
