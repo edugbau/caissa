@@ -10,6 +10,8 @@ export interface AnalysisPreferences {
   arrowCount: number;
   /** Local Stockfish search depth (10..20) */
   engineDepth: number;
+  /** Lazy-loaded Maia-3 ONNX neural network for human ELO move probabilities */
+  maia3Enabled: boolean;
   showCoordinates: boolean;
   showQualityBadges: boolean;
   soundEnabled: boolean;
@@ -35,6 +37,7 @@ export const DEFAULT_ANALYSIS_PREFS: AnalysisPreferences = {
   multiPv: 3,
   arrowCount: 2,
   engineDepth: 14,
+  maia3Enabled: false,
   showCoordinates: true,
   showQualityBadges: true,
   soundEnabled: true,
@@ -70,6 +73,10 @@ export function loadAnalysisPrefs(): AnalysisPreferences {
       multiPv: clampInt(parsed.multiPv, 1, 5, DEFAULT_ANALYSIS_PREFS.multiPv),
       arrowCount: clampInt(parsed.arrowCount, 0, 5, DEFAULT_ANALYSIS_PREFS.arrowCount),
       engineDepth: clampInt(parsed.engineDepth, 10, 20, DEFAULT_ANALYSIS_PREFS.engineDepth),
+      maia3Enabled:
+        typeof parsed.maia3Enabled === 'boolean'
+          ? parsed.maia3Enabled
+          : DEFAULT_ANALYSIS_PREFS.maia3Enabled,
       showCoordinates:
         typeof parsed.showCoordinates === 'boolean'
           ? parsed.showCoordinates

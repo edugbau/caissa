@@ -8,6 +8,9 @@ const serverHost = process.env.CAISSA_HOST?.trim() || '127.0.0.1';
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), localCliPlugin(), notebookPlugin()],
+  optimizeDeps: {
+    exclude: ['onnxruntime-web'],
+  },
   server: {
     host: serverHost,
     port: 5173,
