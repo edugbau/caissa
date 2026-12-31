@@ -3,17 +3,18 @@ import { MOVE_QUALITY_META } from '../../engine/classification';
 
 interface MoveQualityBadgeProps {
   quality: MoveQuality;
-  size?: 'xs' | 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'board';
   label?: string;
   ringColor?: string;
   className?: string;
 }
 
-const SIZE_CLASSES: Record<'xs' | 'sm' | 'md' | 'lg', { box: string; svg: string }> = {
+const SIZE_CLASSES: Record<'xs' | 'sm' | 'md' | 'lg' | 'board', { box: string; svg: string }> = {
   xs: { box: 'h-4 w-4', svg: 'h-2.5 w-2.5' },
   sm: { box: 'h-5 w-5', svg: 'h-3 w-3' },
   md: { box: 'h-7 w-7', svg: 'h-4 w-4' },
   lg: { box: 'h-8 w-8', svg: 'h-[18px] w-[18px]' },
+  board: { box: 'h-5 w-5 sm:h-7 sm:w-7', svg: 'h-3 w-3 sm:h-4 sm:w-4' },
 };
 
 /**

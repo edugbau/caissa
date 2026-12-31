@@ -95,7 +95,7 @@ export const EvalGraph = memo(function EvalGraph({
       aria-valuenow={currentPly}
       aria-valuetext={valueText}
       onKeyDown={handleKeyDown}
-      className="relative h-14 w-full shrink-0"
+      className="relative h-11 w-full shrink-0 sm:h-14"
       style={{
         borderBottom: '1px solid var(--border)',
         backgroundColor: 'var(--surface-2)',
@@ -107,8 +107,12 @@ export const EvalGraph = memo(function EvalGraph({
         preserveAspectRatio="none"
         aria-hidden="true"
         onClick={handleClick}
-        onMouseMove={(e) => setHoverPly(plyFromPointer(e))}
-        onMouseLeave={() => setHoverPly(null)}
+        onPointerMove={(e) => {
+          if (e.pointerType === 'mouse') {
+            setHoverPly(plyFromPointer(e));
+          }
+        }}
+        onPointerLeave={() => setHoverPly(null)}
       >
         <path d={whiteAreaPath} fill="var(--graph-fill)" />
         <line

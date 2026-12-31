@@ -332,6 +332,21 @@ textarea:focus-visible,
   font-variant-numeric: tabular-nums;
 }
 
+/* Hide scrollbars cleanly for horizontal PV ribbons on mobile */
+.caissa-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.caissa-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.caissa-pv-fade {
+  -webkit-mask-image: linear-gradient(to right, #000 88%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 88%, transparent 100%);
+}
+
 /* Viewport-responsive board sizing (fits 100% inside desktop viewport with zero dual scroll) */
 .caissa-board-column {
   width: 100%;
@@ -355,6 +370,7 @@ textarea:focus-visible,
   background-image: var(--board-svg);
   background-size: 25% 25%;
   background-repeat: repeat;
+  touch-action: none;
 }
 
 .cg-wrap square.last-move {

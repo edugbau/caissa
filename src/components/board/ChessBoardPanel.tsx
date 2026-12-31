@@ -492,7 +492,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
                   <button
                     type="button"
                     onClick={overlayPreview.onReplayStep}
-                    className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded transition hover:opacity-80"
+                    className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded transition hover:opacity-80 sm:h-6 sm:w-6"
                     style={{
                       backgroundColor: 'var(--surface-2)',
                       color: 'var(--text)',
@@ -500,7 +500,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
                     title={t.review.replayStepTitle}
                     aria-label={t.review.replayStepTitle}
                   >
-                    <RotateCw className="h-3 w-3" />
+                    <RotateCw className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                   </button>
                 )}
               {(overlayPreview.mode === 'coach' || overlayPreview.mode === 'whatif') &&
@@ -511,7 +511,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
                       type="button"
                       onClick={overlayPreview.onPrevStep}
                       disabled={(overlayPreview.stepIndex ?? 0) <= 0}
-                      className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded transition hover:opacity-80 disabled:cursor-default disabled:opacity-35"
+                      className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded transition hover:opacity-80 disabled:cursor-default disabled:opacity-35 sm:h-6 sm:w-6"
                       style={{
                         backgroundColor: 'var(--surface-2)',
                         color: 'var(--text)',
@@ -525,7 +525,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
                       type="button"
                       onClick={overlayPreview.onNextStep}
                       disabled={(overlayPreview.stepIndex ?? 0) >= overlayPreview.stepTotal - 1}
-                      className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded transition hover:opacity-80 disabled:cursor-default disabled:opacity-35"
+                      className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded transition hover:opacity-80 disabled:cursor-default disabled:opacity-35 sm:h-6 sm:w-6"
                       style={{
                         backgroundColor: 'var(--surface-2)',
                         color: 'var(--text)',
@@ -640,15 +640,16 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
 
           {qualityId && badgeCoords && (
             <div
-              className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/4 transition-[left,top] duration-150"
+              className="pointer-events-none absolute z-20 will-change-transform transition-[left,top] duration-150"
               style={{
-                left: `calc(${badgeCoords.leftPct}% - 4px)`,
-                top: `calc(${badgeCoords.topPct}% + 4px)`,
+                left: `calc(${badgeCoords.leftPct}% - 2px)`,
+                top: `calc(${badgeCoords.topPct}% + 2px)`,
+                transform: 'translate3d(-50%, -25%, 0)',
               }}
             >
               <MoveQualityBadge
                 quality={qualityId}
-                size="md"
+                size="board"
                 label={t.qualities[qualityId].label}
                 ringColor="var(--bg)"
               />
@@ -703,6 +704,22 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
         </div>
       </div>
 
+      {/* Mobile-only active Coach step caption strip directly beneath the board so users can step 1→2→3 without bouncing up and down */}
+      {overlayPreview?.mode === 'coach' && overlayPreview.caption && (
+        <div
+          className="px-3 py-2 text-xs leading-relaxed lg:hidden"
+          style={{
+            backgroundColor: 'var(--surface)',
+            border: '1px solid var(--border-strong)',
+            borderLeft: '3px solid var(--highlight)',
+            borderRadius: 'var(--radius)',
+            color: 'var(--text)',
+          }}
+        >
+          {overlayPreview.caption}
+        </div>
+      )}
+
       {/* Bottom strip & transport bar (hidden during Drill so you can't accidentally abort) */}
       {drillView ? (
         <div
@@ -738,18 +755,18 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
         </div>
       ) : (
         <>
-          <div className="flex items-center justify-between px-0.5 text-sm">
-            <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between gap-2 px-0.5 text-sm">
+            <div className="flex min-w-0 items-center gap-2">
               <span
-                className="h-2.5 w-2.5 rounded-[2px]"
+                className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
                 style={{
                   backgroundColor: orientation === 'white' ? '#ffffff' : '#1c1917',
                   border: '1px solid var(--border-strong)',
                 }}
               />
-              <span className="font-semibold tracking-tight">{bottomPlayer.name}</span>
+              <span className="truncate font-semibold tracking-tight">{bottomPlayer.name}</span>
               {bottomPlayer.rating && (
-                <span className="font-mono-num text-xs" style={{ color: 'var(--text-muted)' }}>
+                <span className="font-mono-num shrink-0 text-xs" style={{ color: 'var(--text-muted)' }}>
                   {bottomPlayer.rating}
                 </span>
               )}
@@ -780,14 +797,14 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
           </div>
 
           <div
-            className="flex items-center justify-between gap-2 pt-2"
+            className="flex items-center justify-between gap-1.5 pt-2 sm:gap-2"
             style={{ borderTop: '1px solid var(--border)' }}
           >
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-0.5 sm:gap-1">
               <button
                 onClick={() => onGoToPly(0)}
                 disabled={currentPly === 0 && !overlayPreview}
-                className="inline-flex h-9 w-9 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35"
+                className="inline-flex h-9 w-8 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35 sm:w-9"
                 title={t.board.firstMove}
                 aria-label={t.board.firstMove}
               >
@@ -796,14 +813,14 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
               <button
                 onClick={() => onGoToPly(Math.max(0, currentPly - 1))}
                 disabled={currentPly === 0 && !overlayPreview}
-                className="inline-flex h-9 w-9 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35"
+                className="inline-flex h-9 w-8 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35 sm:w-9"
                 title={t.board.prevMove}
                 aria-label={t.board.prevMove}
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
               <span
-                className="font-mono-num min-w-[60px] text-center text-sm font-medium"
+                className="font-mono-num min-w-[42px] text-center text-xs font-medium sm:min-w-[56px] sm:text-sm"
                 style={{ color: 'var(--text-muted)' }}
               >
                 {currentPly}/{game.moves.length}
@@ -811,7 +828,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
               <button
                 onClick={() => onGoToPly(Math.min(game.moves.length, currentPly + 1))}
                 disabled={currentPly >= game.moves.length && !overlayPreview}
-                className="inline-flex h-9 w-9 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35"
+                className="inline-flex h-9 w-8 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35 sm:w-9"
                 title={t.board.nextMove}
                 aria-label={t.board.nextMove}
               >
@@ -820,7 +837,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
               <button
                 onClick={() => onGoToPly(game.moves.length)}
                 disabled={currentPly >= game.moves.length && !overlayPreview}
-                className="inline-flex h-9 w-9 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35"
+                className="inline-flex h-9 w-8 items-center justify-center rounded transition hover:opacity-75 disabled:opacity-35 sm:w-9"
                 title={t.board.lastMove}
                 aria-label={t.board.lastMove}
               >
@@ -828,10 +845,10 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               <button
                 onClick={onNextKeyMoment}
-                className="inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition hover:opacity-80"
+                className="inline-flex min-h-9 items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition hover:opacity-80 sm:px-3"
                 style={{
                   backgroundColor: 'var(--surface-2)',
                   color: 'var(--text)',
@@ -839,8 +856,9 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
                 }}
                 title={t.board.keyMomentTitle}
               >
-                <Target className="h-4 w-4" />
-                {t.board.keyMoment}
+                <Target className="h-4 w-4 shrink-0" />
+                <span className="sm:hidden">{lang === 'es' ? 'Clave' : 'Key'}</span>
+                <span className="hidden sm:inline">{t.board.keyMoment}</span>
               </button>
               <button
                 onClick={onFlipBoard}

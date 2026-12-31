@@ -25,9 +25,10 @@ interface MiniBoardPreviewProps {
 export const MiniBoardPreview = memo(function MiniBoardPreview({
   fen,
   orientation = 'w',
-  size = 96,
+  size,
   className = '',
 }: MiniBoardPreviewProps) {
+  const resolvedSize = size ?? (className ? undefined : 96);
   const pieces = useMemo(() => {
     try {
       const chess = new Chess(fen);
@@ -64,31 +65,38 @@ export const MiniBoardPreview = memo(function MiniBoardPreview({
   return (
     <div
       aria-hidden="true"
-      className={`cg-wrap relative shrink-0 overflow-hidden select-none ${className}`}
+      className={`relative shrink-0 overflow-hidden select-none ${className}`}
       style={{
-        width: `${size}px`,
-        height: `${size}px`,
-        backgroundImage: 'var(--board-svg)',
-        backgroundSize: '25% 25%',
+        ...(resolvedSize !== undefined
+          ? { width: `${resolvedSize}px`, height: `${resolvedSize}px` }
+          : {}),
         border: '1px solid var(--border-strong)',
         borderRadius: 'var(--radius)',
       }}
     >
-      {pieces.map((p) =>
-        createElement('piece', {
-          key: p.key,
-          className: `${p.colorClass} ${p.roleClass}`,
-          style: {
-            position: 'absolute',
-            width: '12.5%',
-            height: '12.5%',
-            left: `${p.leftPct}%`,
-            top: `${p.topPct}%`,
-            backgroundSize: 'cover',
-            pointerEvents: 'none',
-          },
-        })
-      )}
+      <div
+        className="cg-wrap relative h-full w-full"
+        style={{
+          backgroundImage: 'var(--board-svg)',
+          backgroundSize: '25% 25%',
+        }}
+      >
+        {pieces.map((p) =>
+          createElement('piece', {
+            key: p.key,
+            className: `${p.colorClass} ${p.roleClass}`,
+            style: {
+              position: 'absolute',
+              width: '12.5%',
+              height: '12.5%',
+              left: `${p.leftPct}%`,
+              top: `${p.topPct}%`,
+              backgroundSize: 'cover',
+              pointerEvents: 'none',
+            },
+          })
+        )}
+      </div>
     </div>
   );
 });
