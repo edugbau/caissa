@@ -233,6 +233,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
 }: ChessBoardPanelProps) {
   const t = TRANSLATIONS[lang];
   const boardContainerRef = useRef<HTMLDivElement | null>(null);
+  const activeStepBtnRef = useRef<HTMLButtonElement | null>(null);
   const cgApiRef = useRef<Api | null>(null);
   const onUserMoveRef = useRef(onUserMove);
   onUserMoveRef.current = onUserMove;
@@ -291,6 +292,22 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
     const engineShapes = buildSyncedArrows(displayFen, settledArrowLines, arrowCount, hoveredPvUci);
     return coachShapes.length > 0 ? [...engineShapes, ...coachShapes] : engineShapes;
   }, [displayFen, settledArrowLines, arrowCount, hoveredPvUci, coachShapes, drillView]);
+
+  useEffect(() => {
+    activeStepBtnRef.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  }, [overlayPreview?.stepIndex, overlayPreview?.label]);
+
+  useEffect(() => {
+    if (!pendingPromotion || !onCancelPromotion) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCancelPromotion();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pendingPromotion, onCancelPromotion]);
 
   useEffect(() => {
     if (!boardContainerRef.current) return;
@@ -387,7 +404,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
           <>
             <div className="flex min-w-0 items-center gap-2">
               <span
-                className="font-mono-num shrink-0 px-1.5 py-0.5 text-[10px] font-bold tracking-wider uppercase"
+                className="shrink-0 px-1.5 py-0.5 text-[11px] font-semibold"
                 style={{
                   backgroundColor: 'var(--accent)',
                   color: 'var(--accent-fg)',
@@ -408,7 +425,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
           </>
         ) : overlayPreview ? (
           <div
-            className="flex h-9 w-full items-center justify-between gap-2 px-2.5 text-xs"
+            className="flex min-h-9 w-full flex-wrap items-center justify-between gap-2 px-2.5 py-1 text-xs sm:h-9 sm:flex-nowrap sm:py-0"
             style={{
               backgroundColor: 'var(--surface)',
               border:
@@ -420,7 +437,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
           >
             <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto whitespace-nowrap">
               <span
-                className="font-mono-num shrink-0 text-[10px] font-bold tracking-wider uppercase"
+                className="shrink-0 text-[11px] font-semibold"
                 style={{ color: 'var(--highlight)' }}
               >
                 {overlayPreview.mode === 'whatif'
@@ -431,13 +448,14 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
                       : t.review.walkthroughBanner
                     : t.board.pvTag}
               </span>
-              {overlayPreview.mode === 'coach' &&
+              {(overlayPreview.mode === 'coach' || overlayPreview.mode === 'whatif') &&
               overlayPreview.stepFrames &&
               overlayPreview.stepFrames.length > 0 ? (
                 <div className="flex items-center gap-0.5">
                   {overlayPreview.stepFrames.map((frame, i) => (
                     <button
                       key={`${frame.label}-${i}`}
+                      ref={frame.active ? activeStepBtnRef : undefined}
                       type="button"
                       onClick={frame.onClick}
                       className="font-mono-num cursor-pointer px-1.5 py-0.5 text-xs transition hover:opacity-90"
@@ -485,7 +503,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
                     <RotateCw className="h-3 w-3" />
                   </button>
                 )}
-              {overlayPreview.mode === 'coach' &&
+              {(overlayPreview.mode === 'coach' || overlayPreview.mode === 'whatif') &&
                 overlayPreview.stepTotal &&
                 overlayPreview.stepTotal > 1 && (
                   <div className="flex items-center gap-0.5">
@@ -532,7 +550,8 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
                   }}
                 >
                   <Sparkles className="h-3 w-3" />
-                  {t.board.askCaissa}
+                  <span className="hidden sm:inline">{t.board.askCaissa}</span>
+                  <span className="sm:hidden">{lang === 'es' ? 'Preguntar' : 'Ask'}</span>
                 </button>
               )}
               <button
@@ -663,6 +682,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
                   <button
                     key={p.id}
                     type="button"
+                    autoFocus={p.id === 'q'}
                     onClick={() => onChoosePromotion(p.id)}
                     aria-label={p.name}
                     title={p.name}

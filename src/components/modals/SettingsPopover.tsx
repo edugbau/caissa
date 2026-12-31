@@ -50,7 +50,7 @@ function ToggleRow({
         <span
           className="inline-block h-2.5 w-2.5 rounded-full transition-transform"
           style={{
-            backgroundColor: checked ? '#ffffff' : 'var(--text-muted)',
+            backgroundColor: checked ? 'var(--accent-fg)' : 'var(--text-muted)',
             transform: checked ? 'translateX(13px)' : 'translateX(2px)',
           }}
         />
@@ -133,6 +133,8 @@ export function SettingsPopover({
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
+        const trigger = containerRef?.current?.querySelector<HTMLButtonElement>('button[aria-haspopup]');
+        trigger?.focus();
       }
     };
     document.addEventListener('mousedown', onPointerDown);
@@ -426,6 +428,42 @@ export function SettingsPopover({
                     }}
                   >
                     {t.popover.fontOptions[f]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm">{lang === 'es' ? 'Estilo Coach' : 'Coach mode'}</span>
+            <div
+              className="inline-flex p-0.5"
+              style={{
+                backgroundColor: 'var(--surface-2)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              {(
+                [
+                  { id: 'direct', label: lang === 'es' ? 'Directo' : 'Direct' },
+                  { id: 'socratic', label: lang === 'es' ? 'Socrático' : 'Socratic' },
+                ] as const
+              ).map((opt) => {
+                const active = prefs.coachMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => update({ coachMode: opt.id })}
+                    className="cursor-pointer px-2 py-1 text-xs font-medium transition-colors duration-150"
+                    style={{
+                      backgroundColor: active ? 'var(--surface)' : 'transparent',
+                      color: active ? 'var(--text)' : 'var(--text-muted)',
+                      borderRadius: 'var(--radius)',
+                    }}
+                  >
+                    {opt.label}
                   </button>
                 );
               })}

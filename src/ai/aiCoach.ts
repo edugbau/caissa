@@ -15,6 +15,8 @@ import {
 import { formatScore } from '../engine/classification';
 import type { GameSummary } from '../engine/gameSummary';
 import type { HumanLensAssessment } from '../engine/maia3Codec';
+import type { SyzygyResult } from '../engine/syzygy';
+import type { CoachModeOption } from '../config/preferences';
 import { formatPvWithNumbers, getStockfishEngine } from '../engine/stockfish';
 import { TRANSLATIONS } from '../config/i18n';
 import { PROVIDER_PRESETS } from '../config/storage';
@@ -34,7 +36,11 @@ interface LLMMessage {
   content: string;
 }
 
-function buildStructuredSystemPrompt(config: AIConfig, mode: 'explain' | 'followup'): string {
+function buildStructuredSystemPrompt(
+  config: AIConfig,
+  mode: 'explain' | 'followup' | 'compare',
+  coachMode: CoachModeOption = 'direct'
+): string {
   const isEn = config.language === 'en';
   const langRule = isEn
     ? 'Write all text fields in concise, natural English.'
@@ -51,6 +57,48 @@ function buildStructuredSystemPrompt(config: AIConfig, mode: 'explain' | 'follow
 - NUNCA inventes variantes. Cada paso DEBE referenciar uno de los IDs verificados de Stockfish (L_REF, L_BEST, L_ALT) usando sus índices 0-based exactos.
 - Sé concreto y directo: explica la táctica o amenaza exacta que muestra Stockfish para un jugador de ~${config.playerElo} ELO.
 - Devuelve ÚNICAMENTE un único objeto JSON válido (sin texto fuera del JSON).`;
+
+  if (mode === 'explain' && coachMode === 'socratic') {
+    return `You are cAIssa in SOCRATIC COACH mode: guide the student to discover the key idea themselves instead of spoiling the full engine answer immediately.
+${langRule}
+${antiSlopRules}
+
+REQUIRED JSON SCHEMA (SOCRATIC):
+{
+  "headline": "Max 12 words framing the critical tension WITHOUT naming the exact best move or full refutation",
+  "reply": "1-2 short sentences pointing to the key piece, undefended square, or structural clue, ending with ONE concrete guiding question for the student to answer.",
+  "tags": ["1-2 short pattern labels"],
+  "steps": [],
+  "squares": [["sq", "yellow"|"red"]],
+  "arrows": [],
+  "followUps": [${
+    isEn
+      ? '"Reveal the full explanation", "Give me one more clue"'
+      : '"Muéstrame la respuesta completa", "Dame otra pista más"'
+  }]
+}
+
+SOCRATIC RULES:
+- Leave "steps" empty and omit "betterPlan" so the student thinks first!
+- Highlight only 1-2 clue squares in "squares" (e.g. a weak pawn or undefended piece) — never draw the solution arrow.`;
+  }
+
+  if (mode === 'compare') {
+    return `You are cAIssa comparing TWO specific candidate moves backed strictly by Stockfish 19 calculations.
+${langRule}
+${antiSlopRules}
+
+REQUIRED JSON SCHEMA:
+{
+  "headline": "Max 12 words directly stating why Candidate A outperforms Candidate B (or why they are close)",
+  "reply": "2-4 crisp sentences contrasting the concrete tactical/positional difference between Candidate A and Candidate B using only the verified Stockfish lines.",
+  "tags": ["1-2 concise comparison labels, e.g. 'Tempo gain', 'King safety'"],
+  "arrows": [["fromSq", "toSq", "green"|"red"|"blue"|"yellow"]],
+  "squares": [["sq", "green"|"red"|"yellow"|"blue"]],
+  "steps": [],
+  "followUps": ["1-2 concrete follow-up questions naming real moves/squares"]
+}`;
+  }
 
   if (mode === 'explain') {
     return `You are cAIssa, an interactive chess coach driving a chessboard UI.
@@ -87,7 +135,13 @@ STRICT STEP RULES:
 - The board shows the position AFTER toPly, so arrows/squares must match that exact resulting board (e.g. fromPly=4, toPly=4 to show a check/fork before the opponent responds).`;
   }
 
-  return `You are cAIssa, an interactive chess coach answering a student's follow-up question on the board.
+  return `You are cAIssa, an interactive chess coach answering a student's follow-up question on the board.${
+    coachMode === 'socratic'
+      ? isEn
+        ? '\nSOCRATIC STYLE: If the student is guessing or asking for a clue, guide them briefly and ask a targeted question; if they ask for the full answer or solution, give the complete concrete explanation.'
+        : '\nESTILO SOCRÁTICO: Si el alumno está probando ideas o pide pista, guíalo brevemente con una pregunta concreta; si pide la respuesta completa, explica la variante íntegra sin rodeos.'
+      : ''
+  }
 ${langRule}
 ${antiSlopRules}
 
@@ -519,12 +573,14 @@ export function buildExplanationCacheKey(
   gameId: string,
   ply: number,
   config: AIConfig,
-  fingerprint?: string
+  fingerprint?: string,
+  coachMode: CoachModeOption = 'direct'
 ): string {
   const providerKey =
     config.provider === 'local-cli' ? `local-cli:${config.localCli}` : config.provider;
   const suffix = fingerprint ? `:${fingerprint}` : '';
-  return `v2:${gameId}:${ply}:${providerKey}:${config.model}:${config.playerElo}:${config.language}${suffix}`;
+  const modeTag = coachMode === 'socratic' ? ':socratic' : '';
+  return `v2:${gameId}:${ply}:${providerKey}:${config.model}:${config.playerElo}:${config.language}${modeTag}${suffix}`;
 }
 
 /**
@@ -536,14 +592,15 @@ export function buildStandaloneCoachPrompt(
   move: AnalyzedMove,
   playerElo: number,
   language: 'en' | 'es',
-  humanLens?: HumanLensAssessment | null
+  humanLens?: HumanLensAssessment | null,
+  syzygy?: SyzygyResult | null
 ): string {
   const facts = extractBoardFacts(move);
-  const context = buildCoachContextText(game, move, facts, playerElo, language, humanLens);
+  const context = buildCoachContextText(game, move, facts, playerElo, language, humanLens, syzygy);
   if (language === 'en') {
-    return `Act as a direct chess coach for a ~${playerElo} ELO player. Do NOT invent tactics — rely strictly on the verified Stockfish + chess.js data below. No filler or generic advice. Explain concisely why **${move.san}** got this evaluation and the concrete idea behind the best move.\n\n${context}`;
+    return `Act as a direct chess coach for a ~${playerElo} ELO player. Do NOT invent tactics: rely strictly on the verified Stockfish + board state data below. No filler or generic advice. Explain concisely why **${move.san}** got this evaluation and the concrete idea behind the best move.\n\n${context}`;
   }
-  return `Actúa como un entrenador de ajedrez directo para un jugador de ~${playerElo} ELO. NO inventes tácticas: apóyate estrictamente en los datos verificados de Stockfish + chess.js de abajo. Sin relleno ni consejos genéricos. Explica de forma concisa por qué **${move.san}** recibió esta valoración y la idea concreta detrás de la mejor jugada.\n\n${context}`;
+  return `Actúa como un entrenador de ajedrez directo para un jugador de ~${playerElo} ELO. NO inventes tácticas: apóyate estrictamente en los datos verificados de Stockfish y del tablero de abajo. Sin relleno ni consejos genéricos. Explica de forma concisa por qué **${move.san}** recibió esta valoración y la idea concreta detrás de la mejor jugada.\n\n${context}`;
 }
 
 export interface CoachCallResult {
@@ -618,13 +675,33 @@ export async function explainMoveStructured(params: {
   move: AnalyzedMove;
   playerMemory?: string;
   humanLens?: HumanLensAssessment | null;
+  syzygy?: SyzygyResult | null;
+  coachMode?: CoachModeOption;
   onDelta?: (chunk: string) => void;
   signal?: AbortSignal;
 }): Promise<CoachCallResult> {
-  const { config, game, move, playerMemory, humanLens, onDelta = () => {}, signal } = params;
+  const {
+    config,
+    game,
+    move,
+    playerMemory,
+    humanLens,
+    syzygy,
+    coachMode = 'direct',
+    onDelta = () => {},
+    signal,
+  } = params;
   const facts = extractBoardFacts(move);
   const bundle = buildVerifiedLineBundle(move);
-  const context = buildCoachContextText(game, move, facts, config.playerElo, config.language, humanLens);
+  const context = buildCoachContextText(
+    game,
+    move,
+    facts,
+    config.playerElo,
+    config.language,
+    humanLens,
+    syzygy
+  );
   const linesBlock = formatVerifiedLinesForPrompt(bundle);
   const memoryBlock = playerMemory?.trim() ? `\n\n${playerMemory.trim()}` : '';
 
@@ -636,7 +713,7 @@ ${linesBlock || '(no engine lines available)'}
 Return the JSON coaching card for **${move.san}**.`;
 
   const messages: LLMMessage[] = [
-    { role: 'system', content: buildStructuredSystemPrompt(config, 'explain') },
+    { role: 'system', content: buildStructuredSystemPrompt(config, 'explain', coachMode) },
     { role: 'user', content: userPrompt },
   ];
 
@@ -647,6 +724,81 @@ Return the JSON coaching card for **${move.san}**.`;
     return { rawText, structured: parsed.data, lineBundle: bundle };
   }
   return { rawText };
+}
+
+export interface CandidateMoveComparisonInput {
+  san: string;
+  uci: string;
+  score: EngineLine['score'] | null;
+  pvFormatted: string;
+}
+
+/**
+ * Compare two concrete candidate moves from the same board position using
+ * verified Stockfish evaluations & PVs ("Why is A better than B?").
+ */
+export async function compareCandidateMovesStructured(params: {
+  config: AIConfig;
+  game: GameData;
+  move: AnalyzedMove;
+  fenBase: string;
+  candidateA: CandidateMoveComparisonInput;
+  candidateB: CandidateMoveComparisonInput;
+  syzygy?: SyzygyResult | null;
+  onDelta?: (chunk: string) => void;
+  signal?: AbortSignal;
+}): Promise<CoachCallResult> {
+  const {
+    config,
+    game,
+    move,
+    fenBase,
+    candidateA,
+    candidateB,
+    syzygy,
+    onDelta = () => {},
+    signal,
+  } = params;
+
+  const facts = extractBoardFacts(move);
+  const bundle = buildVerifiedLineBundle(move);
+  const context = buildCoachContextText(
+    game,
+    move,
+    facts,
+    config.playerElo,
+    config.language,
+    null,
+    syzygy
+  );
+
+  const comparisonBlock =
+    config.language === 'es'
+      ? `=== COMPARACIÓN DE CANDIDATAS VERIFICADA POR STOCKFISH ===
+Posición base (FEN): ${fenBase}
+Candidata A: **${candidateA.san}** (${formatScore(candidateA.score)}) | Línea: ${candidateA.pvFormatted || candidateA.san}
+Candidata B: **${candidateB.san}** (${formatScore(candidateB.score)}) | Línea: ${candidateB.pvFormatted || candidateB.san}
+
+Explica de forma concreta por qué **${candidateA.san}** supera a **${candidateB.san}** (o en qué difieren sus planes) para ~${config.playerElo} ELO.`
+      : `=== STOCKFISH-VERIFIED CANDIDATE MOVE COMPARISON ===
+Base position (FEN): ${fenBase}
+Candidate A: **${candidateA.san}** (${formatScore(candidateA.score)}) | Line: ${candidateA.pvFormatted || candidateA.san}
+Candidate B: **${candidateB.san}** (${formatScore(candidateB.score)}) | Line: ${candidateB.pvFormatted || candidateB.san}
+
+Explain concretely why **${candidateA.san}** beats **${candidateB.san}** (or how their plans differ) for a ~${config.playerElo} ELO player.`;
+
+  const messages: LLMMessage[] = [
+    { role: 'system', content: buildStructuredSystemPrompt(config, 'compare') },
+    { role: 'user', content: `${context}\n\n${comparisonBlock}` },
+  ];
+
+  const rawText = await runLLMStream(config, messages, onDelta, signal);
+  const parsed = parseCoachOutput(rawText, bundle);
+  return {
+    rawText,
+    structured: parsed.kind === 'structured' ? parsed.data : undefined,
+    lineBundle: bundle,
+  };
 }
 
 export interface WhatIfContext {
@@ -697,6 +849,8 @@ export async function coachFollowUpStructured(params: {
   whatIf?: WhatIfContext | null;
   playerMemory?: string;
   humanLens?: HumanLensAssessment | null;
+  syzygy?: SyzygyResult | null;
+  coachMode?: CoachModeOption;
   onDelta?: (chunk: string) => void;
   onToolRunning?: (moves: string[]) => void;
   analyzeFenFn?: (fen: string) => Promise<EngineLine[]>;
@@ -711,6 +865,8 @@ export async function coachFollowUpStructured(params: {
     whatIf,
     playerMemory,
     humanLens,
+    syzygy,
+    coachMode = 'direct',
     onDelta = () => {},
     onToolRunning,
     analyzeFenFn,
@@ -719,7 +875,15 @@ export async function coachFollowUpStructured(params: {
 
   const facts = extractBoardFacts(move);
   const bundle: VerifiedLineBundle = buildVerifiedLineBundle(move);
-  const context = buildCoachContextText(game, move, facts, config.playerElo, config.language, humanLens);
+  const context = buildCoachContextText(
+    game,
+    move,
+    facts,
+    config.playerElo,
+    config.language,
+    humanLens,
+    syzygy
+  );
   const linesBlock = formatVerifiedLinesForPrompt(bundle);
   const memoryBlock = playerMemory?.trim() ? `\n\n${playerMemory.trim()}` : '';
 
@@ -748,7 +912,7 @@ Mejor respuesta de Stockfish tras ${whatIf.playedSan}: ${refutationFormatted} ($
   }
 
   const baseMessages: LLMMessage[] = [
-    { role: 'system', content: buildStructuredSystemPrompt(config, 'followup') },
+    { role: 'system', content: buildStructuredSystemPrompt(config, 'followup', coachMode) },
     {
       role: 'user',
       content: `${context}${memoryBlock}\n\n=== VERIFIED STOCKFISH LINES ===\n${linesBlock}${extraBlock}`,

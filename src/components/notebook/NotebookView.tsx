@@ -53,6 +53,7 @@ interface NotebookViewProps {
   onImportGameMistakes: () => void;
   onSaveScannedEntries: (entries: MistakeEntry[]) => Promise<void>;
   onStartDrill: (entries: MistakeEntry[]) => void;
+  onStartNoHintDrill?: (entries: MistakeEntry[]) => void;
   onOpenPositionInReview: (entry: MistakeEntry) => void;
   onDeleteEntry: (id: string) => void;
 }
@@ -76,6 +77,7 @@ export function NotebookView({
   onImportGameMistakes,
   onSaveScannedEntries,
   onStartDrill,
+  onStartNoHintDrill,
   onOpenPositionInReview,
   onDeleteEntry,
 }: NotebookViewProps) {
@@ -413,39 +415,75 @@ export function NotebookView({
                 )}
 
                 <div className="flex flex-col gap-1.5">
-                  <button
-                    type="button"
-                    disabled={isImportingGame}
-                    onClick={onImportGameMistakes}
-                    className="inline-flex w-full items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-opacity duration-150 hover:opacity-80 disabled:opacity-50"
-                    style={{
-                      backgroundColor: 'var(--surface-2)',
-                      color: 'var(--text)',
-                      borderRadius: 'var(--radius)',
-                    }}
-                  >
-                    {isImportingGame ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Download className="h-3.5 w-3.5" />
-                    )}
-                    {isImportingGame
-                      ? t.notebook.importingMistakes
-                      : t.notebook.importGameMistakesBtn}
-                  </button>
+                  {onStartNoHintDrill && (
+                    <button
+                      type="button"
+                      title={
+                        lang === 'es'
+                          ? 'Mezcla errores guardados con posiciones tranquilas y defensivas sin avisar si existe táctica.'
+                          : 'Mixes saved mistakes with quiet and defensive positions without revealing if a tactic exists.'
+                      }
+                      onClick={() => {
+                        if (isScanning) handleStopScan();
+                        const queue =
+                          filteredDueEntries.length > 0 ? filteredDueEntries : filteredEntries;
+                        onStartNoHintDrill(queue);
+                      }}
+                      className="inline-flex w-full items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-opacity duration-150 hover:opacity-80"
+                      style={{
+                        backgroundColor: 'var(--surface-2)',
+                        color: 'var(--text)',
+                        borderRadius: 'var(--radius)',
+                      }}
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      {notebook.entries.length === 0
+                        ? lang === 'es'
+                          ? 'Práctica sin pista (demo)'
+                          : 'No-Hint drill (demo)'
+                        : lang === 'es'
+                          ? 'Práctica sin pista (mixta)'
+                          : 'No-Hint drill (mixed)'}
+                    </button>
+                  )}
 
-                  <button
-                    type="button"
-                    onClick={() => onSubTabChange('scanner')}
-                    className="inline-flex w-full items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-opacity duration-150 hover:opacity-80"
-                    style={{
-                      color: 'var(--highlight)',
-                      borderRadius: 'var(--radius)',
-                    }}
-                  >
-                    <Radar className="h-3.5 w-3.5" />
-                    {lang === 'es' ? 'Escanear últimas 15–25 partidas' : 'Scan last 15–25 games'}
-                  </button>
+                  {notebook.entries.length > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isImportingGame}
+                        onClick={onImportGameMistakes}
+                        className="inline-flex w-full items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-opacity duration-150 hover:opacity-80 disabled:opacity-50"
+                        style={{
+                          backgroundColor: 'var(--surface-2)',
+                          color: 'var(--text)',
+                          borderRadius: 'var(--radius)',
+                        }}
+                      >
+                        {isImportingGame ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Download className="h-3.5 w-3.5" />
+                        )}
+                        {isImportingGame
+                          ? t.notebook.importingMistakes
+                          : t.notebook.importGameMistakesBtn}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onSubTabChange('scanner')}
+                        className="inline-flex w-full items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-opacity duration-150 hover:opacity-80"
+                        style={{
+                          color: 'var(--highlight)',
+                          borderRadius: 'var(--radius)',
+                        }}
+                      >
+                        <Radar className="h-3.5 w-3.5" />
+                        {lang === 'es' ? 'Escanear últimas 15–25 partidas' : 'Scan last 15–25 games'}
+                      </button>
+                    </>
+                  )}
                 </div>
 
                 {importNotice && (
@@ -562,7 +600,7 @@ export function NotebookView({
                         ? 'Buscar por apertura, jugada o etiqueta…'
                         : 'Filter by opening, move, or tag…'
                     }
-                    className="w-full py-2 pr-3 pl-8 text-xs outline-none"
+                    className="w-full py-2 pr-3 pl-8 text-xs"
                     style={{
                       backgroundColor: 'var(--surface)',
                       color: 'var(--text)',
@@ -1012,7 +1050,7 @@ export function NotebookView({
                         ? 'Usuario de Chess.com (ej. Hikaru)'
                         : 'Chess.com username (e.g. Hikaru)'
                   }
-                  className="flex-1 px-3 py-2 text-xs outline-none"
+                  className="flex-1 px-3 py-2 text-xs"
                   style={{
                     backgroundColor: 'var(--surface-2)',
                     color: 'var(--text)',

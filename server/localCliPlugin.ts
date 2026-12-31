@@ -230,13 +230,19 @@ export function buildCliInvocation(
   }
 
   if (cli === 'claude') {
-    const args = ['-p'];
+    const args = [
+      '-p',
+      '--output-format',
+      'stream-json',
+      '--verbose',
+      '--include-partial-messages',
+    ];
     if (cleanModel) args.push('--model', cleanModel);
     return { bin: binaryPath, args, stdinText: prompt };
   }
 
   if (cli === 'codex') {
-    const args = ['exec', '--skip-git-repo-check'];
+    const args = ['exec', '--json', '--skip-git-repo-check'];
     if (cleanModel) args.push('-m', cleanModel);
     args.push('-');
     return { bin: binaryPath, args, stdinText: prompt };
@@ -245,6 +251,113 @@ export function buildCliInvocation(
   const args = ['-p', prompt];
   if (cleanModel) args.push('-m', cleanModel);
   return { bin: binaryPath, args, stdinText: null };
+}
+
+export interface ParsedCliStreamEvent {
+  delta?: string;
+  finalFallback?: string;
+  error?: string;
+}
+
+/**
+ * Parse a single NDJSON stdout event emitted by `agy --output-format stream-json`,
+ * `claude --output-format stream-json --verbose --include-partial-messages`, or
+ * `codex exec --json`.
+ */
+export function parseCliStreamEvent(cli: LocalCliId, raw: unknown): ParsedCliStreamEvent {
+  if (!raw || typeof raw !== 'object') return {};
+  const evt = raw as Record<string, unknown>;
+
+  if (cli === 'agy') {
+    const stepUpdate = evt.step_update as { text_delta?: string } | undefined;
+    if (evt.event === 'step_update' && typeof stepUpdate?.text_delta === 'string') {
+      return stepUpdate.text_delta ? { delta: stepUpdate.text_delta } : {};
+    }
+    const result = evt.result as { response?: string; error?: string } | undefined;
+    if (evt.event === 'result' && result) {
+      if (typeof result.error === 'string' && result.error) return { error: result.error };
+      if (typeof result.response === 'string' && result.response) {
+        return { finalFallback: result.response };
+      }
+    }
+    return {};
+  }
+
+  if (cli === 'claude') {
+    // Claude Code stream-json with --include-partial-messages wraps Anthropic SSE events inside
+    // `{ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text } } }`
+    // or emits top-level `{ type: "content_block_delta", delta: { text } }`.
+    const inner =
+      evt.type === 'stream_event' && evt.event && typeof evt.event === 'object'
+        ? (evt.event as Record<string, unknown>)
+        : evt;
+
+    if (inner.type === 'content_block_delta') {
+      const deltaObj = inner.delta as { type?: string; text?: string } | undefined;
+      if (typeof deltaObj?.text === 'string' && deltaObj.text) {
+        return { delta: deltaObj.text };
+      }
+    }
+
+    if (evt.type === 'assistant' && evt.message && typeof evt.message === 'object') {
+      const content = (evt.message as { content?: Array<{ type?: string; text?: string }> }).content;
+      if (Array.isArray(content)) {
+        const text = content
+          .filter((c) => c.type === 'text' && typeof c.text === 'string')
+          .map((c) => c.text!)
+          .join('');
+        if (text) return { finalFallback: text };
+      }
+    }
+
+    if (evt.type === 'result') {
+      if (evt.is_error && typeof evt.result === 'string' && evt.result) {
+        return { error: evt.result };
+      }
+      if (typeof evt.result === 'string' && evt.result) {
+        return { finalFallback: evt.result };
+      }
+    }
+    return {};
+  }
+
+  if (cli === 'codex') {
+    // Codex `exec --json` emits JSONL events such as:
+    // - `{ type: "response.output_text.delta", delta: "..." }` / `{ type: "agent_message.delta", delta: "..." }`
+    // - `{ type: "item.completed", item: { type: "agent_message", text: "..." } }`
+    // - `{ type: "error", message: "..." }` / `{ type: "turn.failed", error: { message } }`
+    const type = typeof evt.type === 'string' ? evt.type : '';
+    if (
+      (type.endsWith('.delta') || type === 'message_delta' || type === 'text_delta') &&
+      typeof evt.delta === 'string' &&
+      evt.delta
+    ) {
+      return { delta: evt.delta };
+    }
+    if (type === 'item.completed' || type === 'item.updated') {
+      const item = evt.item as { type?: string; text?: string; content?: Array<{ text?: string }> } | undefined;
+      if (item?.type === 'agent_message' || item?.type === 'message') {
+        if (typeof item.text === 'string' && item.text) {
+          return { finalFallback: item.text };
+        }
+        if (Array.isArray(item.content)) {
+          const text = item.content.map((c) => c.text ?? '').join('');
+          if (text) return { finalFallback: text };
+        }
+      }
+    }
+    if (type === 'error' && typeof evt.message === 'string' && evt.message) {
+      return { error: evt.message };
+    }
+    if (type === 'turn.failed') {
+      const errObj = evt.error as { message?: string } | string | undefined;
+      const msg = typeof errObj === 'string' ? errObj : errObj?.message;
+      if (msg) return { error: msg };
+    }
+    return {};
+  }
+
+  return {};
 }
 
 function sendJson(res: ServerResponse, status: number, payload: unknown) {
@@ -376,8 +489,8 @@ export function createLocalCliHandlers(deps: LocalCliMiddlewareDeps = {}) {
       });
 
       let stdoutReceived = false;
-      let agyStreamBuf = '';
-      let agyEmittedAnyDelta = false;
+      let streamLineBuf = '';
+      let emittedAnyDelta = false;
       let stderrBuf = '';
 
       const timeout = setTimeout(() => {
@@ -392,55 +505,48 @@ export function createLocalCliHandlers(deps: LocalCliMiddlewareDeps = {}) {
         }
       });
 
-      const handleAgyNdjsonLine = (rawLine: string) => {
+      const handleStructuredCliLine = (rawLine: string, hadNewline: boolean) => {
         const line = rawLine.trim();
         if (!line) return;
         if (!line.startsWith('{')) {
-          // Backwards-compatible fallback for plain-text output
+          // Backwards-compatible fallback for plain-text output (preserve original newline only)
           stdoutReceived = true;
-          agyEmittedAnyDelta = true;
-          sendEvent({ delta: `${rawLine}\n` });
+          emittedAnyDelta = true;
+          sendEvent({ delta: hadNewline ? `${rawLine}\n` : rawLine });
           return;
         }
         try {
-          const evt = JSON.parse(line) as {
-            event?: string;
-            step_update?: { text_delta?: string; step_type?: string };
-            result?: { status?: string; response?: string; error?: string };
-          };
-          if (evt.event === 'step_update' && typeof evt.step_update?.text_delta === 'string') {
-            const delta = evt.step_update.text_delta;
-            if (delta) {
-              stdoutReceived = true;
-              agyEmittedAnyDelta = true;
-              sendEvent({ delta });
-            }
-          } else if (evt.event === 'result' && evt.result) {
-            if (evt.result.error) {
-              sendEvent({ error: evt.result.error });
-            } else if (!agyEmittedAnyDelta && typeof evt.result.response === 'string' && evt.result.response) {
-              stdoutReceived = true;
-              agyEmittedAnyDelta = true;
-              sendEvent({ delta: evt.result.response });
-            }
+          const parsed = parseCliStreamEvent(cli, JSON.parse(line));
+          if (parsed.error) {
+            sendEvent({ error: parsed.error });
+          } else if (parsed.delta) {
+            stdoutReceived = true;
+            emittedAnyDelta = true;
+            sendEvent({ delta: parsed.delta });
+          } else if (parsed.finalFallback && !emittedAnyDelta) {
+            stdoutReceived = true;
+            emittedAnyDelta = true;
+            sendEvent({ delta: parsed.finalFallback });
           }
         } catch {
           // Not valid JSON event; pass through if non-empty
           stdoutReceived = true;
-          agyEmittedAnyDelta = true;
-          sendEvent({ delta: rawLine });
+          emittedAnyDelta = true;
+          sendEvent({ delta: hadNewline ? `${rawLine}\n` : rawLine });
         }
       };
+
+      const usesNdjsonStream = cli === 'agy' || cli === 'claude' || cli === 'codex';
 
       child.stdout.setEncoding('utf8');
       child.stdout.on('data', (chunk: string) => {
         if (!chunk) return;
-        if (cli === 'agy') {
-          agyStreamBuf += chunk;
-          const lines = agyStreamBuf.split('\n');
-          agyStreamBuf = lines.pop() ?? '';
+        if (usesNdjsonStream) {
+          streamLineBuf += chunk;
+          const lines = streamLineBuf.split('\n');
+          streamLineBuf = lines.pop() ?? '';
           for (const line of lines) {
-            handleAgyNdjsonLine(line);
+            handleStructuredCliLine(line, true);
           }
           return;
         }
@@ -468,9 +574,9 @@ export function createLocalCliHandlers(deps: LocalCliMiddlewareDeps = {}) {
       child.on('close', (code) => {
         clearTimeout(timeout);
         releaseSlot();
-        if (cli === 'agy' && agyStreamBuf.trim()) {
-          handleAgyNdjsonLine(agyStreamBuf);
-          agyStreamBuf = '';
+        if (usesNdjsonStream && streamLineBuf.trim()) {
+          handleStructuredCliLine(streamLineBuf, false);
+          streamLineBuf = '';
         }
         if (code !== 0) {
           const cleanErr = stderrBuf.trim().slice(0, 500);

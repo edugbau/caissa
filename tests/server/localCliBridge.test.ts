@@ -9,6 +9,7 @@ import {
   buildCliPrompt,
   createLocalCliHandlers,
   parseAgyModelsOutput,
+  parseCliStreamEvent,
   type LocalCliId,
 } from '../../server/localCliPlugin';
 
@@ -407,15 +408,55 @@ process.stdin.on('end', () => {
     expect(agy.stdinText).toBeNull();
 
     const claude = buildCliInvocation('claude', '/usr/bin/claude', prompt, 'sonnet');
-    expect(claude.args).toEqual(['-p', '--model', 'sonnet']);
+    expect(claude.args).toEqual([
+      '-p',
+      '--output-format',
+      'stream-json',
+      '--verbose',
+      '--include-partial-messages',
+      '--model',
+      'sonnet',
+    ]);
     expect(claude.stdinText).toBe(prompt);
 
     const codex = buildCliInvocation('codex', '/usr/bin/codex', prompt, 'default');
-    expect(codex.args).toEqual(['exec', '--skip-git-repo-check', '-']);
+    expect(codex.args).toEqual(['exec', '--json', '--skip-git-repo-check', '-']);
     expect(codex.stdinText).toBe(prompt);
 
     const gemini = buildCliInvocation('gemini', '/usr/bin/gemini', prompt, 'gemini-2.5-flash');
     expect(gemini.args).toEqual(['-p', prompt, '-m', 'gemini-2.5-flash']);
     expect(gemini.stdinText).toBeNull();
+  });
+
+  it('parses streaming NDJSON events cleanly for agy, claude, and codex CLIs', () => {
+    // agy delta & fallback
+    expect(
+      parseCliStreamEvent('agy', { event: 'step_update', step_update: { text_delta: 'Hello' } })
+    ).toEqual({ delta: 'Hello' });
+
+    // claude --include-partial-messages stream_event + result fallback
+    expect(
+      parseCliStreamEvent('claude', {
+        type: 'stream_event',
+        event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Fork!' } },
+      })
+    ).toEqual({ delta: 'Fork!' });
+    expect(parseCliStreamEvent('claude', { type: 'result', result: 'Full reply' })).toEqual({
+      finalFallback: 'Full reply',
+    });
+
+    // codex exec --json delta, item.completed fallback, and turn.failed error
+    expect(
+      parseCliStreamEvent('codex', { type: 'response.output_text.delta', delta: 'Check' })
+    ).toEqual({ delta: 'Check' });
+    expect(
+      parseCliStreamEvent('codex', {
+        type: 'item.completed',
+        item: { type: 'agent_message', text: 'Final answer' },
+      })
+    ).toEqual({ finalFallback: 'Final answer' });
+    expect(
+      parseCliStreamEvent('codex', { type: 'turn.failed', error: { message: 'Auth expired' } })
+    ).toEqual({ error: 'Auth expired' });
   });
 });

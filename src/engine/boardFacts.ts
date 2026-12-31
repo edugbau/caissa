@@ -4,6 +4,13 @@ import { formatScore, MOVE_QUALITY_META } from './classification';
 import { formatPvWithNumbers } from './stockfish';
 import { computeTimeSpentForMove, formatClockCompact } from './gameSummary';
 import type { HumanLensAssessment } from './maia3Codec';
+import {
+  analyzePositionalStructure,
+  extractTacticalMotifs,
+  type PositionalStructure,
+  type TacticalMotifs,
+} from './tacticalMotifs';
+import { formatSyzygyBadge, type SyzygyResult } from './syzygy';
 
 const PIECE_VALUES: Record<PieceSymbol, number> = {
   p: 1,
@@ -64,6 +71,8 @@ export interface BoardFacts {
     movedPiece: PieceSymbol;
   };
   hangingPiecesAfter: HangingPiece[];
+  tacticalMotifs: TacticalMotifs;
+  positionalStructure: PositionalStructure;
   bestLineFormatted: string | null;
   bestLineMaterialDeltaForMover: number | null;
   refutationFormatted: string | null;
@@ -242,6 +251,13 @@ export function extractBoardFacts(
 
   const hangingPiecesAfter = findHangingPieces(before);
   const phase = detectGamePhase(before, move.moveNumber);
+  const tacticalMotifs = extractTacticalMotifs(
+    before,
+    move.color,
+    move.from as Square,
+    move.to as Square
+  );
+  const positionalStructure = analyzePositionalStructure(before, move.moveNumber);
 
   const bestLine = topLinesBefore[0] ?? null;
   const secondBest = topLinesBefore[1] ?? null;
@@ -285,6 +301,8 @@ export function extractBoardFacts(
       movedPiece: chessMove?.piece ?? 'p',
     },
     hangingPiecesAfter,
+    tacticalMotifs,
+    positionalStructure,
     bestLineFormatted,
     bestLineMaterialDeltaForMover,
     refutationFormatted,
@@ -316,7 +334,8 @@ export function buildCoachContextText(
   facts: BoardFacts,
   playerElo: number,
   language: 'en' | 'es' = 'en',
-  humanLens?: HumanLensAssessment | null
+  humanLens?: HumanLensAssessment | null,
+  syzygy?: SyzygyResult | null
 ): string {
   const recentMoves = game.moves
     .slice(Math.max(0, move.ply - 7), move.ply)
@@ -377,6 +396,59 @@ export function buildCoachContextText(
       }, likely sacrifice=${facts.likelySacrifice ? 'yes' : 'no'}`,
       `Attacked/hanging pieces after ${move.san}: ${hangingSummary}`,
     ].filter(Boolean);
+
+    // Deterministic tactical motifs & positional structure
+    const motifParts: string[] = [];
+    for (const f of facts.tacticalMotifs.forks.slice(0, 2)) {
+      motifParts.push(
+        `fork by ${f.side === 'w' ? 'white' : 'black'} ${PIECE_NAMES_EN[f.attackerPiece]} on ${f.attackerSquare} attacking ${f.targets.map((t) => `${PIECE_NAMES_EN[t.piece]}(${t.square})`).join(' & ')}`
+      );
+    }
+    for (const p of facts.tacticalMotifs.pins.slice(0, 2)) {
+      motifParts.push(
+        `${p.absolute ? 'absolute' : 'relative'} pin: ${PIECE_NAMES_EN[p.pinnerPiece]}(${p.pinnerSquare}) pins ${PIECE_NAMES_EN[p.pinnedPiece]}(${p.pinnedSquare}) to ${PIECE_NAMES_EN[p.shieldedPiece]}(${p.shieldedSquare})`
+      );
+    }
+    for (const d of facts.tacticalMotifs.discoveredAttacks.slice(0, 2)) {
+      motifParts.push(
+        `discovered ${d.isCheck ? 'check' : 'attack'} by ${PIECE_NAMES_EN[d.sliderPiece]}(${d.sliderSquare}) on ${PIECE_NAMES_EN[d.targetPiece]}(${d.targetSquare})`
+      );
+    }
+    for (const br of facts.tacticalMotifs.backRankRisks) {
+      motifParts.push(`back-rank vulnerability for ${br.side === 'w' ? 'White' : 'Black'} king on ${br.kingSquare}`);
+    }
+    if (motifParts.length > 0) {
+      lines.push(`Tactical motifs detected: ${motifParts.join('; ')}`);
+    }
+
+    const posParts: string[] = [];
+    if (facts.positionalStructure.pawns.w.passed.length > 0) {
+      posParts.push(`White passed pawns: ${facts.positionalStructure.pawns.w.passed.join(', ')}`);
+    }
+    if (facts.positionalStructure.pawns.b.passed.length > 0) {
+      posParts.push(`Black passed pawns: ${facts.positionalStructure.pawns.b.passed.join(', ')}`);
+    }
+    if (facts.positionalStructure.pawns.w.isolated.length > 0) {
+      posParts.push(`White isolated pawns: ${facts.positionalStructure.pawns.w.isolated.join(', ')}`);
+    }
+    if (facts.positionalStructure.pawns.b.isolated.length > 0) {
+      posParts.push(`Black isolated pawns: ${facts.positionalStructure.pawns.b.isolated.join(', ')}`);
+    }
+    if (facts.positionalStructure.kingSafety.w.exposedInCenter) {
+      posParts.push('White king still uncastled in center');
+    }
+    if (facts.positionalStructure.kingSafety.b.exposedInCenter) {
+      posParts.push('Black king still uncastled in center');
+    }
+    if (posParts.length > 0) {
+      lines.push(`Positional structure: ${posParts.join(' | ')}`);
+    }
+    if (syzygy) {
+      const tbMoves = syzygy.topMoves.map((m) => `${m.san} (${m.category})`).join(', ');
+      lines.push(
+        `Exact 7-piece Syzygy tablebase (${syzygy.pieceCount} pieces): ${formatSyzygyBadge(syzygy, 'en')}${tbMoves ? ` | Best tablebase moves: ${tbMoves}` : ''}`
+      );
+    }
 
     if (move.bestMoveSan) {
       lines.push(
@@ -472,6 +544,58 @@ export function buildCoachContextText(
     }, posible sacrificio=${facts.likelySacrifice ? 'sí' : 'no'}`,
     `Piezas atacadas/colgadas tras ${move.san}: ${hangingSummary}`,
   ].filter(Boolean);
+
+  const motifPartsEs: string[] = [];
+  for (const f of facts.tacticalMotifs.forks.slice(0, 2)) {
+    motifPartsEs.push(
+      `ataque doble de ${PIECE_NAMES_ES[f.attackerPiece]} ${f.side === 'w' ? 'blanco' : 'negro'} en ${f.attackerSquare} sobre ${f.targets.map((t) => `${PIECE_NAMES_ES[t.piece]}(${t.square})`).join(' y ')}`
+    );
+  }
+  for (const p of facts.tacticalMotifs.pins.slice(0, 2)) {
+    motifPartsEs.push(
+      `clavada ${p.absolute ? 'absoluta' : 'relativa'}: ${PIECE_NAMES_ES[p.pinnerPiece]}(${p.pinnerSquare}) clava ${PIECE_NAMES_ES[p.pinnedPiece]}(${p.pinnedSquare}) ante ${PIECE_NAMES_ES[p.shieldedPiece]}(${p.shieldedSquare})`
+    );
+  }
+  for (const d of facts.tacticalMotifs.discoveredAttacks.slice(0, 2)) {
+    motifPartsEs.push(
+      `${d.isCheck ? 'jaque' : 'ataque'} a la descubierta de ${PIECE_NAMES_ES[d.sliderPiece]}(${d.sliderSquare}) sobre ${PIECE_NAMES_ES[d.targetPiece]}(${d.targetSquare})`
+    );
+  }
+  for (const br of facts.tacticalMotifs.backRankRisks) {
+    motifPartsEs.push(`debilidad de octava fila para el rey ${br.side === 'w' ? 'blanco' : 'negro'} en ${br.kingSquare}`);
+  }
+  if (motifPartsEs.length > 0) {
+    lines.push(`Motivos tácticos detectados: ${motifPartsEs.join('; ')}`);
+  }
+
+  const posPartsEs: string[] = [];
+  if (facts.positionalStructure.pawns.w.passed.length > 0) {
+    posPartsEs.push(`Peones pasados blancos: ${facts.positionalStructure.pawns.w.passed.join(', ')}`);
+  }
+  if (facts.positionalStructure.pawns.b.passed.length > 0) {
+    posPartsEs.push(`Peones pasados negros: ${facts.positionalStructure.pawns.b.passed.join(', ')}`);
+  }
+  if (facts.positionalStructure.pawns.w.isolated.length > 0) {
+    posPartsEs.push(`Peones aislados blancos: ${facts.positionalStructure.pawns.w.isolated.join(', ')}`);
+  }
+  if (facts.positionalStructure.pawns.b.isolated.length > 0) {
+    posPartsEs.push(`Peones aislados negros: ${facts.positionalStructure.pawns.b.isolated.join(', ')}`);
+  }
+  if (facts.positionalStructure.kingSafety.w.exposedInCenter) {
+    posPartsEs.push('Rey blanco sin enrocar en el centro');
+  }
+  if (facts.positionalStructure.kingSafety.b.exposedInCenter) {
+    posPartsEs.push('Rey negro sin enrocar en el centro');
+  }
+  if (posPartsEs.length > 0) {
+    lines.push(`Estructura posicional: ${posPartsEs.join(' | ')}`);
+  }
+  if (syzygy) {
+    const tbMoves = syzygy.topMoves.map((m) => `${m.san} (${m.category})`).join(', ');
+    lines.push(
+      `Tabla exacta Syzygy 7 piezas (${syzygy.pieceCount} piezas): ${formatSyzygyBadge(syzygy, 'es')}${tbMoves ? ` | Mejores jugadas: ${tbMoves}` : ''}`
+    );
+  }
 
   if (move.bestMoveSan) {
     lines.push(

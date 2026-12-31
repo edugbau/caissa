@@ -150,7 +150,7 @@ function GroupedModelSelect({
               onChange(resolveModelForFamily(nextFamily, activeEffort ?? 'low'));
             }
           }}
-          className="font-mono-num w-full px-3 py-2 text-xs focus:outline-none"
+          className="font-mono-num w-full px-3 py-2 text-xs"
           style={{
             backgroundColor: 'var(--surface-2)',
             color: 'var(--text)',
@@ -209,7 +209,7 @@ function GroupedModelSelect({
             value={value}
             onChange={(e) => onChange(e.target.value)}
             placeholder="model-id..."
-            className="font-mono-num w-full bg-transparent px-3 py-2 text-xs focus:outline-none"
+            className="font-mono-num w-full bg-transparent px-3 py-2 text-xs"
             style={{
               border: '1px solid var(--border)',
               borderRadius: 'var(--radius)',
@@ -233,7 +233,7 @@ function GroupedModelSelect({
             onChange(picked);
           }
         }}
-        className="font-mono-num w-full px-3 py-2 text-xs focus:outline-none"
+        className="font-mono-num w-full px-3 py-2 text-xs"
         style={{
           backgroundColor: 'var(--surface-2)',
           color: 'var(--text)',
@@ -259,7 +259,7 @@ function GroupedModelSelect({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder="model-id..."
-          className="font-mono-num w-full bg-transparent px-3 py-2 text-xs focus:outline-none"
+          className="font-mono-num w-full bg-transparent px-3 py-2 text-xs"
           style={{
             border: '1px solid var(--border)',
             borderRadius: 'var(--radius)',
@@ -618,7 +618,7 @@ export function AISettingsModal({
                     value={draft.apiKey}
                     onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })}
                     placeholder={providerHint.keyPlaceholder}
-                    className="font-mono-num w-full bg-transparent py-2 pr-9 pl-3 text-xs focus:outline-none"
+                    className="font-mono-num w-full bg-transparent py-2 pr-9 pl-3 text-xs"
                     style={{
                       border: '1px solid var(--border)',
                       borderRadius: 'var(--radius)',
@@ -680,7 +680,7 @@ export function AISettingsModal({
                     type="text"
                     value={draft.baseUrl}
                     onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })}
-                    className="font-mono-num w-full bg-transparent px-3 py-2 text-xs focus:outline-none"
+                    className="font-mono-num w-full bg-transparent px-3 py-2 text-xs"
                     style={{
                       border: '1px solid var(--border)',
                       borderRadius: 'var(--radius)',

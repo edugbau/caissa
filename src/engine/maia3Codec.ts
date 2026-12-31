@@ -346,22 +346,22 @@ export function evaluateHumanFindability(params: {
     let summaryEs: string;
 
     if (verdict === 'findable') {
-      summaryEn = `Maia-3 (${effectiveElo} ELO): ${bestPct}% of peers find ${resolvedBestSan} — realistic human miss to work on.`;
-      summaryEs = `Maia-3 (${effectiveElo} ELO): el ${bestPct}% de tu nivel encuentra ${resolvedBestSan} — error humano muy aprovechable.`;
+      summaryEn = `Maia-3 (${effectiveElo} ELO): ${bestPct}% of peers find ${resolvedBestSan}. Realistic human miss to work on.`;
+      summaryEs = `Maia-3 (${effectiveElo} ELO): el ${bestPct}% de tu nivel encuentra ${resolvedBestSan}. Error humano muy aprovechable.`;
     } else if (verdict === 'stretch') {
       summaryEn = practicalAlternative
         ? `Maia-3 (${effectiveElo} ELO): ${bestPct}% find ${resolvedBestSan}, while ${Math.round((practicalAlternative.humanProb ?? 0) * 100)}% find the practical alternative ${practicalAlternative.san} (nearly equal eval).`
-        : `Maia-3 (${effectiveElo} ELO): only ${bestPct}% of peers spot ${resolvedBestSan} — challenging stretch move.`;
+        : `Maia-3 (${effectiveElo} ELO): only ${bestPct}% of peers spot ${resolvedBestSan}. Challenging stretch move.`;
       summaryEs = practicalAlternative
         ? `Maia-3 (${effectiveElo} ELO): solo el ${bestPct}% ve ${resolvedBestSan}, pero el ${Math.round((practicalAlternative.humanProb ?? 0) * 100)}% encuentra la alternativa práctica ${practicalAlternative.san} (casi igual de fuerte).`
-        : `Maia-3 (${effectiveElo} ELO): solo el ${bestPct}% de tu nivel ve ${resolvedBestSan} — jugada exigente.`;
+        : `Maia-3 (${effectiveElo} ELO): solo el ${bestPct}% de tu nivel ve ${resolvedBestSan}. Jugada exigente.`;
     } else {
       summaryEn = practicalAlternative
         ? `Maia-3 (${effectiveElo} ELO): engine subtlety (${bestPct}% find ${resolvedBestSan}); ${practicalAlternative.san} (${Math.round((practicalAlternative.humanProb ?? 0) * 100)}%) is the practical human choice.`
-        : `Maia-3 (${effectiveElo} ELO): engine-only subtlety (only ${bestPct}% find ${resolvedBestSan}) — don't beat yourself up over missing this exact line.`;
+        : `Maia-3 (${effectiveElo} ELO): engine-only subtlety (only ${bestPct}% find ${resolvedBestSan}). Hard to expect in a real game.`;
       summaryEs = practicalAlternative
         ? `Maia-3 (${effectiveElo} ELO): sutileza de motor (${bestPct}% ve ${resolvedBestSan}); ${practicalAlternative.san} (${Math.round((practicalAlternative.humanProb ?? 0) * 100)}%) es la opción humana práctica.`
-        : `Maia-3 (${effectiveElo} ELO): sutileza de motor (solo ${bestPct}% ve ${resolvedBestSan}) — difícil de exigir en partida real.`;
+        : `Maia-3 (${effectiveElo} ELO): sutileza de motor (solo ${bestPct}% ve ${resolvedBestSan}). Difícil de exigir en partida real.`;
     }
 
     return {

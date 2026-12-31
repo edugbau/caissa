@@ -32,18 +32,18 @@ This roadmap tracks completed milestones and planned phases for **cAIssa** (Stoc
 - **Fast Multi-Game Scanner (Last 15–25 Games → Mistake Notebook)**: batch-fetches recent Lichess or Chess.com games, runs an isolated parallel Stockfish worker pool (+ IndexedDB cache and server eval reuse), aggregates phase impact, recurring opening leaks, and increment-aware clock habits, and populates `~/.caissa/notebook/` with human-prioritized mistakes in one click.
 
 ### Phase 3 — Daily Flow & Reading Polish
-- **Global Chess Notation Selector (`KQRBN` / `RDTAC` / Figurines `♔♕♖♗♘`)**: switches piece notation globally across the move verdict header, live Stockfish MultiPV lines, Coach cards & prose, Moves list, Critical moments, Facts refutation, Board overlay banners, Drills, and Notebook cards — with full figurine support in interactive hover (`8.♗xb4`, `♘f3`).
+- **Global Chess Notation Selector (`KQRBN` / `RDTAC` / Figurines `♚♛♜♝♞`)**: switches piece notation globally across the move verdict header, live Stockfish MultiPV lines, Coach cards & prose, Moves list, Critical moments, Facts refutation, Board overlay banners, Drills, and Notebook cards — with full figurine support in interactive hover (`8.♝xb4`, `♞f3`).
 - **One-Click «Latest Game» & Post-Game Auto-Watch**: compact header control to configure your Lichess or Chess.com handle, pull your most recently finished game in one click (automatically flipping to your color and launching 2-pass Stockfish analysis when needed), pre-fill the Notebook scanner handle, and optionally auto-watch every 25s while the tab is visible (auto-loading when idle or showing a non-intrusive «New game» pill when busy in a Drill or Coach session).
+
+### Phase 4 — Active Learning & Deep Analysis
+- **Multi-Move Tactical Drills (2–3 ply puzzles) + «No-Hint» Mode**: verifies multi-ply Stockfish PVs by playing the opponent's forced reply after each player move, and adds a mixed **No-Hint drill** interleaving saved mistakes with quiet/defensive positions so the student must decide whether a tactic exists at all.
+- **Multi-Move What-If Variation Line + Candidate Move Comparator**: dragging consecutive pieces in What-If builds an interactive multi-move variation strip in the board header, and **Compare** lets the Coach contrast any two candidate moves (*«Why is A better than B?»*) backed by Stockfish PVs.
+- **Advanced Tactical/Positional `boardFacts.ts` + Syzygy 7-Piece Tablebase**: deterministic detectors for forks, absolute/relative pins, discovered attacks/checks, back-rank weakness, passed/isolated/doubled pawns, and king safety, plus exact `WIN/DRAW/LOSS` endgame verdicts (DTZ/DTM) via Lichess Syzygy API when `<= 7` pieces remain.
+- **Socratic Coach Mode + Full CLI Streaming Parity + Chess.com URL Import**: toggleable Socratic questioning mode in the composer & settings, real-time NDJSON streaming for `claude` (`--output-format stream-json --include-partial-messages`) and `codex` (`exec --json`), and direct **Chess.com game URL** import (PubAPI + TCN callback fallback).
 
 ---
 
 ## Planned Phases
-
-### Phase 4 — Active Learning & Deep Analysis
-5. **Multi-Move Tactical Drills (2–3 ply puzzles) + «No-Hint» Mode** (mixing tactical, defensive, and quiet positions so you don't know in advance whether a tactic exists).
-6. **Multi-Move What-If Variation Tree + Candidate Move Comparator** (*«Why is A better than B?»*) with full line history and direct Coach comparison between two candidate plans.
-7. **Advanced Tactical/Positional `boardFacts.ts` + Syzygy 7-Piece Tablebase**: deterministic detectors for forks, pins, discovered attacks, back-rank mates, passed/isolated/doubled pawns, king safety, plus exact `WIN/DRAW/LOSS` endgame verdicts via Lichess Syzygy API when `<= 7` pieces remain.
-8. **Socratic Coach Mode + Full CLI Streaming Parity** (`claude` `--output-format stream-json --include-partial-messages` and `codex`).
 
 ### Phase 5 — Longitudinal Analytics, Export & Offline Studio
 9. **Notebook Analytics Dashboard + Weekly AI Study Plan + Printable PDF / Markdown Report Export** styled like an annotated chess book.

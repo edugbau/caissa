@@ -15,6 +15,11 @@ export interface MistakeEntry {
   playedUci: string;
   bestMoveSan: string;
   bestMoveUci: string;
+  /** Optional multi-move Stockfish PV (up to 5 plies) for 2-3 move tactical drills */
+  bestLineUci?: string[];
+  bestLineSan?: string[];
+  /** Optional category used by No-Hint drills (never shown before solving) */
+  drillKind?: 'tactic' | 'defense' | 'quiet';
   fenBefore: string;
   fenAfter: string;
   quality: MoveQuality;

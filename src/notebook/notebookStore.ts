@@ -90,6 +90,15 @@ export function buildMistakeEntryFromMove(
     structured?.headline?.trim() ||
     `${move.moveNumber}${move.color === 'w' ? '.' : '...'}${move.san} dropped advantage; ${bestMoveSan} was stronger.`;
 
+  const bestLineUci =
+    move.topLinesBefore[0]?.pvUci && move.topLinesBefore[0].pvUci.length >= 3
+      ? move.topLinesBefore[0].pvUci.slice(0, 5)
+      : undefined;
+  const bestLineSan =
+    bestLineUci && move.topLinesBefore[0]?.pvSan
+      ? move.topLinesBefore[0].pvSan.slice(0, bestLineUci.length)
+      : undefined;
+
   return {
     id: makeMistakeId(game.id, move.ply),
     createdAt: new Date().toISOString(),
@@ -106,6 +115,9 @@ export function buildMistakeEntryFromMove(
     playedUci: move.uci,
     bestMoveSan,
     bestMoveUci,
+    bestLineUci,
+    bestLineSan,
+    drillKind: move.quality === 'miss' ? 'tactic' : 'defense',
     fenBefore: move.fenBefore,
     fenAfter: move.fenAfter,
     quality: move.quality ?? 'mistake',
