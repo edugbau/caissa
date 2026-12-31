@@ -6,7 +6,7 @@ export type Side = 'w' | 'b';
  */
 export type Score =
   | { type: 'cp'; value: number }
-  | { type: 'mate'; value: number };
+  | { type: 'mate'; value: number; winner?: Side };
 
 export type MoveQuality =
   | 'book'

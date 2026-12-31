@@ -53,6 +53,32 @@ describe('classification & win probability', () => {
     expect(formatScore({ type: 'cp', value: -230 })).toBe('-2.3');
     expect(formatScore({ type: 'mate', value: 3 })).toBe('M3');
     expect(formatScore({ type: 'mate', value: -2 })).toBe('-M2');
+    expect(formatScore({ type: 'mate', value: 0, winner: 'w' })).toBe('#');
+    expect(formatScore({ type: 'mate', value: 0, winner: 'b' })).toBe('#');
+  });
+
+  it('classifies delivering checkmate ([%eval #0]) as best with 0% win loss for both White and Black', () => {
+    const opera = parsePgnToGameData(SAMPLE_OPERA_GAME_PGN, 'sample');
+    const mateMove = opera.moves[opera.moves.length - 1];
+    expect(mateMove.san).toBe('Rd8#');
+    expect(mateMove.evalAfter).toEqual({ type: 'mate', value: 0, winner: 'w' });
+    expect(mateMove.quality).toBe('best');
+    expect(mateMove.winProbAfter).toBe(100);
+    expect(mateMove.winProbLoss).toBe(0);
+    expect(scoreToWhiteWinProb(mateMove.evalAfter!)).toBe(100);
+
+    // Fool's mate delivered by Black (2...Qh4#)
+    const foolsMate = parsePgnToGameData(
+      '1. f3 { [%eval -0.50] } 1... e5 { [%eval -0.50] } 2. g4 { [%eval #-1] } 2... Qh4# { [%eval #0] } 0-1',
+      'pgn'
+    );
+    const blackMate = foolsMate.moves[foolsMate.moves.length - 1];
+    expect(blackMate.san).toBe('Qh4#');
+    expect(blackMate.evalAfter).toEqual({ type: 'mate', value: 0, winner: 'b' });
+    expect(blackMate.quality).toBe('best');
+    expect(blackMate.winProbAfter).toBe(100);
+    expect(blackMate.winProbLoss).toBe(0);
+    expect(scoreToWhiteWinProb(blackMate.evalAfter!)).toBe(0);
   });
 });
 

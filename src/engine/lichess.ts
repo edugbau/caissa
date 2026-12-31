@@ -124,7 +124,11 @@ export function lichessJsonToGameData(data: LichessApiGame): GameData {
           ? { type: 'cp', value: 20 }
           : null
         : analysisEntryToScore(analysis[i - 1]);
-    const evalAfter = analysisEntryToScore(analysis[i]);
+    const isCheckmate = chess.isCheckmate();
+    const rawEvalAfter = analysisEntryToScore(analysis[i]);
+    const evalAfter: Score | null = isCheckmate
+      ? { type: 'mate', value: 0, winner: moveObj.color }
+      : rawEvalAfter ?? (chess.isDraw() && analysis.length > 0 ? { type: 'cp', value: 0 } : null);
 
     const entryAfter = analysis[i];
     const bestMoveUci = entryAfter?.best ?? null;
@@ -144,6 +148,7 @@ export function lichessJsonToGameData(data: LichessApiGame): GameData {
         bestMoveUci,
         isBook: openingPly > 0 && ply <= Math.min(openingPly, 10),
         isSacrifice: detectLikelySacrifice(fenBefore, uci, moveObj.color),
+        isCheckmate,
       });
       quality = classified.quality;
       winProbBefore = classified.winProbBefore;
@@ -388,9 +393,12 @@ export function parsePgnToGameData(
     const fenAfter = replay2.fen();
     const uci = `${moveObj.from}${moveObj.to}${moveObj.promotion ?? ''}`;
 
+    const isCheckmate = replay2.isCheckmate();
     const evalBefore: Score | null =
       i === 0 ? (hasAnyEval ? { type: 'cp', value: 20 } : null) : evals[i - 1];
-    const evalAfter = evals[i];
+    const evalAfter: Score | null = isCheckmate
+      ? { type: 'mate', value: 0, winner: moveObj.color }
+      : evals[i] ?? (replay2.isDraw() && hasAnyEval ? { type: 'cp', value: 0 } : null);
 
     let quality = null;
     let winProbBefore = null;
@@ -405,6 +413,7 @@ export function parsePgnToGameData(
         evalAfter,
         isBook: i < 6,
         isSacrifice: detectLikelySacrifice(fenBefore, uci, moveObj.color),
+        isCheckmate,
       });
       quality = classified.quality;
       winProbBefore = classified.winProbBefore;

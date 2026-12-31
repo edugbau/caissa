@@ -15,13 +15,11 @@ export const EvalBar = memo(function EvalBar({ score, orientation, lang }: EvalB
   const whitePct = score ? scoreToWhiteWinProb(score) : 50;
   const clampedWhitePct =
     score?.type === 'mate'
-      ? score.value > 0
-        ? 100
-        : 0
+      ? whitePct
       : Math.max(3, Math.min(97, whitePct));
 
   const label = formatScore(score);
-  const whiteAhead = score ? score.value >= 0 : true;
+  const whiteAhead = score ? whitePct >= 50 : true;
   const whiteHeight = `${clampedWhitePct}%`;
 
   const isTopLabel =

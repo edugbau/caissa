@@ -147,6 +147,8 @@ export function scoreToWhiteWinProb(score: Score): number {
   if (score.type === 'mate') {
     if (score.value > 0) return 100;
     if (score.value < 0) return 0;
+    if (score.winner === 'w') return 100;
+    if (score.winner === 'b') return 0;
     return 50;
   }
   const clamped = Math.max(-2000, Math.min(2000, score.value));
@@ -165,6 +167,7 @@ export function scoreToSideWinProb(score: Score, side: Side): number {
 export function formatScore(score: Score | null): string {
   if (!score) return '—';
   if (score.type === 'mate') {
+    if (score.value === 0) return '#';
     return score.value > 0 ? `M${score.value}` : `-M${Math.abs(score.value)}`;
   }
   const rounded = Math.round(score.value / 10) / 10;
@@ -178,9 +181,11 @@ export function formatScore(score: Score | null): string {
 export function scoreToMoverCp(score: Score, side: Side): number {
   const whiteCp =
     score.type === 'mate'
-      ? score.value > 0
-        ? 10000 - Math.min(score.value, 99) * 10
-        : -10000 + Math.min(Math.abs(score.value), 99) * 10
+      ? score.value > 0 || (score.value === 0 && score.winner === 'w')
+        ? 10000 - Math.min(Math.abs(score.value), 99) * 10
+        : score.value < 0 || (score.value === 0 && score.winner === 'b')
+          ? -10000 + Math.min(Math.abs(score.value), 99) * 10
+          : 0
       : score.value;
   return side === 'w' ? whiteCp : -whiteCp;
 }
@@ -194,6 +199,7 @@ export interface ClassifyMoveInput {
   secondBestEval?: Score | null;
   isBook?: boolean;
   isSacrifice?: boolean;
+  isCheckmate?: boolean;
 }
 
 export interface ClassificationResult {
@@ -208,10 +214,12 @@ export interface ClassificationResult {
  */
 export function classifyMove(input: ClassifyMoveInput): ClassificationResult {
   const winProbBefore = scoreToSideWinProb(input.evalBefore, input.color);
-  const winProbAfter = scoreToSideWinProb(input.evalAfter, input.color);
+  const winProbAfter = input.isCheckmate
+    ? 100
+    : scoreToSideWinProb(input.evalAfter, input.color);
   const winProbLoss = Math.max(0, winProbBefore - winProbAfter);
 
-  if (input.isBook && winProbLoss < 4) {
+  if (input.isBook && !input.isCheckmate && winProbLoss < 4) {
     return { quality: 'book', winProbBefore, winProbAfter, winProbLoss };
   }
 

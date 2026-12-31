@@ -192,12 +192,12 @@ export class StockfishEngine {
     const chess = new Chess(fen);
     if (chess.isGameOver()) {
       if (chess.isCheckmate()) {
-        // Side to move is checkmated -> opponent wins (mate 0)
-        const whiteWins = chess.turn() === 'b';
+        // Side to move is checkmated -> opponent delivered mate (mate 0 with winner)
+        const winner: 'w' | 'b' = chess.turn() === 'b' ? 'w' : 'b';
         return Promise.resolve([
           {
             multipv: 1,
-            score: { type: 'mate', value: whiteWins ? 1 : -1 },
+            score: { type: 'mate', value: 0, winner },
             depth: 0,
             pvUci: [],
             pvSan: [],
