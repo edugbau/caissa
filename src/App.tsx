@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Cpu,
   ExternalLink,
+  FolderOpen,
   KeyRound,
   LayoutGrid,
   Loader2,
@@ -21,6 +22,7 @@ import type {
   Score,
 } from './types/chess';
 import { computeSideAccuracy, formatScore, scoreToSideWinProb } from './engine/classification';
+import { formatSan } from './engine/notation';
 import { fetchLatestGameForUser, type LatestGameResult } from './engine/latestGame';
 import { parseFenToGameData, parsePgnToGameData, SAMPLE_CLUB_GAME_PGN } from './engine/lichess';
 import {
@@ -279,10 +281,12 @@ export function App() {
     explain: () => void;
     nextKey: () => void;
     prevKey: () => void;
+    drillNext: () => void;
   }>({
     explain: () => {},
     nextKey: () => {},
     prevKey: () => {},
+    drillNext: () => {},
   });
   const [isSavingMistake, setIsSavingMistake] = useState(false);
   const [isPreparingRetry, setIsPreparingRetry] = useState(false);
@@ -553,7 +557,7 @@ export function App() {
         ? currentMove.evalAfter
         : { type: 'cp', value: 20 });
 
-  const chatKey = `${game.id}:${currentPly}`;
+  const chatKey = `${game.id}:${currentPly}:${prefs.coachMode}`;
 
   const currentMessages = useMemo<ChatMessage[]>(() => {
     if (chatsByKey[chatKey]) return chatsByKey[chatKey];
@@ -786,11 +790,18 @@ export function App() {
     ]
   );
 
-  // Keyboard navigation (also steps through active Coach walkthrough with ←/→ and exits with Esc)
+  // Keyboard navigation (supports Coach walkthrough, multi-move What-If, Drill, and Promotion Esc)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (importOpen || settingsOpen || activeWorkspace === 'notebook' || popoverOpen || drillSession) return;
+      if (pendingPromotion) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setPendingPromotion(null);
+        }
+        return;
+      }
+      if (importOpen || settingsOpen || activeWorkspace === 'notebook' || popoverOpen) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -800,6 +811,18 @@ export function App() {
           target.isContentEditable ||
           (typeof target.closest === 'function' && target.closest('[role="dialog"], [role="menu"]')))
       ) {
+        return;
+      }
+      if (drillSession) {
+        if (e.key === 'f' || e.key === 'F') {
+          e.preventDefault();
+          setOrientation((o) => (o === 'white' ? 'black' : 'white'));
+          return;
+        }
+        if ((e.key === 'Enter' || e.key === ' ') && drillSession.status !== 'solving') {
+          e.preventDefault();
+          shortcutHandlersRef.current.drillNext();
+        }
         return;
       }
       if (activeWalkthrough) {
@@ -833,6 +856,57 @@ export function App() {
           return;
         }
       }
+      if (exploration) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          clearWalkthroughTimers();
+          setExploration(null);
+          setHoveredPvUci(null);
+          setCoachShapes([]);
+          setActiveStepKey(null);
+          setActiveWalkthrough(null);
+          return;
+        }
+        if (exploration.mode === 'whatif' && exploration.whatIfMoves && exploration.whatIfMoves.length > 0) {
+          const cur = exploration.whatIfCursor ?? exploration.whatIfMoves.length - 1;
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            if (cur > 0) {
+              const step = exploration.whatIfMoves[cur - 1];
+              setExploration({
+                ...exploration,
+                fenAfter: step.fenAfter,
+                from: step.from,
+                to: step.to,
+                label: exploration.whatIfMoves
+                  .slice(0, cur)
+                  .map((s) => s.san)
+                  .join(' '),
+                whatIfCursor: cur - 1,
+              });
+            }
+            return;
+          }
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            if (cur + 1 < exploration.whatIfMoves.length) {
+              const step = exploration.whatIfMoves[cur + 1];
+              setExploration({
+                ...exploration,
+                fenAfter: step.fenAfter,
+                from: step.from,
+                to: step.to,
+                label: exploration.whatIfMoves
+                  .slice(0, cur + 2)
+                  .map((s) => s.san)
+                  .join(' '),
+                whatIfCursor: cur + 1,
+              });
+            }
+            return;
+          }
+        }
+      }
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
         handleGoToPly(currentPly - 1);
@@ -862,13 +936,16 @@ export function App() {
     currentPly,
     game.moves.length,
     handleGoToPly,
+    pendingPromotion,
     importOpen,
     settingsOpen,
     activeWorkspace,
     popoverOpen,
     drillSession,
     activeWalkthrough,
+    exploration,
     clearCoachOverlay,
+    clearWalkthroughTimers,
     applyWalkthroughStep,
   ]);
 
@@ -1399,7 +1476,7 @@ export function App() {
       setDrillSession({
         ...drillSession,
         status: 'revealed',
-        feedback: t.notebook.drillRevealed(targetSan),
+        feedback: t.notebook.drillRevealed(formatSan(targetSan, prefs.notationStyle)),
         displayFen: chess.fen(),
         lastFrom: from,
         lastTo: to,
@@ -1580,8 +1657,8 @@ export function App() {
                 checking: true,
                 feedback:
                   lang === 'es'
-                    ? `Bien (${move.san}). Sigue con la secuencia…`
-                    : `Nice (${move.san}). Keep going…`,
+                    ? `Bien (${formatSan(move.san, prefs.notationStyle)}). Sigue con la secuencia…`
+                    : `Nice (${formatSan(move.san, prefs.notationStyle)}). Keep going…`,
                 displayFen: afterFen,
                 lastFrom: move.from,
                 lastTo: move.to,
@@ -1597,8 +1674,8 @@ export function App() {
                         checking: false,
                         feedback:
                           lang === 'es'
-                            ? `El rival respondió ${oppMove.san}. Encuentra la continuación.`
-                            : `Opponent played ${oppMove.san}. Find the follow-up.`,
+                            ? `El rival respondió ${formatSan(oppMove.san, prefs.notationStyle)}. Encuentra la continuación.`
+                            : `Opponent played ${formatSan(oppMove.san, prefs.notationStyle)}. Find the follow-up.`,
                         displayFen: afterOppFen,
                         lastFrom: oppMove.from,
                         lastTo: oppMove.to,
@@ -1621,7 +1698,7 @@ export function App() {
             ...drillSession,
             status: 'solved',
             checking: false,
-            feedback: t.notebook.drillSolved(expectedSan),
+            feedback: t.notebook.drillSolved(formatSan(expectedSan, prefs.notationStyle)),
             displayFen: afterFen,
             lastFrom: move.from,
             lastTo: move.to,
@@ -1642,7 +1719,7 @@ export function App() {
           setDrillSession({
             ...drillSession,
             checking: false,
-            feedback: t.notebook.drillRepeatedBlunder(move.san),
+            feedback: t.notebook.drillRepeatedBlunder(formatSan(move.san, prefs.notationStyle)),
             displayFen: currentFen,
             lastFrom: null,
             lastTo: null,
@@ -1709,7 +1786,10 @@ export function App() {
                   ...prev,
                   status: 'solved',
                   checking: false,
-                  feedback: t.notebook.drillGoodAlt(move.san, expectedSan),
+                  feedback: t.notebook.drillGoodAlt(
+                    formatSan(move.san, prefs.notationStyle),
+                    formatSan(expectedSan, prefs.notationStyle)
+                  ),
                   displayFen: afterFen,
                   lastFrom: move.from,
                   lastTo: move.to,
@@ -1718,7 +1798,10 @@ export function App() {
               return {
                 ...prev,
                 checking: false,
-                feedback: t.notebook.drillWrong(move.san, formatScore(attemptScore)),
+                feedback: t.notebook.drillWrong(
+                  formatSan(move.san, prefs.notationStyle),
+                  formatScore(attemptScore)
+                ),
                 displayFen: currentFen,
                 lastFrom: null,
                 lastTo: null,
@@ -1732,7 +1815,7 @@ export function App() {
                 ? {
                     ...prev,
                     checking: false,
-                    feedback: t.notebook.drillWrong(move.san),
+                    feedback: t.notebook.drillWrong(formatSan(move.san, prefs.notationStyle)),
                     displayFen: currentFen,
                     lastFrom: null,
                     lastTo: null,
@@ -2020,6 +2103,7 @@ export function App() {
         playerMemory,
         humanLens: buildHumanLensForMove(enriched),
         syzygy: currentSyzygy,
+        coachMode: prefs.coachMode,
         signal: controller.signal,
         onToolRunning: (moves) => {
           setCoachStatus('tool');
@@ -2323,6 +2407,7 @@ export function App() {
     explain: () => void handleExplainMove(),
     nextKey: handleNextKeyMoment,
     prevKey: handlePrevKeyMoment,
+    drillNext: handleDrillNext,
   };
 
   const handleExitDrill = useCallback(() => {
@@ -2501,10 +2586,10 @@ export function App() {
 
             <span className="h-5 w-px shrink-0" style={{ backgroundColor: 'var(--border)' }} />
 
-            {/* Top-level workspace switcher: Review | Notebook */}
+            {/* Top-level workspace switcher: Review | Notebook (aligned to h-9 header baseline) */}
             <nav
               aria-label={lang === 'es' ? 'Vistas principales' : 'Primary workspaces'}
-              className="inline-flex shrink-0 items-center p-0.5"
+              className="inline-flex h-9 shrink-0 items-center p-0.5"
               style={{
                 backgroundColor: 'var(--surface-2)',
                 border: '1px solid var(--border)',
@@ -2515,7 +2600,7 @@ export function App() {
                 type="button"
                 aria-current={activeWorkspace === 'review' ? 'page' : undefined}
                 onClick={() => setActiveWorkspace('review')}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold transition"
+                className="inline-flex h-full items-center gap-1.5 px-2.5 text-xs font-semibold transition"
                 style={{
                   backgroundColor:
                     activeWorkspace === 'review' ? 'var(--surface)' : 'transparent',
@@ -2534,7 +2619,7 @@ export function App() {
                   setImportMistakeNotice(null);
                   setActiveWorkspace('notebook');
                 }}
-                className="relative inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold transition"
+                className="relative inline-flex h-full items-center gap-1.5 px-2.5 text-xs font-semibold transition"
                 style={{
                   backgroundColor:
                     activeWorkspace === 'notebook' ? 'var(--surface)' : 'transparent',
@@ -2562,6 +2647,22 @@ export function App() {
             <span className="hidden h-5 w-px shrink-0 sm:inline-block" style={{ backgroundColor: 'var(--border)' }} />
 
             <button
+              type="button"
+              onClick={() => setImportOpen(true)}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center transition hover:opacity-80 sm:hidden"
+              style={{
+                backgroundColor: 'var(--surface-2)',
+                color: 'var(--text)',
+                borderRadius: 'var(--radius)',
+              }}
+              aria-label={t.importModal.title}
+              title={t.importModal.title}
+            >
+              <FolderOpen className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
               onClick={() => setImportOpen(true)}
               className="hidden min-w-0 items-center gap-1.5 text-left text-sm transition hover:opacity-80 sm:flex"
               aria-label={t.importModal.title}
@@ -2619,12 +2720,16 @@ export function App() {
                 style={{
                   backgroundColor:
                     fullAnalysisProgress || hasUnanalyzedMoves
-                      ? 'var(--accent)'
+                      ? 'var(--accent-soft)'
                       : 'var(--surface-2)',
                   color:
                     fullAnalysisProgress || hasUnanalyzedMoves
-                      ? 'var(--accent-fg)'
+                      ? 'var(--highlight)'
                       : 'var(--text)',
+                  border:
+                    fullAnalysisProgress || hasUnanalyzedMoves
+                      ? '1px solid var(--border-strong)'
+                      : '1px solid transparent',
                   borderRadius: 'var(--radius)',
                 }}
                 title={t.header.analyzeTitle}
@@ -2681,7 +2786,7 @@ export function App() {
                 title={t.header.menuTitle}
                 aria-label={t.header.menuTitle}
                 aria-expanded={popoverOpen}
-                aria-haspopup="menu"
+                aria-haspopup="dialog"
               >
                 <SlidersHorizontal className="h-4 w-4" />
               </button>
@@ -2888,6 +2993,15 @@ export function App() {
         open={importOpen}
         onClose={() => setImportOpen(false)}
         onGameLoaded={handleGameLoaded}
+        onUsernameSearched={(platform, searchedUser) => {
+          if (!watchProfile.username.trim()) {
+            handleUpdateWatchProfile({
+              platform,
+              username: searchedUser,
+              autoWatch: watchProfile.autoWatch,
+            });
+          }
+        }}
       />
 
       <AISettingsModal

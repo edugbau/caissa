@@ -135,7 +135,13 @@ STRICT STEP RULES:
 - The board shows the position AFTER toPly, so arrows/squares must match that exact resulting board (e.g. fromPly=4, toPly=4 to show a check/fork before the opponent responds).`;
   }
 
-  return `You are cAIssa, an interactive chess coach answering a student's follow-up question on the board.
+  return `You are cAIssa, an interactive chess coach answering a student's follow-up question on the board.${
+    coachMode === 'socratic'
+      ? isEn
+        ? '\nSOCRATIC STYLE: If the student is guessing or asking for a clue, guide them briefly and ask a targeted question; if they ask for the full answer or solution, give the complete concrete explanation.'
+        : '\nESTILO SOCRÁTICO: Si el alumno está probando ideas o pide pista, guíalo brevemente con una pregunta concreta; si pide la respuesta completa, explica la variante íntegra sin rodeos.'
+      : ''
+  }
 ${langRule}
 ${antiSlopRules}
 
@@ -592,9 +598,9 @@ export function buildStandaloneCoachPrompt(
   const facts = extractBoardFacts(move);
   const context = buildCoachContextText(game, move, facts, playerElo, language, humanLens, syzygy);
   if (language === 'en') {
-    return `Act as a direct chess coach for a ~${playerElo} ELO player. Do NOT invent tactics — rely strictly on the verified Stockfish + chess.js data below. No filler or generic advice. Explain concisely why **${move.san}** got this evaluation and the concrete idea behind the best move.\n\n${context}`;
+    return `Act as a direct chess coach for a ~${playerElo} ELO player. Do NOT invent tactics: rely strictly on the verified Stockfish + board state data below. No filler or generic advice. Explain concisely why **${move.san}** got this evaluation and the concrete idea behind the best move.\n\n${context}`;
   }
-  return `Actúa como un entrenador de ajedrez directo para un jugador de ~${playerElo} ELO. NO inventes tácticas: apóyate estrictamente en los datos verificados de Stockfish + chess.js de abajo. Sin relleno ni consejos genéricos. Explica de forma concisa por qué **${move.san}** recibió esta valoración y la idea concreta detrás de la mejor jugada.\n\n${context}`;
+  return `Actúa como un entrenador de ajedrez directo para un jugador de ~${playerElo} ELO. NO inventes tácticas: apóyate estrictamente en los datos verificados de Stockfish y del tablero de abajo. Sin relleno ni consejos genéricos. Explica de forma concisa por qué **${move.san}** recibió esta valoración y la idea concreta detrás de la mejor jugada.\n\n${context}`;
 }
 
 export interface CoachCallResult {
@@ -844,6 +850,7 @@ export async function coachFollowUpStructured(params: {
   playerMemory?: string;
   humanLens?: HumanLensAssessment | null;
   syzygy?: SyzygyResult | null;
+  coachMode?: CoachModeOption;
   onDelta?: (chunk: string) => void;
   onToolRunning?: (moves: string[]) => void;
   analyzeFenFn?: (fen: string) => Promise<EngineLine[]>;
@@ -859,6 +866,7 @@ export async function coachFollowUpStructured(params: {
     playerMemory,
     humanLens,
     syzygy,
+    coachMode = 'direct',
     onDelta = () => {},
     onToolRunning,
     analyzeFenFn,
@@ -904,7 +912,7 @@ Mejor respuesta de Stockfish tras ${whatIf.playedSan}: ${refutationFormatted} ($
   }
 
   const baseMessages: LLMMessage[] = [
-    { role: 'system', content: buildStructuredSystemPrompt(config, 'followup') },
+    { role: 'system', content: buildStructuredSystemPrompt(config, 'followup', coachMode) },
     {
       role: 'user',
       content: `${context}${memoryBlock}\n\n=== VERIFIED STOCKFISH LINES ===\n${linesBlock}${extraBlock}`,

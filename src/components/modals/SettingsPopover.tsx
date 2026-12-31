@@ -50,7 +50,7 @@ function ToggleRow({
         <span
           className="inline-block h-2.5 w-2.5 rounded-full transition-transform"
           style={{
-            backgroundColor: checked ? '#ffffff' : 'var(--text-muted)',
+            backgroundColor: checked ? 'var(--accent-fg)' : 'var(--text-muted)',
             transform: checked ? 'translateX(13px)' : 'translateX(2px)',
           }}
         />
@@ -133,6 +133,8 @@ export function SettingsPopover({
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
+        const trigger = containerRef?.current?.querySelector<HTMLButtonElement>('button[aria-haspopup]');
+        trigger?.focus();
       }
     };
     document.addEventListener('mousedown', onPointerDown);

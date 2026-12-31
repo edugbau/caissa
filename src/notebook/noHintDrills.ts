@@ -35,7 +35,7 @@ const CURATED_QUIET_POSITIONS: Array<{
     bestMoveUci: 'e1g1',
     bestMoveSan: 'O-O',
     drillKind: 'quiet',
-    headlineEn: 'No forcing tactic exists here — calm king safety with O-O is strongest.',
+    headlineEn: 'No forcing tactic exists here: calm king safety with O-O is strongest.',
     headlineEs: 'No hay táctica forzada aquí: poner el rey a salvo con O-O es lo más sólido.',
     hintEn: 'Check whether any forcing tactic exists, or if a simple developing move is best.',
     hintEs: 'Comprueba si existe alguna táctica o si una jugada tranquila de desarrollo es mejor.',
@@ -67,7 +67,7 @@ const CURATED_QUIET_POSITIONS: Array<{
     drillKind: 'quiet',
     headlineEn: 'Reinforcing the d5 center with c6 (or b6) maintains a solid structure without overextending.',
     headlineEs: 'Reforzar el centro en d5 con c6 (o b6) mantiene una estructura sólida sin debilitarse.',
-    hintEn: 'No immediate tactic — focus on reinforcing your central pawn chain.',
+    hintEn: 'No immediate tactic: focus on reinforcing your central pawn chain.',
     hintEs: 'Sin táctica inmediata: céntrate en reforzar tu cadena central de peones.',
   },
 ];
@@ -115,7 +115,7 @@ function extractQuietFromGame(game: GameData, lang: Language): MistakeEntry[] {
     hint:
       lang === 'es'
         ? 'No asumas que hay sacrificio: evalúa si basta una jugada sólida de mejora.'
-        : 'Do not assume a tactic exists — check if a solid improving move is best.',
+        : 'Do not assume a tactic exists: check if a solid improving move is best.',
     tags: [lang === 'es' ? 'Posición tranquila' : 'Quiet position'],
     practiceAttempts: 0,
     practiceSolved: 0,

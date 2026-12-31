@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, ChevronDown, Loader2, Radio, RefreshCw } from 'lucide-react';
+import { AlertCircle, Check, ChevronDown, Loader2, Radio, RefreshCw } from 'lucide-react';
 import type { WatchProfile } from '../../config/watchProfile';
 import type { Language } from '../../config/i18n';
 
@@ -32,7 +32,10 @@ export function LatestGamePopover({
   const [draftPlatform, setDraftPlatform] = useState(profile.platform);
   const [draftUsername, setDraftUsername] = useState(profile.username);
   const [draftAutoWatch, setDraftAutoWatch] = useState(profile.autoWatch);
+  const [justLoaded, setJustLoaded] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const toggleBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     setDraftPlatform(profile.platform);
@@ -40,8 +43,22 @@ export function LatestGamePopover({
     setDraftAutoWatch(profile.autoWatch);
   }, [profile.platform, profile.username, profile.autoWatch]);
 
+  // Surface fetch errors immediately even when triggered from the closed 1-click button
+  useEffect(() => {
+    if (error) setOpen(true);
+  }, [error]);
+
+  // Brief visible confirmation checkmark on the 1-click trigger when a game loads
+  useEffect(() => {
+    if (!notice) return;
+    setJustLoaded(true);
+    const id = window.setTimeout(() => setJustLoaded(false), 2200);
+    return () => window.clearTimeout(id);
+  }, [notice]);
+
   useEffect(() => {
     if (!open) return;
+    const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 0);
     const onPointerDown = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -51,11 +68,13 @@ export function LatestGamePopover({
       if (e.key === 'Escape') {
         e.preventDefault();
         setOpen(false);
+        toggleBtnRef.current?.focus();
       }
     };
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
     return () => {
+      window.clearTimeout(focusTimer);
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
@@ -102,15 +121,16 @@ export function LatestGamePopover({
 
   return (
     <div ref={containerRef} className="relative flex items-center gap-1.5">
-      {/* Non-intrusive banner pill if Auto-Watch caught a finished game while user was busy */}
+      {/* Non-intrusive tonal banner pill if Auto-Watch caught a finished game while user was busy */}
       {pendingGameTitle && (
         <button
           type="button"
           onClick={onLoadPendingGame}
           className="inline-flex min-h-9 items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold transition-opacity duration-150 hover:opacity-90"
           style={{
-            backgroundColor: 'var(--accent)',
-            color: 'var(--accent-fg)',
+            backgroundColor: 'var(--accent-soft)',
+            color: 'var(--highlight)',
+            border: '1px solid var(--border-strong)',
             borderRadius: 'var(--radius)',
           }}
           title={pendingGameTitle}
@@ -149,6 +169,8 @@ export function LatestGamePopover({
         >
           {loading ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : justLoaded ? (
+            <Check className="h-3.5 w-3.5" style={{ color: 'var(--status-ok)' }} />
           ) : (
             <RefreshCw className="h-3.5 w-3.5" />
           )}
@@ -165,6 +187,7 @@ export function LatestGamePopover({
         </button>
 
         <button
+          ref={toggleBtnRef}
           type="button"
           onClick={() => setOpen((o) => !o)}
           className="inline-flex items-center justify-center px-1.5 transition-opacity duration-150 hover:opacity-80"
@@ -236,6 +259,7 @@ export function LatestGamePopover({
             </div>
 
             <input
+              ref={inputRef}
               type="text"
               value={draftUsername}
               onChange={(e) => setDraftUsername(e.target.value)}
@@ -257,7 +281,7 @@ export function LatestGamePopover({
                     ? 'Usuario de Chess.com (ej. Hikaru)'
                     : 'Chess.com username (e.g. Hikaru)'
               }
-              className="w-full px-3 py-2 text-xs outline-none"
+              className="w-full px-3 py-2 text-xs"
               style={{
                 backgroundColor: 'var(--surface-2)',
                 color: 'var(--text)',
@@ -294,7 +318,7 @@ export function LatestGamePopover({
                 <span
                   className="inline-block h-2.5 w-2.5 rounded-full transition-transform duration-150"
                   style={{
-                    backgroundColor: draftAutoWatch ? '#ffffff' : 'var(--text-muted)',
+                    backgroundColor: draftAutoWatch ? 'var(--accent-fg)' : 'var(--text-muted)',
                     transform: draftAutoWatch ? 'translateX(13px)' : 'translateX(2px)',
                   }}
                 />

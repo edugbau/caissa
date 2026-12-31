@@ -155,11 +155,8 @@ function renderChessProse(
       return (
         <code
           key={idx}
-          tabIndex={0}
           onMouseEnter={() => onHoverNotation?.({ kind: 'move', text: tok.text })}
           onMouseLeave={() => onHoverNotation?.(null)}
-          onFocus={() => onHoverNotation?.({ kind: 'move', text: tok.text })}
-          onBlur={() => onHoverNotation?.(null)}
           className="caissa-notation-move font-mono-num mx-[1px] px-1 py-[1px] text-[0.88em] font-semibold"
           style={{
             backgroundColor: 'var(--surface-2)',
@@ -175,11 +172,8 @@ function renderChessProse(
       return (
         <span
           key={idx}
-          tabIndex={0}
           onMouseEnter={() => onHoverNotation?.({ kind: 'square', text: tok.text })}
           onMouseLeave={() => onHoverNotation?.(null)}
-          onFocus={() => onHoverNotation?.({ kind: 'square', text: tok.text })}
-          onBlur={() => onHoverNotation?.(null)}
           className="caissa-notation-square font-mono-num rounded-[3px] px-0.5 text-[0.9em] font-semibold"
           style={{ color: 'var(--text)' }}
         >
@@ -371,7 +365,7 @@ function StreamingCoachCard({
         >
           <div className="min-w-0 space-y-1">
             <div
-              className="font-mono-num text-xs font-bold tracking-wide uppercase"
+              className="text-xs font-semibold"
               style={{ color: 'var(--highlight)' }}
             >
               {t.review.betterPlanHeading}
@@ -843,7 +837,7 @@ function StructuredCoachCard({
         >
           <div className="min-w-0 space-y-1">
             <div
-              className="font-mono-num text-xs font-bold tracking-wide uppercase"
+              className="text-xs font-semibold"
               style={{ color: 'var(--highlight)' }}
             >
               {t.review.betterPlanHeading}
@@ -1062,12 +1056,22 @@ export function ReviewPanel({
     return list;
   }, [currentMove, liveEngineLines, lang]);
 
-  // Keep compare dropdown defaults valid whenever ply changes
+  // Close Compare bar only when the user navigates to a different ply (never while Stockfish deepens!)
   useEffect(() => {
     setCompareOpen(false);
-    setCompareA(candidateMoveOptions[0]?.uci ?? '');
-    setCompareB(candidateMoveOptions[1]?.uci ?? '');
-  }, [currentPly, candidateMoveOptions.length]);
+  }, [currentPly]);
+
+  // Keep compare dropdown defaults valid when candidates populate
+  useEffect(() => {
+    const validUcis = new Set(candidateMoveOptions.map((o) => o.uci));
+    if (!compareA || !validUcis.has(compareA)) {
+      setCompareA(candidateMoveOptions[0]?.uci ?? '');
+    }
+    if (!compareB || !validUcis.has(compareB) || compareB === compareA) {
+      const alt = candidateMoveOptions.find((o) => o.uci !== (compareA || candidateMoveOptions[0]?.uci));
+      setCompareB(alt?.uci ?? candidateMoveOptions[1]?.uci ?? '');
+    }
+  }, [candidateMoveOptions, compareA, compareB]);
   const lineBundle = useMemo<VerifiedLineBundle>(
     () => (currentMove ? buildVerifiedLineBundle(currentMove) : {}),
     [currentMove]
@@ -1277,13 +1281,13 @@ export function ReviewPanel({
                       borderRadius: 'var(--radius)',
                     }}
                   >
-                    {slotIdx === 0 ? '…' : '—'}
+                    {slotIdx === 0 ? '…' : '–'}
                   </span>
                   <span
                     className="font-mono-num truncate text-[11px] opacity-65"
                     style={{ color: 'var(--text-muted)' }}
                   >
-                    {slotIdx === 0 ? t.board.calculating : '—'}
+                    {slotIdx === 0 ? t.board.calculating : '–'}
                   </span>
                 </div>
               );
@@ -1322,7 +1326,13 @@ export function ReviewPanel({
       </div>
 
       {/* Hairline advantage graph */}
-      <EvalGraph moves={game.moves} currentPly={currentPly} onSelectPly={onSelectPly} />
+      <EvalGraph
+        moves={game.moves}
+        currentPly={currentPly}
+        lang={lang}
+        notationStyle={prefs.notationStyle}
+        onSelectPly={onSelectPly}
+      />
 
       {/* Clean 3-tab bar: Coach | Moves | Facts */}
       <div
@@ -1374,7 +1384,7 @@ export function ReviewPanel({
                 {t.review.startPositionPrompt}
               </p>
             ) : (
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-start justify-between gap-2.5">
                 <div className="flex min-w-0 items-center gap-2.5">
                   {qualityMeta && (
                     <MoveQualityBadge
@@ -1595,8 +1605,8 @@ export function ReviewPanel({
                     disabled={isBusy}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
                     style={{
-                      backgroundColor: 'var(--accent)',
-                      color: 'var(--accent-fg)',
+                      backgroundColor: configIssue ? 'var(--surface-2)' : 'var(--accent)',
+                      color: configIssue ? 'var(--text)' : 'var(--accent-fg)',
                       borderRadius: 'var(--radius)',
                     }}
                   >
@@ -1609,7 +1619,11 @@ export function ReviewPanel({
                           ? t.review.statusStreaming
                           : messages.length > 0
                             ? t.review.reExplain
-                            : t.review.explain}
+                            : prefs.coachMode === 'socratic'
+                              ? lang === 'es'
+                                ? `${t.review.explain} (Socrático)`
+                                : `${t.review.explain} (Socratic)`
+                              : t.review.explain}
                   </button>
                   {isBusy && (
                     <button
@@ -1785,8 +1799,12 @@ export function ReviewPanel({
                   <select
                     aria-label={lang === 'es' ? 'Candidata A' : 'Candidate A'}
                     value={compareA}
-                    onChange={(e) => setCompareA(e.target.value)}
-                    className="font-mono-num flex-1 px-2 py-1 text-xs outline-none"
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      if (next === compareB) setCompareB(compareA);
+                      setCompareA(next);
+                    }}
+                    className="font-mono-num flex-1 px-2 py-1 text-xs"
                     style={{
                       backgroundColor: 'var(--surface)',
                       color: 'var(--text)',
@@ -1806,8 +1824,12 @@ export function ReviewPanel({
                   <select
                     aria-label={lang === 'es' ? 'Candidata B' : 'Candidate B'}
                     value={compareB}
-                    onChange={(e) => setCompareB(e.target.value)}
-                    className="font-mono-num flex-1 px-2 py-1 text-xs outline-none"
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      if (next === compareA) setCompareA(compareB);
+                      setCompareB(next);
+                    }}
+                    className="font-mono-num flex-1 px-2 py-1 text-xs"
                     style={{
                       backgroundColor: 'var(--surface)',
                       color: 'var(--text)',
@@ -1860,7 +1882,7 @@ export function ReviewPanel({
                   disabled={isBusy}
                   placeholder={t.review.askPlaceholder}
                   aria-label={t.review.askPlaceholder}
-                  className="w-full bg-transparent px-3.5 pt-2.5 pb-1.5 text-sm focus:outline-none"
+                  className="w-full bg-transparent px-3.5 pt-2.5 pb-1.5 text-sm"
                   style={{ color: 'var(--text)' }}
                 />
                 <div className="flex items-center justify-between gap-2 px-2 pb-2">
@@ -1967,6 +1989,49 @@ export function ReviewPanel({
       {/* TAB 2: LICHESS-STYLE MOVE SHEET, GAME SUMMARY & EXPORT */}
       {tab === 'moves' && (
         <div className="flex min-h-0 flex-1 flex-col">
+          {whiteAcc === null && blackAcc === null && (
+            <div
+              className="flex shrink-0 items-center justify-end gap-1.5 px-4 py-2"
+              style={{ borderBottom: '1px solid var(--border)' }}
+            >
+              <button
+                type="button"
+                onClick={() => void handleCopyFen()}
+                className="font-mono-num inline-flex cursor-pointer items-center gap-1 px-2 py-1 text-[11px] font-medium transition hover:opacity-80"
+                style={{
+                  backgroundColor: 'var(--surface-2)',
+                  color: 'var(--text-secondary)',
+                  borderRadius: 'var(--radius)',
+                }}
+                title={lang === 'es' ? 'Copiar FEN actual' : 'Copy current FEN'}
+              >
+                {copiedFen ? (
+                  <Check className="h-3 w-3" style={{ color: 'var(--status-ok)' }} />
+                ) : (
+                  <Copy className="h-3 w-3" />
+                )}
+                FEN
+              </button>
+              <button
+                type="button"
+                onClick={handleExportPgn}
+                className="font-mono-num inline-flex cursor-pointer items-center gap-1 px-2 py-1 text-[11px] font-medium transition hover:opacity-80"
+                style={{
+                  backgroundColor: 'var(--surface-2)',
+                  color: 'var(--text-secondary)',
+                  borderRadius: 'var(--radius)',
+                }}
+                title={lang === 'es' ? 'Descargar PGN anotado' : 'Export annotated PGN'}
+              >
+                {exportedPgn ? (
+                  <Check className="h-3 w-3" style={{ color: 'var(--status-ok)' }} />
+                ) : (
+                  <Download className="h-3 w-3" />
+                )}
+                PGN
+              </button>
+            </div>
+          )}
           {(whiteAcc !== null || blackAcc !== null) && (
             <div
               className="shrink-0 space-y-2.5 px-4 py-3"
@@ -2042,9 +2107,9 @@ export function ReviewPanel({
                         {ph.label}
                       </div>
                       <div className="font-mono-num mt-0.5 text-[11px] font-semibold">
-                        {p.w !== null ? `${p.w.toFixed(0)}%` : '—'}
+                        {p.w !== null ? `${p.w.toFixed(0)}%` : '–'}
                         <span className="mx-1 opacity-40">/</span>
-                        {p.b !== null ? `${p.b.toFixed(0)}%` : '—'}
+                        {p.b !== null ? `${p.b.toFixed(0)}%` : '–'}
                       </div>
                     </div>
                   );
@@ -2354,8 +2419,12 @@ export function ReviewPanel({
                   <ul className="space-y-1" style={{ color: 'var(--text-secondary)' }}>
                     {boardFacts.tacticalMotifs.forks.slice(0, 2).map((f, i) => (
                       <li key={`fork-${i}`} className="font-mono-num">
-                        {lang === 'es' ? 'Ataque doble' : 'Fork'}: {f.attackerSquare} →{' '}
-                        {f.targets.map((tg) => tg.square).join(', ')}
+                        {lang === 'es' ? 'Ataque doble' : 'Fork'}:{' '}
+                        {renderChessProse(
+                          `${f.attackerSquare} → ${f.targets.map((tg) => tg.square).join(', ')}`,
+                          onHoverNotation,
+                          prefs.notationStyle
+                        )}
                       </li>
                     ))}
                     {boardFacts.tacticalMotifs.pins.slice(0, 2).map((p, i) => (
@@ -2367,7 +2436,12 @@ export function ReviewPanel({
                           : lang === 'es'
                             ? 'Clavada relativa'
                             : 'Relative pin'}
-                        : {p.pinnerSquare} → {p.pinnedSquare} ({p.shieldedSquare})
+                        :{' '}
+                        {renderChessProse(
+                          `${p.pinnerSquare} → ${p.pinnedSquare} (${p.shieldedSquare})`,
+                          onHoverNotation,
+                          prefs.notationStyle
+                        )}
                       </li>
                     ))}
                     {boardFacts.tacticalMotifs.discoveredAttacks.slice(0, 2).map((d, i) => (
@@ -2379,13 +2453,18 @@ export function ReviewPanel({
                           : lang === 'es'
                             ? 'Ataque a la descubierta'
                             : 'Discovered attack'}
-                        : {d.sliderSquare} → {d.targetSquare}
+                        :{' '}
+                        {renderChessProse(
+                          `${d.sliderSquare} → ${d.targetSquare}`,
+                          onHoverNotation,
+                          prefs.notationStyle
+                        )}
                       </li>
                     ))}
                     {boardFacts.tacticalMotifs.backRankRisks.map((br, i) => (
                       <li key={`br-${i}`} className="font-mono-num">
                         {lang === 'es' ? 'Riesgo en octava fila' : 'Back-rank weakness'}:{' '}
-                        {br.kingSquare}
+                        {renderChessProse(br.kingSquare, onHoverNotation, prefs.notationStyle)}
                       </li>
                     ))}
                   </ul>
@@ -2416,10 +2495,14 @@ export function ReviewPanel({
                           {lang === 'es' ? 'Peones pasados' : 'Passed pawns'}
                         </dt>
                         <dd className="font-mono-num text-right">
-                          {[
-                            ...boardFacts.positionalStructure.pawns.w.passed,
-                            ...boardFacts.positionalStructure.pawns.b.passed,
-                          ].join(', ')}
+                          {renderChessProse(
+                            [
+                              ...boardFacts.positionalStructure.pawns.w.passed,
+                              ...boardFacts.positionalStructure.pawns.b.passed,
+                            ].join(', '),
+                            onHoverNotation,
+                            prefs.notationStyle
+                          )}
                         </dd>
                       </>
                     )}
@@ -2430,10 +2513,14 @@ export function ReviewPanel({
                           {lang === 'es' ? 'Peones aislados' : 'Isolated pawns'}
                         </dt>
                         <dd className="font-mono-num text-right">
-                          {[
-                            ...boardFacts.positionalStructure.pawns.w.isolated,
-                            ...boardFacts.positionalStructure.pawns.b.isolated,
-                          ].join(', ')}
+                          {renderChessProse(
+                            [
+                              ...boardFacts.positionalStructure.pawns.w.isolated,
+                              ...boardFacts.positionalStructure.pawns.b.isolated,
+                            ].join(', '),
+                            onHoverNotation,
+                            prefs.notationStyle
+                          )}
                         </dd>
                       </>
                     )}
@@ -2481,19 +2568,48 @@ export function ReviewPanel({
                   </div>
                   {syzygy.topMoves.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
-                      {syzygy.topMoves.map((m) => (
-                        <span
-                          key={m.uci}
-                          className="font-mono-num px-2 py-0.5 text-[11px]"
-                          style={{
-                            backgroundColor: 'var(--surface)',
-                            color: 'var(--text)',
-                            borderRadius: 'var(--radius)',
-                          }}
-                        >
-                          {formatSan(m.san, prefs.notationStyle)} ({m.category})
-                        </span>
-                      ))}
+                      {syzygy.topMoves.map((m) => {
+                        const catLabel =
+                          m.category === 'win' || m.category === 'maybe-win'
+                            ? lang === 'es'
+                              ? 'gana'
+                              : 'win'
+                            : m.category === 'cursed-win' || m.category === 'blessed-loss'
+                              ? lang === 'es'
+                                ? 'tablas 50j'
+                                : 'draw (50m)'
+                              : m.category === 'loss' || m.category === 'maybe-loss'
+                                ? lang === 'es'
+                                  ? 'pierde'
+                                  : 'loss'
+                                : lang === 'es'
+                                  ? 'tablas'
+                                  : 'draw';
+                        return (
+                          <button
+                            key={m.uci}
+                            type="button"
+                            onClick={() =>
+                              onPreviewPvStep(
+                                displayFen,
+                                [m.uci],
+                                0,
+                                displayScore ?? { type: 'cp', value: 0 }
+                              )
+                            }
+                            className="font-mono-num px-2 py-0.5 text-[11px] transition-opacity duration-150 hover:opacity-80"
+                            style={{
+                              backgroundColor: 'var(--surface)',
+                              color: 'var(--text)',
+                              border: '1px solid var(--border)',
+                              borderRadius: 'var(--radius)',
+                            }}
+                            title={t.review.clickMoveHint}
+                          >
+                            {formatSan(m.san, prefs.notationStyle)} ({catLabel})
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

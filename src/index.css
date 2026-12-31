@@ -183,12 +183,17 @@ body {
   transition: background-color 180ms ease, color 180ms ease;
 }
 
+button:not(:disabled) {
+  cursor: pointer;
+}
+
 /* WCAG 2.1 AA visible keyboard focus indicators */
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 select:focus-visible,
-textarea:focus-visible {
+textarea:focus-visible,
+[role="slider"]:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }

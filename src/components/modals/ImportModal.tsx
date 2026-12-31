@@ -35,12 +35,19 @@ interface ImportModalProps {
   open: boolean;
   onClose: () => void;
   onGameLoaded: (game: GameData, preferredOrientation?: 'white' | 'black') => void;
+  onUsernameSearched?: (platform: 'lichess' | 'chesscom', username: string) => void;
 }
 
 type ImportTab = 'user' | 'url' | 'pgn';
 type UserPlatform = 'lichess' | 'chesscom';
 
-export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalProps) {
+export function ImportModal({
+  lang,
+  open,
+  onClose,
+  onGameLoaded,
+  onUsernameSearched,
+}: ImportModalProps) {
   const t = TRANSLATIONS[lang];
   const [tab, setTab] = useState<ImportTab>('user');
   const [platform, setPlatform] = useState<UserPlatform>('lichess');
@@ -73,6 +80,9 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
       } else {
         saveLichessUsername(username);
         games = await fetchLichessUserGames(username, 15, lang);
+      }
+      if (username.trim()) {
+        onUsernameSearched?.(platform, username.trim());
       }
       setUserGames(games);
       if (games.length === 0) {
@@ -278,6 +288,15 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
+                  aria-label={
+                    platform === 'chesscom'
+                      ? lang === 'es'
+                        ? 'Usuario de Chess.com'
+                        : 'Chess.com username'
+                      : lang === 'es'
+                        ? 'Usuario de Lichess'
+                        : 'Lichess username'
+                  }
                   placeholder={
                     platform === 'chesscom'
                       ? lang === 'es'
@@ -285,7 +304,7 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
                         : 'Chess.com username (e.g. hikaru)'
                       : t.importModal.userPlaceholder
                   }
-                  className="flex-1 bg-transparent px-3 py-2 text-xs focus:outline-none"
+                  className="flex-1 bg-transparent px-3 py-2 text-xs"
                   style={{
                     border: '1px solid var(--border)',
                     borderRadius: 'var(--radius)',
@@ -359,12 +378,17 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
                 type="text"
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
+                aria-label={
+                  lang === 'es'
+                    ? 'Enlace de partida de Lichess o Chess.com'
+                    : 'Lichess or Chess.com game URL'
+                }
                 placeholder={
                   lang === 'es'
                     ? 'https://lichess.org/AbCd1234 o https://www.chess.com/game/live/123456789'
                     : 'https://lichess.org/AbCd1234 or https://www.chess.com/game/live/123456789'
                 }
-                className="w-full bg-transparent px-3 py-2 text-xs focus:outline-none"
+                className="w-full bg-transparent px-3 py-2 text-xs"
                 style={{
                   border: '1px solid var(--border)',
                   borderRadius: 'var(--radius)',
@@ -392,12 +416,13 @@ export function ImportModal({ lang, open, onClose, onGameLoaded }: ImportModalPr
                 rows={6}
                 value={pgnInput}
                 onChange={(e) => setPgnInput(e.target.value)}
+                aria-label={lang === 'es' ? 'PGN o posición FEN' : 'PGN or FEN position'}
                 placeholder={
                   lang === 'es'
                     ? 'Pega aquí cualquier PGN (Lichess, Chess.com…) o una posición FEN…'
                     : 'Paste any PGN (Lichess, Chess.com…) or a standalone FEN position…'
                 }
-                className="font-mono-num w-full bg-transparent p-3 text-xs focus:outline-none"
+                className="font-mono-num w-full bg-transparent p-3 text-xs"
                 style={{
                   border: '1px solid var(--border)',
                   borderRadius: 'var(--radius)',

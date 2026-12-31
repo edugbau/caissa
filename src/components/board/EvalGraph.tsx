@@ -1,16 +1,22 @@
 import { memo, useState } from 'react';
 import type { AnalyzedMove } from '../../types/chess';
+import type { Language } from '../../config/i18n';
 import { formatScore, MOVE_QUALITY_META, scoreToWhiteWinProb } from '../../engine/classification';
+import { formatSan, type NotationStyle } from '../../engine/notation';
 
 interface EvalGraphProps {
   moves: AnalyzedMove[];
   currentPly: number;
+  lang?: Language;
+  notationStyle?: NotationStyle;
   onSelectPly: (ply: number) => void;
 }
 
 export const EvalGraph = memo(function EvalGraph({
   moves,
   currentPly,
+  lang = 'en',
+  notationStyle = 'san-en',
   onSelectPly,
 }: EvalGraphProps) {
   const [hoverPly, setHoverPly] = useState<number | null>(null);
@@ -72,14 +78,22 @@ export const EvalGraph = memo(function EvalGraph({
 
   const hoverLeftPct = hoveredPoint ? (hoveredPoint.x / width) * 100 : 0;
 
+  const activeMove = activePoint.move;
+  const valueText = activeMove
+    ? `${activeMove.moveNumber}${activeMove.color === 'w' ? '.' : '...'}${formatSan(activeMove.san, notationStyle)}, ${formatScore(activeMove.evalAfter)}`
+    : lang === 'es'
+      ? 'Posición inicial'
+      : 'Start position';
+
   return (
     <div
       role="slider"
       tabIndex={0}
-      aria-label="Evaluation graph"
+      aria-label={lang === 'es' ? 'Gráfico de evaluación' : 'Evaluation graph'}
       aria-valuemin={0}
       aria-valuemax={totalPlies}
       aria-valuenow={currentPly}
+      aria-valuetext={valueText}
       onKeyDown={handleKeyDown}
       className="relative h-14 w-full shrink-0"
       style={{
@@ -171,7 +185,7 @@ export const EvalGraph = memo(function EvalGraph({
           <span>
             {hoveredPoint.move.moveNumber}
             {hoveredPoint.move.color === 'w' ? '.' : '...'}
-            {hoveredPoint.move.san}
+            {formatSan(hoveredPoint.move.san, notationStyle)}
           </span>
           <span style={{ color: 'var(--highlight)' }}>
             {formatScore(hoveredPoint.move.evalAfter)}

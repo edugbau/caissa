@@ -276,10 +276,10 @@ export function DrillPanel({
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <div
-                    className="font-mono-num text-[11px] font-bold tracking-wide uppercase"
+                    className="text-xs font-semibold"
                     style={{ color: 'var(--highlight)' }}
                   >
-                    {t.notebook.betterLabel} {bestLabel}
+                    {t.notebook.betterLabel} <span className="font-mono-num">{bestLabel}</span>
                   </div>
                   {noHintMode && (
                     <span

@@ -165,7 +165,7 @@ export function scoreToSideWinProb(score: Score, side: Side): number {
  * Format Score for UI display (from White's perspective, e.g. "+1.4", "-0.3", "#3", "-#2").
  */
 export function formatScore(score: Score | null): string {
-  if (!score) return '—';
+  if (!score) return '–';
   if (score.type === 'mate') {
     if (score.value === 0) return '#';
     return score.value > 0 ? `M${score.value}` : `-M${Math.abs(score.value)}`;

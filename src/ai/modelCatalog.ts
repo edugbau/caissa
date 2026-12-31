@@ -15,7 +15,7 @@ export interface ModelOption {
 export const LOCAL_CLI_MODEL_CATALOG: Record<LocalCliId, ModelOption[]> = {
   agy: [
     { id: 'default', label: 'CLI Default', group: 'Default' },
-    { id: 'gemini-helium-low', label: 'Gemini Helium (Low) — Fast', group: 'Gemini Helium', recommended: true },
+    { id: 'gemini-helium-low', label: 'Gemini Helium (Low) · Fast', group: 'Gemini Helium', recommended: true },
     { id: 'gemini-helium-medium', label: 'Gemini Helium (Medium)', group: 'Gemini Helium' },
     { id: 'gemini-helium-high', label: 'Gemini Helium (High)', group: 'Gemini Helium' },
     { id: 'gemini-helium-xhigh', label: 'Gemini Helium (XHigh)', group: 'Gemini Helium' },
@@ -110,7 +110,7 @@ export interface ModelFamily {
   directId?: string;
 }
 
-const LABEL_EFFORT_RE = /^(.+?)\s+\((Low|Medium|High|XHigh)\)(?:\s+—.*)?$/i;
+const LABEL_EFFORT_RE = /^(.+?)\s+\((Low|Medium|High|XHigh)\)(?:\s+[—·-].*)?$/i;
 
 /**
  * Group flat model options (e.g. from `agy models`) into distinct model families
