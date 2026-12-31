@@ -175,16 +175,30 @@ describe('Structured JSON Coach schema & parser', () => {
       expect(p1.data.activeField).toBe('headline');
     }
 
-    // 2. Completed tags + first completed step while step 2 is still streaming
+    // 2. Completed tags + step 1 + actively-streaming step 2 caption!
     const p2 = parsePartialCoachOutput(
-      '{"headline":"Nxe4 drops f7","tags":["Weak f7","Fork"],"steps":[{"lineId":"L_REF","fromPly":0,"toPly":1,"caption":"Trades on b4."},{"lineId":"L_REF","fromPly":2',
+      '{"headline":"Nxe4 drops f7","tags":["Weak f7","Fork"],"steps":[{"lineId":"L_REF","fromPly":0,"toPly":1,"caption":"Trades on b4."},{"lineId":"L_REF","fromPly":2,"toPly":4,"caption":"Bxf7+ drags the king',
       bundle
     );
     expect(p2.kind).toBe('partial');
     if (p2.kind === 'partial') {
       expect(p2.data.tags).toEqual(['Weak f7', 'Fork']);
-      expect(p2.data.steps).toHaveLength(1);
+      expect(p2.data.steps).toHaveLength(2);
       expect(p2.data.steps[0].caption).toBe('Trades on b4.');
+      expect(p2.data.steps[1].caption).toBe('Bxf7+ drags the king');
+      expect(p2.data.activeField).toBe('step');
+      expect(p2.data.streamingStepIndex).toBe(1);
+    }
+
+    // 2b. Actively-streaming betterPlan caption
+    const p2b = parsePartialCoachOutput(
+      '{"headline":"Nxe4 drops f7","tags":["Weak f7"],"steps":[],"betterPlan":{"lineId":"L_BEST","caption":"Trade bishops first with Bxd2',
+      bundle
+    );
+    expect(p2b.kind).toBe('partial');
+    if (p2b.kind === 'partial') {
+      expect(p2b.data.betterPlan?.caption).toBe('Trade bishops first with Bxd2');
+      expect(p2b.data.activeField).toBe('betterPlan');
     }
 
     // 3. Mid-reply streaming on follow-ups

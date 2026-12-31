@@ -197,22 +197,25 @@ function FormattedCoachText({ content }: { content: string }) {
 }
 
 /**
- * Progressive streaming view rendered live while structured JSON tokens arrive.
+ * Progressive streaming view rendered live while structured JSON tokens arrive
+ * (and while the 60fps smooth reveal catches up on burst responses).
  */
 function StreamingCoachCard({
   partial,
   bundle,
   lang,
   showBetterPlan,
+  onSkipReveal,
 }: {
   partial: PartialStructuredCoach;
   bundle: VerifiedLineBundle;
   lang: Language;
   showBetterPlan: boolean;
+  onSkipReveal?: () => void;
 }) {
   const t = TRANSLATIONS[lang];
   return (
-    <div className="space-y-3">
+    <div className="space-y-3.5" onClick={onSkipReveal}>
       {partial.headline && (
         <h3 className="font-display caissa-coach-headline font-semibold tracking-tight">
           {partial.headline}
@@ -231,7 +234,7 @@ function StreamingCoachCard({
       )}
 
       {partial.tags.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="caissa-fade-up flex flex-wrap gap-1.5">
           {partial.tags.map((tag) => (
             <span
               key={tag}
@@ -252,13 +255,15 @@ function StreamingCoachCard({
         <ol className="space-y-2.5">
           {partial.steps.map((step, idx) => {
             const movesLabel = formatStepMovesLabel(step, bundle);
+            const isTypingThisStep =
+              partial.activeField === 'step' && partial.streamingStepIndex === idx;
             return (
               <li
                 key={`stream-step-${idx}`}
-                className="flex items-start gap-2.5 pl-2.5"
+                className="caissa-fade-up flex items-start gap-2.5 pl-3"
                 style={{ borderLeft: '2px solid var(--border)' }}
               >
-                <div className="min-w-0 flex-1 space-y-1">
+                <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span
                       className="font-mono-num text-xs font-semibold uppercase"
@@ -267,11 +272,11 @@ function StreamingCoachCard({
                       {t.review.stepLabel(idx)}
                     </span>
                     <span
-                      className="font-mono-num inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-semibold"
+                      className="font-mono-num inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold shadow-xs"
                       style={{
                         backgroundColor: 'var(--surface-2)',
                         color: 'var(--text)',
-                        border: '1px solid var(--border)',
+                        border: '1px solid var(--border-strong)',
                         borderRadius: 'var(--radius)',
                       }}
                     >
@@ -284,6 +289,7 @@ function StreamingCoachCard({
                     style={{ color: 'var(--text-secondary)' }}
                   >
                     {renderChessProse(step.caption)}
+                    {isTypingThisStep && <span className="caissa-stream-caret" />}
                   </p>
                 </div>
               </li>
@@ -294,31 +300,233 @@ function StreamingCoachCard({
 
       {showBetterPlan && partial.betterPlan && bundle[partial.betterPlan.lineId] && (
         <div
-          className="p-3"
+          className="caissa-fade-up flex items-start justify-between gap-3 p-3"
           style={{
             backgroundColor: 'var(--surface-2)',
             borderLeft: '3px solid var(--highlight)',
             borderRadius: 'var(--radius)',
           }}
         >
-          <div
-            className="font-mono-num text-xs font-bold tracking-wide uppercase"
-            style={{ color: 'var(--highlight)' }}
-          >
-            {t.review.betterPlanHeading}: {bundle[partial.betterPlan.lineId]!.pvSan[0]}
+          <div className="min-w-0 space-y-1">
+            <div
+              className="font-mono-num text-xs font-bold tracking-wide uppercase"
+              style={{ color: 'var(--highlight)' }}
+            >
+              {t.review.betterPlanHeading}
+            </div>
+            <p className="font-coach caissa-coach-step" style={{ color: 'var(--text-secondary)' }}>
+              {renderChessProse(partial.betterPlan.caption)}
+              {partial.activeField === 'betterPlan' && <span className="caissa-stream-caret" />}
+            </p>
           </div>
-          <p className="font-coach caissa-coach-step mt-1" style={{ color: 'var(--text-secondary)' }}>
-            {renderChessProse(partial.betterPlan.caption)}
-          </p>
+          <span
+            className="font-mono-num inline-flex shrink-0 items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold shadow-xs"
+            style={{
+              backgroundColor: 'var(--surface)',
+              color: 'var(--text)',
+              border: '1px solid var(--border-strong)',
+              borderRadius: 'var(--radius)',
+            }}
+          >
+            <Play className="h-3 w-3 fill-current" />
+            {bundle[partial.betterPlan.lineId]!.pvSan[0]}
+          </span>
         </div>
       )}
+    </div>
+  );
+}
 
-      {partial.activeField === 'other' && (
-        <div className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-          <span className="caissa-stream-caret" />
-          <span>{t.review.thinkingWriting}</span>
+/**
+ * Smooth 60fps progressive drainer for assistant messages:
+ * - Cached messages (createdAt === 0) or reduceMotion render instantly.
+ * - Live streaming tokens & burst CLI responses reveal smoothly character-by-character
+ *   just like the README demo, snapping to 100% instantly if the user clicks.
+ */
+function AssistantMessageBlock({
+  msg,
+  msgIdx,
+  totalMessages,
+  isBusy,
+  coachStatus,
+  coachToolLabel,
+  bundle,
+  lang,
+  reduceMotion,
+  activeStepKey,
+  showBetterPlan,
+  canSaveToNotebook,
+  isSavedToNotebook,
+  isSavingMistake,
+  onSaveToNotebook,
+  onActivateStep,
+  onPreviewBetterPlan,
+  onShowAnnotations,
+  onClearChat,
+}: {
+  msg: ChatMessage;
+  msgIdx: number;
+  totalMessages: number;
+  isBusy: boolean;
+  coachStatus: 'idle' | 'stockfish' | 'streaming' | 'tool';
+  coachToolLabel: string | null;
+  bundle: VerifiedLineBundle;
+  lang: Language;
+  reduceMotion: boolean;
+  activeStepKey: string | null;
+  showBetterPlan: boolean;
+  canSaveToNotebook: boolean;
+  isSavedToNotebook: boolean;
+  isSavingMistake: boolean;
+  onSaveToNotebook: () => void;
+  onActivateStep: (
+    stepKey: string,
+    steps: CoachStep[],
+    index: number,
+    bundle: VerifiedLineBundle
+  ) => void;
+  onPreviewBetterPlan: (lineId: 'L_BEST' | 'L_ALT', bundle: VerifiedLineBundle) => void;
+  onShowAnnotations: (arrows: BoardAnnotationArrow[], squares: BoardAnnotationSquare[]) => void;
+  onClearChat: () => void;
+}) {
+  const t = TRANSLATIONS[lang];
+  const isActiveNetworkStream = isBusy && msgIdx === totalMessages - 1;
+  const trimmedContent = msg.content.trim();
+  const shouldAnimate =
+    !reduceMotion &&
+    msg.createdAt > 0 &&
+    (trimmedContent === '' || trimmedContent.startsWith('{') || trimmedContent.startsWith('```'));
+
+  const [revealedLen, setRevealedLen] = useState<number>(() =>
+    shouldAnimate ? 0 : msg.content.length
+  );
+  const [skipped, setSkipped] = useState(false);
+
+  // Reset if message content gets cleared (e.g. after evaluate_moves tool call)
+  useEffect(() => {
+    if (msg.content.length < revealedLen) {
+      setRevealedLen(0);
+      setSkipped(false);
+    }
+  }, [msg.content.length, revealedLen]);
+
+  // Smooth 60fps character drainer (~320 chars/sec on JSON, so ~240 readable chars/sec)
+  useEffect(() => {
+    if (!shouldAnimate || skipped) {
+      setRevealedLen(msg.content.length);
+      return;
+    }
+    if (revealedLen >= msg.content.length) return;
+
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const tick = (now: number) => {
+      const dt = Math.min(48, Math.max(8, now - lastTs));
+      lastTs = now;
+      setRevealedLen((cur) => {
+        const remaining = msg.content.length - cur;
+        if (remaining <= 0) return msg.content.length;
+        // Adaptive speed: crisp & natural, speeds up smoothly if a huge burst is buffered
+        const charsPerSec = remaining > 450 ? 480 : 320;
+        const step = Math.max(2, Math.round((charsPerSec * dt) / 1000));
+        return Math.min(msg.content.length, cur + step);
+      });
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [msg.content.length, revealedLen, shouldAnimate, skipped]);
+
+  const isRevealing =
+    shouldAnimate && !skipped && revealedLen < msg.content.length;
+  const isAnimating = isActiveNetworkStream || isRevealing;
+
+  const partialStream = useMemo(() => {
+    if (!isAnimating) return null;
+    const slice = shouldAnimate && !skipped ? msg.content.slice(0, revealedLen) : msg.content;
+    return parsePartialCoachOutput(slice, bundle);
+  }, [isAnimating, shouldAnimate, skipped, msg.content, revealedLen, bundle]);
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <CaissaAvatar thinking={isAnimating} />
+          <span className="text-xs font-semibold tracking-tight">cAIssa</span>
+          {isAnimating && (
+            <span className="font-mono-num text-xs" style={{ color: 'var(--highlight)' }}>
+              {coachStatus === 'stockfish'
+                ? t.review.statusStockfish
+                : coachStatus === 'tool' && coachToolLabel
+                  ? t.review.statusToolRunning(coachToolLabel)
+                  : t.review.statusStreaming}
+            </span>
+          )}
         </div>
-      )}
+        {msgIdx === 0 && totalMessages > 1 && !isBusy && (
+          <button
+            type="button"
+            onClick={onClearChat}
+            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded transition hover:opacity-80"
+            style={{ color: 'var(--text-muted)' }}
+            title={t.review.clearChatTitle}
+            aria-label={t.review.clearChatTitle}
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
+
+      <div className="pl-8">
+        {!isAnimating && msg.structured ? (
+          <StructuredCoachCard
+            msgId={msg.id}
+            data={msg.structured}
+            bundle={bundle}
+            lang={lang}
+            activeStepKey={activeStepKey}
+            showBetterPlan={showBetterPlan}
+            canSaveToNotebook={canSaveToNotebook}
+            isSavedToNotebook={isSavedToNotebook}
+            isSavingMistake={isSavingMistake}
+            onSaveToNotebook={onSaveToNotebook}
+            onActivateStep={onActivateStep}
+            onPreviewBetterPlan={onPreviewBetterPlan}
+            onShowAnnotations={onShowAnnotations}
+          />
+        ) : isAnimating && partialStream?.kind === 'partial' ? (
+          <StreamingCoachCard
+            partial={partialStream.data}
+            bundle={bundle}
+            lang={lang}
+            showBetterPlan={showBetterPlan}
+            onSkipReveal={() => setSkipped(true)}
+          />
+        ) : isAnimating &&
+          (partialStream?.kind === 'tool_pending' ||
+            partialStream?.kind === 'empty' ||
+            msg.content.trim() === '' ||
+            msg.content.trim().startsWith('{') ||
+            msg.content.trim().startsWith('```')) ? (
+          <div
+            className="flex items-center gap-2 py-1 text-xs"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            <span className="caissa-stream-caret" />
+            <span>
+              {coachStatus === 'stockfish'
+                ? t.review.thinkingStockfish
+                : coachStatus === 'tool' && coachToolLabel
+                  ? t.review.statusToolRunning(coachToolLabel)
+                  : t.review.thinkingWriting}
+            </span>
+          </div>
+        ) : (
+          <FormattedCoachText content={msg.content || '…'} />
+        )}
+      </div>
     </div>
   );
 }
@@ -1114,106 +1322,39 @@ export function ReviewPanel({
             )}
 
             {messages.map((msg, msgIdx) => {
-              const isActiveStreamingMsg = isBusy && msgIdx === messages.length - 1;
               if (msg.role === 'assistant') {
-                const activeBundle = msg.lineBundle ?? lineBundle;
-                const partialStream =
-                  !msg.structured && isActiveStreamingMsg
-                    ? parsePartialCoachOutput(msg.content, activeBundle)
-                    : null;
-
                 return (
-                  <div key={msg.id} className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <CaissaAvatar thinking={isActiveStreamingMsg} />
-                        <span className="text-xs font-semibold tracking-tight">cAIssa</span>
-                        {isActiveStreamingMsg && (
-                          <span
-                            className="font-mono-num text-xs"
-                            style={{ color: 'var(--highlight)' }}
-                          >
-                            {coachStatus === 'stockfish'
-                              ? t.review.statusStockfish
-                              : coachStatus === 'tool' && coachToolLabel
-                                ? t.review.statusToolRunning(coachToolLabel)
-                                : t.review.statusStreaming}
-                          </span>
-                        )}
-                      </div>
-                      {msgIdx === 0 && messages.length > 1 && !isBusy && (
-                        <button
-                          type="button"
-                          onClick={onClearChat}
-                          className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded transition hover:opacity-80"
-                          style={{ color: 'var(--text-muted)' }}
-                          title={t.review.clearChatTitle}
-                          aria-label={t.review.clearChatTitle}
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="pl-8">
-                      {msg.structured ? (
-                        <StructuredCoachCard
-                          msgId={msg.id}
-                          data={msg.structured}
-                          bundle={activeBundle}
-                          lang={lang}
-                          activeStepKey={activeStepKey}
-                          showBetterPlan={showBetterPlanForMove}
-                          canSaveToNotebook={Boolean(
-                            msgIdx === 0 &&
-                              currentMove?.quality &&
-                              ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(
-                                currentMove.quality
-                              )
-                          )}
-                          isSavedToNotebook={isCurrentMoveSaved}
-                          isSavingMistake={isSavingMistake}
-                          onSaveToNotebook={onSaveCurrentMove}
-                          onActivateStep={onActivateCoachStep}
-                          onPreviewBetterPlan={(lineId, msgBundle) => {
-                            const line = msgBundle[lineId];
-                            if (line) {
-                              onPreviewPvStep(line.startFen, line.pvUci, 0, line.score);
-                            }
-                          }}
-                          onShowAnnotations={onShowAnnotations}
-                        />
-                      ) : isActiveStreamingMsg && partialStream?.kind === 'partial' ? (
-                        <StreamingCoachCard
-                          partial={partialStream.data}
-                          bundle={activeBundle}
-                          lang={lang}
-                          showBetterPlan={showBetterPlanForMove}
-                        />
-                      ) : isActiveStreamingMsg &&
-                        (partialStream?.kind === 'tool_pending' ||
-                          partialStream?.kind === 'empty' ||
-                          msg.content.trim() === '' ||
-                          msg.content.trim().startsWith('{') ||
-                          msg.content.trim().startsWith('```')) ? (
-                        <div
-                          className="flex items-center gap-2 py-1 text-xs"
-                          style={{ color: 'var(--text-muted)' }}
-                        >
-                          <span className="caissa-stream-caret" />
-                          <span>
-                            {coachStatus === 'stockfish'
-                              ? t.review.thinkingStockfish
-                              : coachStatus === 'tool' && coachToolLabel
-                                ? t.review.statusToolRunning(coachToolLabel)
-                                : t.review.thinkingWriting}
-                          </span>
-                        </div>
-                      ) : (
-                        <FormattedCoachText content={msg.content || '…'} />
-                      )}
-                    </div>
-                  </div>
+                  <AssistantMessageBlock
+                    key={msg.id}
+                    msg={msg}
+                    msgIdx={msgIdx}
+                    totalMessages={messages.length}
+                    isBusy={isBusy}
+                    coachStatus={coachStatus}
+                    coachToolLabel={coachToolLabel}
+                    bundle={msg.lineBundle ?? lineBundle}
+                    lang={lang}
+                    reduceMotion={prefs.reduceMotion}
+                    activeStepKey={activeStepKey}
+                    showBetterPlan={showBetterPlanForMove}
+                    canSaveToNotebook={Boolean(
+                      msgIdx === 0 &&
+                        currentMove?.quality &&
+                        ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(currentMove.quality)
+                    )}
+                    isSavedToNotebook={isCurrentMoveSaved}
+                    isSavingMistake={isSavingMistake}
+                    onSaveToNotebook={onSaveCurrentMove}
+                    onActivateStep={onActivateCoachStep}
+                    onPreviewBetterPlan={(lineId, msgBundle) => {
+                      const line = msgBundle[lineId];
+                      if (line) {
+                        onPreviewPvStep(line.startFen, line.pvUci, 0, line.score);
+                      }
+                    }}
+                    onShowAnnotations={onShowAnnotations}
+                    onClearChat={onClearChat}
+                  />
                 );
               }
 

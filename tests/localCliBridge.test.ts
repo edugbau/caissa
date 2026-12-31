@@ -109,11 +109,23 @@ if (!validModels.has(model)) {
 }
 const pIdx = args.indexOf('-p');
 const prompt = pIdx >= 0 ? args[pIdx + 1] : '';
-process.stdout.write('Mock agy [' + model + ']: ');
-setTimeout(() => {
-  process.stdout.write('Prompt had ' + (prompt.includes('Nxe4') ? 'Nxe4' : 'other'));
-  process.exit(0);
-}, 15);
+const fmtIdx = args.indexOf('--output-format');
+const fmt = fmtIdx >= 0 ? args[fmtIdx + 1] : 'text';
+if (fmt === 'stream-json') {
+  process.stdout.write(JSON.stringify({ event: 'init', init: { model } }) + '\\n');
+  process.stdout.write(JSON.stringify({ event: 'step_update', step_update: { step_type: 'agent_response', text_delta: 'Mock agy [' + model + ']: ' } }) + '\\n');
+  setTimeout(() => {
+    process.stdout.write(JSON.stringify({ event: 'step_update', step_update: { step_type: 'agent_response', text_delta: 'Prompt had ' + (prompt.includes('Nxe4') ? 'Nxe4' : 'other') } }) + '\\n');
+    process.stdout.write(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'Mock agy [' + model + ']: Prompt had ' + (prompt.includes('Nxe4') ? 'Nxe4' : 'other') } }) + '\\n');
+    process.exit(0);
+  }, 15);
+} else {
+  process.stdout.write('Mock agy [' + model + ']: ');
+  setTimeout(() => {
+    process.stdout.write('Prompt had ' + (prompt.includes('Nxe4') ? 'Nxe4' : 'other'));
+    process.exit(0);
+  }, 15);
+}
 `,
       { mode: 0o755 }
     );

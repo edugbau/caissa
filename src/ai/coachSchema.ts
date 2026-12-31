@@ -69,7 +69,9 @@ export interface PartialStructuredCoach {
   tags: string[];
   steps: CoachStep[];
   betterPlan?: StructuredCoachResponse['betterPlan'];
-  activeField?: 'headline' | 'reply' | 'other';
+  activeField?: 'headline' | 'reply' | 'step' | 'betterPlan' | 'other';
+  /** Index inside `steps` whose caption is actively streaming */
+  streamingStepIndex?: number;
 }
 
 export type PartialCoachStreamOutput =
@@ -471,8 +473,9 @@ export function parsePartialCoachOutput(
     }
   }
 
-  // Extract any completed step objects inside "steps": [ ...
+  // Extract completed AND currently-streaming step objects inside "steps": [ ...
   const steps: CoachStep[] = [];
+  let streamingStepIndex: number | undefined;
   const stepsStart = body.search(/"steps"\s*:\s*\[/);
   if (stepsStart !== -1) {
     const arrStart = body.indexOf('[', stepsStart);
@@ -481,6 +484,7 @@ export function parsePartialCoachOutput(
     let esc = false;
     let objStart = -1;
     let primaryLineId: VerifiedLineId | null = null;
+    let arrayClosed = false;
 
     for (let i = arrStart + 1; i < body.length; i++) {
       const ch = body[i];
@@ -528,37 +532,93 @@ export function parsePartialCoachOutput(
           objStart = -1;
         }
       } else if (ch === ']' && depth === 0) {
+        arrayClosed = true;
         break;
       }
     }
-  }
 
-  // Extract completed betterPlan object if present
-  let betterPlan: StructuredCoachResponse['betterPlan'];
-  const bpMatch = body.match(/"betterPlan"\s*:\s*(\{[\s\S]*?\})/);
-  if (bpMatch) {
-    try {
-      const bp = JSON.parse(bpMatch[1]) as Record<string, unknown>;
-      const lineId: 'L_BEST' | 'L_ALT' = bp.lineId === 'L_ALT' ? 'L_ALT' : 'L_BEST';
-      const caption = typeof bp.caption === 'string' ? bp.caption.trim() : '';
-      if (caption && bundle[lineId]) {
-        betterPlan = { lineId, caption };
+    // If a step object is still open and streaming its caption, extract it live!
+    if (!arrayClosed && objStart !== -1) {
+      const partialObj = body.slice(objStart);
+      const lineIdField = extractPartialJsonStringField(partialObj, 'lineId');
+      const fromMatch = partialObj.match(/"fromPly"\s*:\s*(\d+)/);
+      const toMatch = partialObj.match(/"toPly"\s*:\s*(\d+)/);
+      const captionField = extractPartialJsonStringField(partialObj, 'caption');
+      const lineId = (lineIdField?.value.trim() ?? '') as VerifiedLineId;
+
+      if (
+        lineIdField?.complete &&
+        VALID_LINE_IDS.has(lineId) &&
+        bundle[lineId]?.pvUci.length &&
+        (primaryLineId === null || primaryLineId === lineId) &&
+        captionField &&
+        captionField.value.length > 0
+      ) {
+        const maxIdx = bundle[lineId]!.pvUci.length - 1;
+        const fromPly = Math.max(0, Math.min(maxIdx, fromMatch ? parseInt(fromMatch[1], 10) : 0));
+        const toPly = Math.max(
+          fromPly,
+          Math.min(maxIdx, toMatch ? parseInt(toMatch[1], 10) : fromPly)
+        );
+        steps.push({
+          lineId,
+          fromPly,
+          toPly,
+          caption: captionField.value,
+          arrows: [],
+          squares: [],
+        });
+        if (!captionField.complete) {
+          streamingStepIndex = steps.length - 1;
+        }
       }
-    } catch {
-      // still streaming
     }
   }
 
-  if (!headlineField && !replyField && tags.length === 0 && steps.length === 0) {
+  // Extract completed OR actively-streaming betterPlan object
+  let betterPlan: StructuredCoachResponse['betterPlan'];
+  let betterPlanStreaming = false;
+  const bpStart = body.search(/"betterPlan"\s*:\s*\{/);
+  if (bpStart !== -1) {
+    const bpSlice = body.slice(bpStart);
+    const bpClosedMatch = bpSlice.match(/"betterPlan"\s*:\s*(\{[\s\S]*?\})/);
+    if (bpClosedMatch) {
+      try {
+        const bp = JSON.parse(bpClosedMatch[1]) as Record<string, unknown>;
+        const lineId: 'L_BEST' | 'L_ALT' = bp.lineId === 'L_ALT' ? 'L_ALT' : 'L_BEST';
+        const caption = typeof bp.caption === 'string' ? bp.caption.trim() : '';
+        if (caption && bundle[lineId]) {
+          betterPlan = { lineId, caption };
+        }
+      } catch {
+        // fall through to partial extraction
+      }
+    }
+    if (!betterPlan) {
+      const lineIdField = extractPartialJsonStringField(bpSlice, 'lineId');
+      const captionField = extractPartialJsonStringField(bpSlice, 'caption');
+      const lineId: 'L_BEST' | 'L_ALT' = lineIdField?.value === 'L_ALT' ? 'L_ALT' : 'L_BEST';
+      if (captionField && captionField.value.length > 0 && bundle[lineId]) {
+        betterPlan = { lineId, caption: captionField.value };
+        betterPlanStreaming = !captionField.complete;
+      }
+    }
+  }
+
+  if (!headlineField && !replyField && tags.length === 0 && steps.length === 0 && !betterPlan) {
     return { kind: 'empty' };
   }
 
-  const activeField =
-    replyField && !replyField.complete
-      ? 'reply'
-      : headlineField && !headlineField.complete
-        ? 'headline'
-        : 'other';
+  const activeField: PartialStructuredCoach['activeField'] =
+    betterPlanStreaming
+      ? 'betterPlan'
+      : streamingStepIndex !== undefined
+        ? 'step'
+        : replyField && !replyField.complete
+          ? 'reply'
+          : headlineField && !headlineField.complete
+            ? 'headline'
+            : 'other';
 
   return {
     kind: 'partial',
@@ -569,6 +629,7 @@ export function parsePartialCoachOutput(
       steps,
       betterPlan,
       activeField,
+      streamingStepIndex,
     },
   };
 }

@@ -217,7 +217,7 @@ describe('Local CLI subscription bridge (agy, claude, codex, gemini)', () => {
     expect(agy.args).toEqual([
       '--disable-slash-commands',
       '--output-format',
-      'text',
+      'stream-json',
       '--model',
       'gemini-helium-low',
       '-p',

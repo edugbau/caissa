@@ -182,7 +182,7 @@ export function buildCliInvocation(
   const cleanModel = model && model.trim() && model.trim() !== 'default' ? model.trim() : null;
 
   if (cli === 'agy') {
-    const args = ['--disable-slash-commands', '--output-format', 'text'];
+    const args = ['--disable-slash-commands', '--output-format', 'stream-json'];
     if (cleanModel) args.push('--model', cleanModel);
     args.push('-p', prompt);
     return { bin: binaryPath, args, stdinText: null };
@@ -330,6 +330,8 @@ export function createLocalCliHandlers(deps: LocalCliMiddlewareDeps = {}) {
       });
 
       let stdoutReceived = false;
+      let agyStreamBuf = '';
+      let agyEmittedAnyDelta = false;
       let stderrBuf = '';
 
       const timeout = setTimeout(() => {
@@ -343,12 +345,60 @@ export function createLocalCliHandlers(deps: LocalCliMiddlewareDeps = {}) {
         }
       });
 
+      const handleAgyNdjsonLine = (rawLine: string) => {
+        const line = rawLine.trim();
+        if (!line) return;
+        if (!line.startsWith('{')) {
+          // Backwards-compatible fallback for plain-text output
+          stdoutReceived = true;
+          agyEmittedAnyDelta = true;
+          sendEvent({ delta: `${rawLine}\n` });
+          return;
+        }
+        try {
+          const evt = JSON.parse(line) as {
+            event?: string;
+            step_update?: { text_delta?: string; step_type?: string };
+            result?: { status?: string; response?: string; error?: string };
+          };
+          if (evt.event === 'step_update' && typeof evt.step_update?.text_delta === 'string') {
+            const delta = evt.step_update.text_delta;
+            if (delta) {
+              stdoutReceived = true;
+              agyEmittedAnyDelta = true;
+              sendEvent({ delta });
+            }
+          } else if (evt.event === 'result' && evt.result) {
+            if (evt.result.error) {
+              sendEvent({ error: evt.result.error });
+            } else if (!agyEmittedAnyDelta && typeof evt.result.response === 'string' && evt.result.response) {
+              stdoutReceived = true;
+              agyEmittedAnyDelta = true;
+              sendEvent({ delta: evt.result.response });
+            }
+          }
+        } catch {
+          // Not valid JSON event; pass through if non-empty
+          stdoutReceived = true;
+          agyEmittedAnyDelta = true;
+          sendEvent({ delta: rawLine });
+        }
+      };
+
       child.stdout.setEncoding('utf8');
       child.stdout.on('data', (chunk: string) => {
-        if (chunk) {
-          stdoutReceived = true;
-          sendEvent({ delta: chunk });
+        if (!chunk) return;
+        if (cli === 'agy') {
+          agyStreamBuf += chunk;
+          const lines = agyStreamBuf.split('\n');
+          agyStreamBuf = lines.pop() ?? '';
+          for (const line of lines) {
+            handleAgyNdjsonLine(line);
+          }
+          return;
         }
+        stdoutReceived = true;
+        sendEvent({ delta: chunk });
       });
 
       child.stderr.setEncoding('utf8');
@@ -369,6 +419,10 @@ export function createLocalCliHandlers(deps: LocalCliMiddlewareDeps = {}) {
 
       child.on('close', (code) => {
         clearTimeout(timeout);
+        if (cli === 'agy' && agyStreamBuf.trim()) {
+          handleAgyNdjsonLine(agyStreamBuf);
+          agyStreamBuf = '';
+        }
         if (code !== 0) {
           const cleanErr = stderrBuf.trim().slice(0, 500);
           if (!stdoutReceived || cleanErr) {
