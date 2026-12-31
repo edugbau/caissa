@@ -10,143 +10,162 @@ interface MoveQualityBadgeProps {
 }
 
 const SIZE_CLASSES: Record<'xs' | 'sm' | 'md' | 'lg' | 'board', { box: string; svg: string }> = {
-  xs: { box: 'h-4 w-4', svg: 'h-2.5 w-2.5' },
-  sm: { box: 'h-5 w-5', svg: 'h-3 w-3' },
-  md: { box: 'h-7 w-7', svg: 'h-4 w-4' },
-  lg: { box: 'h-8 w-8', svg: 'h-[18px] w-[18px]' },
-  board: { box: 'h-5 w-5 sm:h-7 sm:w-7', svg: 'h-3 w-3 sm:h-4 sm:w-4' },
+  xs: { box: 'h-[18px] w-[18px]', svg: 'h-3 w-3' },
+  sm: { box: 'h-5 w-5', svg: 'h-3.5 w-3.5' },
+  md: { box: 'h-7 w-7', svg: 'h-[18px] w-[18px]' },
+  lg: { box: 'h-8 w-8', svg: 'h-5 w-5' },
+  board: { box: 'h-5 w-5 sm:h-7 sm:w-7', svg: 'h-3.5 w-3.5 sm:h-[18px] sm:w-[18px]' },
 };
 
 /**
- * Crisp Chess.com-inspired vector glyph for each move quality classification.
+ * Chess.com-inspired bold geometric glyphs for all 10 move classifications.
+ * Designed for crisp legibility from 18px move-sheet badges up to 32px verdict headers.
  */
 function QualityGlyphSvg({ quality, className }: { quality: MoveQuality; className: string }) {
   switch (quality) {
     case 'brilliant':
-      // Bold double exclamation "!!" with crisp geometric proportion
+      // Bold tapered double exclamation "!!" with top-right diamond glint
       return (
         <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
-          <rect x="5.2" y="3.5" width="4.4" height="11.5" rx="2.1" />
-          <circle cx="7.4" cy="18.6" r="2.3" />
-          <rect x="13.4" y="3.5" width="4.4" height="11.5" rx="2.1" />
-          <circle cx="15.6" cy="18.6" r="2.3" />
-          <path d="M20.5 2l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" />
+          <path d="M5.1 4.1a1.5 1.5 0 0 1 1.5-1.3h1.3a1.5 1.5 0 0 1 1.5 1.6l-.5 9.2a1.3 1.3 0 0 1-1.3 1.2H6.4a1.3 1.3 0 0 1-1.3-1.2l-.5-9.2a1.4 1.4 0 0 1 .5-.3z" />
+          <circle cx="7" cy="18.7" r="2.25" />
+          <path d="M12.9 4.1a1.5 1.5 0 0 1 1.5-1.3h1.3a1.5 1.5 0 0 1 1.5 1.6l-.5 9.2a1.3 1.3 0 0 1-1.3 1.2h-1.2a1.3 1.3 0 0 1-1.3-1.2l-.5-9.2a1.4 1.4 0 0 1 .5-.3z" />
+          <circle cx="14.8" cy="18.7" r="2.25" />
+          <path d="M20.4 2.1l.75 2.05 2.05.75-2.05.75-.75 2.05-.75-2.05-2.05-.75 2.05-.75z" />
         </svg>
       );
 
     case 'great':
-      // Bold single exclamation "!"
+      // Bold tapered Chess.com-style exclamation "!"
       return (
         <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
-          <rect x="9.6" y="3.2" width="4.8" height="12.2" rx="2.3" />
-          <circle cx="12" cy="19" r="2.5" />
+          <path d="M9.4 4.5A1.9 1.9 0 0 1 11.3 2.7h1.4a1.9 1.9 0 0 1 1.9 2l-.65 9.1a1.5 1.5 0 0 1-1.5 1.4h-.9a1.5 1.5 0 0 1-1.5-1.4l-.65-9.1z" />
+          <circle cx="12" cy="19.1" r="2.55" />
         </svg>
       );
 
     case 'best':
-      // Crisp 5-point star
+      // Plump soft-cornered Chess.com 5-point star
       return (
-        <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
-          <path d="M12 2.4l2.9 6 6.6.9-4.8 4.6 1.2 6.6L12 17.3l-5.9 3.2 1.2-6.6-4.8-4.6 6.6-.9z" />
+        <svg
+          viewBox="0 0 24 24"
+          className={className}
+          fill="currentColor"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M12 3.3l2.65 5.45 6 .88-4.34 4.22 1.03 5.98L12 16.95l-5.34 2.88 1.03-5.98-4.34-4.22 6-.88z" />
         </svg>
       );
 
     case 'excellent':
-      // Crisp bold checkmark (thumbs-up / double-strength check feel)
+      // Iconic Chess.com solid Thumbs-Up silhouette
       return (
-        <svg
-          viewBox="0 0 24 24"
-          className={className}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="3.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M4.5 12.8l5 5L19.5 6.8" />
+        <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
+          <rect x="3.2" y="10.8" width="3.8" height="9.2" rx="1.4" />
+          <path d="M9.2 10.6l2.45-5.7a1.8 1.8 0 0 1 3.45.75v3.95h3.15a2.15 2.15 0 0 1 2.1 2.6l-1.1 5.3A2.5 2.5 0 0 1 16.8 20H9.4a1.2 1.2 0 0 1-1.2-1.2v-7c0-.46.36-.95 1-1.2z" />
         </svg>
       );
 
     case 'good':
-      // Lighter rounded check mark
+      // Bold rounded checkmark
       return (
         <svg
           viewBox="0 0 24 24"
           className={className}
           fill="none"
           stroke="currentColor"
-          strokeWidth="2.8"
+          strokeWidth="3.6"
           strokeLinecap="round"
           strokeLinejoin="round"
           aria-hidden="true"
         >
-          <path d="M5.5 12.5l4.3 4.3L18.5 7.8" />
+          <path d="M5.2 12.6l4.6 4.6 9-9.4" />
         </svg>
       );
 
     case 'book':
-      // Open theory book icon
+      // Solid filled open-book silhouette (Chess.com theory book)
       return (
-        <svg
-          viewBox="0 0 24 24"
-          className={className}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.1"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M12 6.5c-2.2-1.4-5.2-1.7-8-1v12.5c2.8-.7 5.8-.4 8 1 2.2-1.4 5.2-1.7 8-1V5.5c-2.8-.7-5.8-.4-8 1z" />
-          <path d="M12 6.5V19" />
+        <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
+          <path d="M3.1 6.3c0-.9.75-1.6 1.65-1.5 2.6.25 4.8.95 6.35 2.15v12.4c-1.55-1.05-3.75-1.65-6.35-1.8-.9-.05-1.65-.75-1.65-1.65V6.3z" />
+          <path d="M20.9 6.3c0-.9-.75-1.6-1.65-1.5-2.6.25-4.8.95-6.35 2.15v12.4c1.55-1.05 3.75-1.65 6.35-1.8.9-.05 1.65-.75 1.65-1.65V6.3z" />
         </svg>
       );
 
     case 'inaccuracy':
-      // Crisp "?!" glyph
+      // Smooth geometric "?!" with clean circular arc + tapered "!"
       return (
-        <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
-          <path d="M4.5 8.8C4.5 5.9 6.6 4 9.5 4c2.8 0 4.7 1.7 4.7 4.1 0 1.8-.9 2.9-2.3 3.8-.9.6-1.2 1-1.2 1.8v.4H7.6v-.7c0-1.5.6-2.4 1.9-3.3.9-.6 1.4-1.1 1.4-1.9 0-.9-.7-1.5-1.6-1.5-1 0-1.7.7-1.8 1.9H4.5z" />
-          <circle cx="9.1" cy="18.3" r="2" />
-          <rect x="16.1" y="4.2" width="3.5" height="10.2" rx="1.7" />
-          <circle cx="17.85" cy="18.3" r="1.95" />
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <path
+            d="M5.3 8.2a3.35 3.35 0 1 1 5.25 2.75c-.85.55-1.35 1.05-1.35 2.05v.45"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="3.1"
+            strokeLinecap="round"
+          />
+          <circle cx="9.2" cy="18.6" r="1.9" fill="currentColor" />
+          <path
+            d="M15.8 4.8a1.45 1.45 0 0 1 1.45-1.4h.9a1.45 1.45 0 0 1 1.45 1.5l-.45 8.5a1.2 1.2 0 0 1-1.2 1.15h-.5a1.2 1.2 0 0 1-1.2-1.15l-.45-8.6z"
+            fill="currentColor"
+          />
+          <circle cx="17.7" cy="18.6" r="1.9" fill="currentColor" />
         </svg>
       );
 
     case 'mistake':
-      // Bold "?" glyph
+      // Bold, smooth geometric "?"
       return (
-        <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
-          <path d="M6.4 9.1C6.4 5.8 8.8 3.6 12.2 3.6c3.3 0 5.6 1.9 5.6 4.7 0 2.1-1.1 3.4-2.7 4.4-1.1.7-1.4 1.2-1.4 2.1v.5h-3.6v-.8c0-1.8.7-2.8 2.2-3.8 1.1-.7 1.6-1.3 1.6-2.2 0-1.1-.8-1.8-1.9-1.8-1.2 0-2 .8-2.1 2.2H6.4z" />
-          <circle cx="11.9" cy="19.1" r="2.35" />
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <path
+            d="M7.9 8.4a4.1 4.1 0 1 1 6.35 3.4c-1.05.65-2.05 1.25-2.05 2.55v.35"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="3.6"
+            strokeLinecap="round"
+          />
+          <circle cx="12.2" cy="19.1" r="2.25" fill="currentColor" />
         </svg>
       );
 
     case 'miss':
-      // Bold "✕" cross glyph
+      // Bold rounded "✕" cross (Chess.com Miss)
       return (
         <svg
           viewBox="0 0 24 24"
           className={className}
           fill="none"
           stroke="currentColor"
-          strokeWidth="3.5"
+          strokeWidth="3.8"
           strokeLinecap="round"
           aria-hidden="true"
         >
-          <path d="M6 6l12 12M18 6L6 18" />
+          <path d="M6.4 6.4l11.2 11.2M17.6 6.4L6.4 17.6" />
         </svg>
       );
 
     case 'blunder':
-      // Bold double question mark "??"
+      // Twin bold, smooth geometric "??"
       return (
-        <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
-          <path d="M2.2 8.9C2.2 6.1 4.1 4.2 6.9 4.2c2.6 0 4.4 1.6 4.4 3.9 0 1.7-.9 2.7-2.1 3.5-.8.6-1.1 1-1.1 1.7v.4H5.3v-.6c0-1.4.6-2.2 1.8-3 .8-.5 1.2-1 1.2-1.8 0-.9-.6-1.4-1.4-1.4-.9 0-1.5.6-1.6 1.8H2.2z" />
-          <circle cx="6.7" cy="18.2" r="1.9" />
-          <path d="M12.7 8.9c0-2.8 1.9-4.7 4.7-4.7 2.6 0 4.4 1.6 4.4 3.9 0 1.7-.9 2.7-2.1 3.5-.8.6-1.1 1-1.1 1.7v.4h-2.8v-.6c0-1.4.6-2.2 1.8-3 .8-.5 1.2-1 1.2-1.8 0-.9-.6-1.4-1.4-1.4-.9 0-1.5.6-1.6 1.8h-3.1z" />
-          <circle cx="17.2" cy="18.2" r="1.9" />
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <path
+            d="M3.4 8.2a3.05 3.05 0 1 1 4.8 2.5c-.75.5-1.35.95-1.35 1.95v.4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+          <circle cx="6.85" cy="18.4" r="1.8" fill="currentColor" />
+          <path
+            d="M13.7 8.2a3.05 3.05 0 1 1 4.8 2.5c-.75.5-1.35.95-1.35 1.95v.4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+          <circle cx="17.15" cy="18.4" r="1.8" fill="currentColor" />
         </svg>
       );
   }
@@ -161,21 +180,33 @@ export function MoveQualityBadge({
 }: MoveQualityBadgeProps) {
   const meta = MOVE_QUALITY_META[quality];
   const dims = SIZE_CLASSES[size];
+  const isWhiteGlyph = meta.badgeFg.toLowerCase() === '#ffffff';
 
   return (
     <span
       title={label ?? meta.label}
       aria-label={label ?? meta.label}
-      className={`inline-flex ${dims.box} shrink-0 items-center justify-center rounded-full shadow-sm ${className}`}
+      className={`inline-flex ${dims.box} shrink-0 items-center justify-center rounded-full ${className}`}
       style={{
         backgroundColor: meta.color,
+        backgroundImage:
+          'linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 48%, rgba(0,0,0,0.14) 100%)',
         color: meta.badgeFg,
         boxShadow: ringColor
-          ? `0 0 0 2px ${ringColor}, 0 2px 6px rgba(0,0,0,0.28)`
-          : 'inset 0 1px 0 rgba(255,255,255,0.22)',
+          ? `0 0 0 2px ${ringColor}, 0 2px 6px rgba(0,0,0,0.34), inset 0 -1.5px 0 rgba(0,0,0,0.26), inset 0 1px 0 rgba(255,255,255,0.32)`
+          : 'inset 0 -1.5px 0 rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.3), 0 1px 2px rgba(0,0,0,0.16)',
       }}
     >
-      <QualityGlyphSvg quality={quality} className={dims.svg} />
+      <span
+        className="inline-flex items-center justify-center"
+        style={
+          isWhiteGlyph
+            ? { filter: 'drop-shadow(0 0.75px 0.5px rgba(0,0,0,0.22))' }
+            : undefined
+        }
+      >
+        <QualityGlyphSvg quality={quality} className={dims.svg} />
+      </span>
     </span>
   );
 }
