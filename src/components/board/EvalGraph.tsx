@@ -1,6 +1,6 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import type { AnalyzedMove } from '../../types/chess';
-import { MOVE_QUALITY_META, scoreToWhiteWinProb } from '../../engine/classification';
+import { formatScore, MOVE_QUALITY_META, scoreToWhiteWinProb } from '../../engine/classification';
 
 interface EvalGraphProps {
   moves: AnalyzedMove[];
@@ -13,6 +13,7 @@ export const EvalGraph = memo(function EvalGraph({
   currentPly,
   onSelectPly,
 }: EvalGraphProps) {
+  const [hoverPly, setHoverPly] = useState<number | null>(null);
   const hasAnyEval = moves.some((m) => m.evalAfter !== null);
   if (!hasAnyEval || moves.length === 0) {
     return null;
@@ -40,11 +41,17 @@ export const EvalGraph = memo(function EvalGraph({
 
   const whiteAreaPath = `${linePath} L ${width} ${height} L 0 ${height} Z`;
   const activePoint = points[Math.min(currentPly, points.length - 1)] ?? points[0];
+  const hoveredPoint =
+    hoverPly !== null ? points[Math.min(hoverPly, points.length - 1)] ?? null : null;
 
-  const handleClick = (e: React.MouseEvent<SVGSVGElement>) => {
+  const plyFromPointer = (e: React.MouseEvent<SVGSVGElement>): number => {
     const rect = e.currentTarget.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    onSelectPly(Math.round(ratio * totalPlies));
+    return Math.round(ratio * totalPlies);
+  };
+
+  const handleClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    onSelectPly(plyFromPointer(e));
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -62,6 +69,8 @@ export const EvalGraph = memo(function EvalGraph({
       onSelectPly(totalPlies);
     }
   };
+
+  const hoverLeftPct = hoveredPoint ? (hoveredPoint.x / width) * 100 : 0;
 
   return (
     <div
@@ -84,6 +93,8 @@ export const EvalGraph = memo(function EvalGraph({
         preserveAspectRatio="none"
         aria-hidden="true"
         onClick={handleClick}
+        onMouseMove={(e) => setHoverPly(plyFromPointer(e))}
+        onMouseLeave={() => setHoverPly(null)}
       >
         <path d={whiteAreaPath} fill="var(--graph-fill)" />
         <line
@@ -115,6 +126,18 @@ export const EvalGraph = memo(function EvalGraph({
           );
         })}
 
+        {hoveredPoint && hoveredPoint.ply !== activePoint.ply && (
+          <line
+            x1={hoveredPoint.x}
+            y1={0}
+            x2={hoveredPoint.x}
+            y2={height}
+            stroke="var(--text-muted)"
+            strokeDasharray="2 2"
+            strokeWidth={1}
+          />
+        )}
+
         <line
           x1={activePoint.x}
           y1={0}
@@ -132,6 +155,34 @@ export const EvalGraph = memo(function EvalGraph({
           strokeWidth={1}
         />
       </svg>
+
+      {hoveredPoint?.move && (
+        <div
+          className="font-mono-num pointer-events-none absolute top-1 z-20 flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap shadow-md"
+          style={{
+            left: `${Math.min(82, Math.max(18, hoverLeftPct))}%`,
+            transform: 'translateX(-50%)',
+            backgroundColor: 'var(--surface)',
+            color: 'var(--text)',
+            border: '1px solid var(--border-strong)',
+            borderRadius: 'var(--radius)',
+          }}
+        >
+          <span>
+            {hoveredPoint.move.moveNumber}
+            {hoveredPoint.move.color === 'w' ? '.' : '...'}
+            {hoveredPoint.move.san}
+          </span>
+          <span style={{ color: 'var(--highlight)' }}>
+            {formatScore(hoveredPoint.move.evalAfter)}
+          </span>
+          {hoveredPoint.move.quality && (
+            <span style={{ color: 'var(--text-muted)' }}>
+              {MOVE_QUALITY_META[hoveredPoint.move.quality].glyph}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 });

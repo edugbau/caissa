@@ -32,9 +32,11 @@ import {
   buildStandaloneCoachPrompt,
   coachFollowUpStructured,
   explainMoveStructured,
+  generateGameReport,
   validateAIConfig,
   type WhatIfContext,
 } from './ai/aiCoach';
+import { computeGameSummary } from './engine/gameSummary';
 import {
   annotationsToDrawShapes,
   resolveStepSequence,
@@ -56,7 +58,9 @@ import {
 import {
   getCachedExplanation,
   loadAIConfig,
+  loadLastGameState,
   saveAIConfig,
+  saveLastGameState,
   setCachedExplanation,
 } from './config/storage';
 import {
@@ -77,6 +81,7 @@ import {
   ChessBoardPanel,
   type BoardDrillView,
   type BoardOverlayPreview,
+  type PendingPromotion,
 } from './components/board/ChessBoardPanel';
 import { ReviewPanel } from './components/review/ReviewPanel';
 import { DrillPanel } from './components/review/DrillPanel';
@@ -161,11 +166,20 @@ export function App() {
     return initialPrefs;
   });
 
-  const [game, setGame] = useState<GameData>(() =>
-    parsePgnToGameData(SAMPLE_CLUB_GAME_PGN, 'sample')
+  const initialSavedGame = useMemo(() => loadLastGameState(), []);
+  const [game, setGame] = useState<GameData>(
+    () => initialSavedGame?.game ?? parsePgnToGameData(SAMPLE_CLUB_GAME_PGN, 'sample')
   );
-  const [currentPly, setCurrentPly] = useState<number>(14);
-  const [orientation, setOrientation] = useState<'white' | 'black'>('white');
+  const [currentPly, setCurrentPly] = useState<number>(
+    () => initialSavedGame?.currentPly ?? 14
+  );
+  const [orientation, setOrientation] = useState<'white' | 'black'>(
+    () => initialSavedGame?.orientation ?? 'white'
+  );
+  const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
+  const [gameReportById, setGameReportById] = useState<Record<string, string>>({});
+  const [gameReportLoading, setGameReportLoading] = useState(false);
+  const gameReportAbortRef = useRef<AbortController | null>(null);
 
   const [aiConfig, setAiConfig] = useState<AIConfig>(() => {
     const loaded = loadAIConfig();
@@ -241,6 +255,14 @@ export function App() {
   useEffect(() => {
     void loadNotebook().then(setNotebook);
   }, []);
+
+  // Persist current game, ply & orientation cleanly so reloads never lose analysis
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      saveLastGameState({ game, currentPly, orientation });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [game, currentPly, orientation]);
 
   const handlePrefsChange = useCallback((next: AnalysisPreferences) => {
     setPrefs(next);
@@ -588,6 +610,13 @@ export function App() {
         handleGoToPly(game.moves.length);
       } else if (e.key === 'f' || e.key === 'F') {
         setOrientation((o) => (o === 'white' ? 'black' : 'white'));
+      } else if (e.key === 'e' || e.key === 'E') {
+        e.preventDefault();
+        void handleExplainMove();
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        if (e.shiftKey) handlePrevKeyMoment();
+        else handleNextKeyMoment();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -754,8 +783,11 @@ export function App() {
     preferredOrientation: 'white' | 'black' = 'white'
   ) => {
     fullAnalysisAbortRef.current?.abort();
+    gameReportAbortRef.current?.abort();
+    setGameReportLoading(false);
     setFullAnalysisProgress(null);
     setExploration(null);
+    setPendingPromotion(null);
     clearWalkthroughTimers();
     setDrillSession(null);
     setHoveredPvUci(null);
@@ -769,6 +801,44 @@ export function App() {
     setCurrentPly(newGame.moves.length > 0 ? 1 : 0);
   };
 
+  const handleGenerateGameReport = async () => {
+    const validationErr = validateAIConfig(aiConfig);
+    if (validationErr) {
+      setCoachError(validationErr);
+      setSettingsOpen(true);
+      return;
+    }
+    gameReportAbortRef.current?.abort();
+    const controller = new AbortController();
+    gameReportAbortRef.current = controller;
+    setGameReportLoading(true);
+    const targetGameId = game.id;
+    setGameReportById((prev) => ({ ...prev, [targetGameId]: '' }));
+    try {
+      const summary = computeGameSummary(game);
+      await generateGameReport({
+        config: aiConfig,
+        game,
+        summary,
+        focusSide: orientation === 'white' ? 'w' : 'b',
+        signal: controller.signal,
+        onDelta: (chunk) => {
+          setGameReportById((prev) => ({
+            ...prev,
+            [targetGameId]: (prev[targetGameId] ?? '') + chunk,
+          }));
+        },
+      });
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        setCoachError(err instanceof Error ? err.message : t.errors.coachError);
+      }
+    } finally {
+      if (gameReportAbortRef.current === controller) gameReportAbortRef.current = null;
+      setGameReportLoading(false);
+    }
+  };
+
   const handleNextKeyMoment = () => {
     const interesting = new Set(['blunder', 'mistake', 'miss', 'inaccuracy', 'brilliant', 'great']);
     const after = game.moves.find(
@@ -779,6 +849,21 @@ export function App() {
       return;
     }
     const wrapped = game.moves.find((m) => m.quality && interesting.has(m.quality));
+    if (wrapped) handleGoToPly(wrapped.ply);
+  };
+
+  const handlePrevKeyMoment = () => {
+    const interesting = new Set(['blunder', 'mistake', 'miss', 'inaccuracy', 'brilliant', 'great']);
+    const before = [...game.moves]
+      .reverse()
+      .find((m) => m.ply < currentPly && m.quality && interesting.has(m.quality));
+    if (before) {
+      handleGoToPly(before.ply);
+      return;
+    }
+    const wrapped = [...game.moves]
+      .reverse()
+      .find((m) => m.quality && interesting.has(m.quality));
     if (wrapped) handleGoToPly(wrapped.ply);
   };
 
@@ -990,17 +1075,21 @@ export function App() {
     }
   };
 
-  const handleUserMove = (from: string, to: string) => {
+  const executeUserMove = (from: string, to: string, chosenPromotion?: 'q' | 'r' | 'b' | 'n') => {
     if (drillSession) {
       if (drillSession.status !== 'solving' || drillSession.checking) return;
       const entry = drillSession.queue[drillSession.index];
       try {
         const chess = new Chess(entry.fenBefore);
-        const promotion =
-          entry.bestMoveUci.length > 4 &&
-          entry.bestMoveUci.slice(0, 4) === `${from}${to}`
-            ? entry.bestMoveUci[4]
-            : 'q';
+        const piece = chess.get(from as Parameters<Chess['get']>[0]);
+        const isPromo =
+          piece?.type === 'p' &&
+          ((piece.color === 'w' && to[1] === '8') || (piece.color === 'b' && to[1] === '1'));
+        if (isPromo && !chosenPromotion) {
+          setPendingPromotion({ from, to, color: piece.color });
+          return;
+        }
+        const promotion = isPromo ? chosenPromotion ?? 'q' : undefined;
         const move = chess.move({ from, to, promotion });
         if (!move) return;
         const playedUci = `${move.from}${move.to}${move.promotion ?? ''}`;
@@ -1144,7 +1233,15 @@ export function App() {
     const baseFen = displayFen;
     try {
       const chess = new Chess(baseFen);
-      const move = chess.move({ from, to, promotion: 'q' });
+      const piece = chess.get(from as Parameters<Chess['get']>[0]);
+      const isPromo =
+        piece?.type === 'p' &&
+        ((piece.color === 'w' && to[1] === '8') || (piece.color === 'b' && to[1] === '1'));
+      if (isPromo && !chosenPromotion) {
+        setPendingPromotion({ from, to, color: piece.color });
+        return;
+      }
+      const move = chess.move({ from, to, promotion: isPromo ? chosenPromotion ?? 'q' : undefined });
       if (!move) return;
 
       if (prefs.soundEnabled) {
@@ -1171,6 +1268,18 @@ export function App() {
     } catch {
       // ignore illegal moves
     }
+  };
+
+  const handleUserMove = (from: string, to: string) => {
+    setPendingPromotion(null);
+    executeUserMove(from, to);
+  };
+
+  const handleChoosePromotion = (piece: 'q' | 'r' | 'b' | 'n') => {
+    if (!pendingPromotion) return;
+    const { from, to } = pendingPromotion;
+    setPendingPromotion(null);
+    executeUserMove(from, to, piece);
   };
 
   const handleExplainMove = async () => {
@@ -1817,6 +1926,9 @@ export function App() {
             whiteAccuracy={whiteAccuracy}
             blackAccuracy={blackAccuracy}
             overlayPreview={overlayPreview}
+            pendingPromotion={pendingPromotion}
+            onChoosePromotion={handleChoosePromotion}
+            onCancelPromotion={() => setPendingPromotion(null)}
             onUserMove={handleUserMove}
             onExitOverlay={handleExitOverlay}
             onAskAboutWhatIf={handleAskAboutWhatIf}
@@ -1895,6 +2007,9 @@ export function App() {
                 setCoachError(null);
               }}
               onOpenAiSettings={() => setSettingsOpen(true)}
+              gameReportText={gameReportById[game.id] ?? ''}
+              gameReportLoading={gameReportLoading}
+              onGenerateGameReport={() => void handleGenerateGameReport()}
             />
           )}
         </section>

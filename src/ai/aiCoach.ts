@@ -9,6 +9,7 @@ import type {
 } from '../types/chess';
 import { buildCoachContextText, extractBoardFacts } from '../engine/boardFacts';
 import { formatScore } from '../engine/classification';
+import type { GameSummary } from '../engine/gameSummary';
 import { formatPvWithNumbers, getStockfishEngine } from '../engine/stockfish';
 import { TRANSLATIONS } from '../config/i18n';
 import { PROVIDER_PRESETS } from '../config/storage';
@@ -786,4 +787,57 @@ Mejor respuesta de Stockfish tras ${whatIf.playedSan}: ${refutationFormatted} ($
     structured: firstParsed.kind === 'structured' ? firstParsed.data : undefined,
     lineBundle: bundle,
   };
+}
+
+/**
+ * Generate a concise, grounded full-game "Coach Report" (1-sentence story + 3 concrete takeaways)
+ * based strictly on deterministic Stockfish phase accuracy, ACPL, and top critical moments.
+ */
+export async function generateGameReport(params: {
+  config: AIConfig;
+  game: GameData;
+  summary: GameSummary;
+  focusSide: 'w' | 'b';
+  onDelta: (chunk: string) => void;
+  signal?: AbortSignal;
+}): Promise<string> {
+  const { config, game, summary, focusSide, onDelta, signal } = params;
+  const isEs = config.language === 'es';
+  const sideLabel =
+    focusSide === 'w' ? (isEs ? 'Blancas' : 'White') : isEs ? 'Negras' : 'Black';
+
+  const criticalText =
+    summary.criticalMoments.length > 0
+      ? summary.criticalMoments
+          .map(
+            (cm) =>
+              `- ${cm.moveNumber}${cm.color === 'w' ? '.' : '...'}${cm.san} (${cm.quality}, ${formatScore(cm.evalBefore)} → ${formatScore(cm.evalAfter)}, -${cm.winProbLoss.toFixed(1)}% win${cm.bestMoveSan ? `, best: ${cm.bestMoveSan}` : ''})`
+          )
+          .join('\n')
+      : isEs
+        ? '- Sin errores graves registrados.'
+        : '- No major turning points recorded.';
+
+  const fmtPhase = (v: number | null) => (v !== null ? `${v.toFixed(0)}%` : '—');
+  const phaseBlock = `Opening W:${fmtPhase(summary.phaseAccuracy.opening.w)} B:${fmtPhase(summary.phaseAccuracy.opening.b)} | Middlegame W:${fmtPhase(summary.phaseAccuracy.middlegame.w)} B:${fmtPhase(summary.phaseAccuracy.middlegame.b)} | Endgame W:${fmtPhase(summary.phaseAccuracy.endgame.w)} B:${fmtPhase(summary.phaseAccuracy.endgame.b)}`;
+
+  const systemPrompt = isEs
+    ? `Eres cAIssa, entrenador de ajedrez para ~${config.playerElo} ELO. Da un informe ejecutivo breve y práctico de la partida completa en español (sin inventar jugadas fuera de los datos). Formato exacto en Markdown corto:\n- 1 frase resumen de la historia de la partida.\n- 3 viñetas con los 3 aprendizajes más accionables para ${sideLabel}, citando las jugadas críticas exactas.`
+    : `You are cAIssa, a chess coach for a ~${config.playerElo} ELO player. Write a crisp, grounded full-game report in English (never invent moves outside the verified data). Exact compact Markdown format:\n- 1 sentence capturing the story of the game.\n- 3 bullet takeaways focused on ${sideLabel}, citing the exact critical moves.`;
+
+  const userPrompt = `Game: ${game.white.name} (${game.white.rating ?? '?'}) vs ${game.black.name} (${game.black.rating ?? '?'}) | Result: ${game.result} | Opening: ${game.opening?.name ?? 'Unknown'}
+Overall Accuracy: White ${summary.whiteAccuracy?.toFixed(1) ?? '—'}% (${summary.whiteAcpl ?? '—'} ACPL) | Black ${summary.blackAccuracy?.toFixed(1) ?? '—'}% (${summary.blackAcpl ?? '—'} ACPL)
+Phase Accuracy: ${phaseBlock}
+Critical Moments:
+${criticalText}`;
+
+  return runLLMStream(
+    config,
+    [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ],
+    onDelta,
+    signal
+  );
 }

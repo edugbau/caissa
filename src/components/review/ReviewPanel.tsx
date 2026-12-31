@@ -8,7 +8,10 @@ import {
   ChevronUp,
   Copy,
   CornerDownRight,
+  Download,
   Eye,
+  FileText,
+  Loader2,
   Play,
   RotateCcw,
   Send,
@@ -34,6 +37,8 @@ import {
   MOVE_QUALITY_META,
 } from '../../engine/classification';
 import { extractBoardFacts } from '../../engine/boardFacts';
+import { computeGameSummary } from '../../engine/gameSummary';
+import { exportAnnotatedPgn } from '../../engine/lichess';
 import { validateAIConfig } from '../../ai/aiCoach';
 import {
   buildVerifiedLineBundle,
@@ -100,6 +105,9 @@ interface ReviewPanelProps {
   onClearChat: () => void;
   onQuickChangeModel: (nextModel: string) => void;
   onOpenAiSettings: () => void;
+  gameReportText?: string;
+  gameReportLoading?: boolean;
+  onGenerateGameReport?: () => void;
 }
 
 const SUMMARY_QUALITIES: MoveQuality[] = [
@@ -905,12 +913,17 @@ export function ReviewPanel({
   onClearChat,
   onQuickChangeModel,
   onOpenAiSettings,
+  gameReportText = '',
+  gameReportLoading = false,
+  onGenerateGameReport,
 }: ReviewPanelProps) {
   const t = TRANSLATIONS[lang];
   const [tab, setTab] = useState<PanelTab>('review');
   const [linesExpanded, setLinesExpanded] = useState(() => prefs.multiPv > 1);
   const [question, setQuestion] = useState('');
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [copiedFen, setCopiedFen] = useState(false);
+  const [exportedPgn, setExportedPgn] = useState(false);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const activeMoveRef = useRef<HTMLButtonElement | null>(null);
@@ -984,6 +997,36 @@ export function ReviewPanel({
   const blackAcc = useMemo(() => computeSideAccuracy(game.moves, 'b'), [game.moves]);
   const whiteCounts = useMemo(() => countQualities(game.moves, 'w'), [game.moves]);
   const blackCounts = useMemo(() => countQualities(game.moves, 'b'), [game.moves]);
+  const gameSummary = useMemo(() => computeGameSummary(game), [game]);
+
+  const handleCopyFen = async () => {
+    try {
+      await navigator.clipboard.writeText(displayFen);
+      setCopiedFen(true);
+      setTimeout(() => setCopiedFen(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleExportPgn = () => {
+    try {
+      const pgn = exportAnnotatedPgn(game);
+      const blob = new Blob([pgn], { type: 'application/x-chess-pgn;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${game.white.name.replace(/\W+/g, '_')}-vs-${game.black.name.replace(/\W+/g, '_')}.pgn`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setExportedPgn(true);
+      setTimeout(() => setExportedPgn(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
 
   const moveRows = useMemo(() => {
     const rows: Array<{ moveNumber: number; white?: AnalyzedMove; black?: AnalyzedMove }> = [];
@@ -1557,15 +1600,15 @@ export function ReviewPanel({
         </div>
       )}
 
-      {/* TAB 2: LICHESS-STYLE MOVE SHEET & ACCURACY */}
+      {/* TAB 2: LICHESS-STYLE MOVE SHEET, GAME SUMMARY & EXPORT */}
       {tab === 'moves' && (
         <div className="flex min-h-0 flex-1 flex-col">
           {(whiteAcc !== null || blackAcc !== null) && (
             <div
-              className="shrink-0 px-4 py-3"
+              className="shrink-0 space-y-2.5 px-4 py-3"
               style={{ borderBottom: '1px solid var(--border)' }}
             >
-              <div className="mb-2 flex items-baseline justify-between text-xs">
+              <div className="flex items-baseline justify-between gap-2 text-xs">
                 <div>
                   <span className="font-semibold">{game.white.name}</span>
                   {whiteAcc !== null && (
@@ -1573,8 +1616,24 @@ export function ReviewPanel({
                       {whiteAcc.toFixed(1)}%
                     </span>
                   )}
+                  {gameSummary.whiteAcpl !== null && (
+                    <span
+                      className="font-mono-num ml-1.5 text-[10px]"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {gameSummary.whiteAcpl} ACPL
+                    </span>
+                  )}
                 </div>
                 <div className="text-right">
+                  {gameSummary.blackAcpl !== null && (
+                    <span
+                      className="font-mono-num mr-1.5 text-[10px]"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {gameSummary.blackAcpl} ACPL
+                    </span>
+                  )}
                   {blackAcc !== null && (
                     <span className="font-mono-num mr-2 text-sm font-bold">
                       {blackAcc.toFixed(1)}%
@@ -1584,7 +1643,178 @@ export function ReviewPanel({
                 </div>
               </div>
 
-              <div className="space-y-1.5">
+              {/* Phase accuracy breakdown (Opening / Middlegame / Endgame) */}
+              <div className="grid grid-cols-3 gap-1.5 text-center">
+                {(
+                  [
+                    {
+                      key: 'opening' as const,
+                      label: lang === 'es' ? 'Apertura' : 'Opening',
+                    },
+                    {
+                      key: 'middlegame' as const,
+                      label: lang === 'es' ? 'Medio juego' : 'Middlegame',
+                    },
+                    {
+                      key: 'endgame' as const,
+                      label: lang === 'es' ? 'Final' : 'Endgame',
+                    },
+                  ] as const
+                ).map((ph) => {
+                  const p = gameSummary.phaseAccuracy[ph.key];
+                  return (
+                    <div
+                      key={ph.key}
+                      className="px-2 py-1"
+                      style={{
+                        backgroundColor: 'var(--surface-2)',
+                        borderRadius: 'var(--radius)',
+                      }}
+                    >
+                      <div
+                        className="font-mono-num text-[10px] uppercase"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {ph.label}
+                      </div>
+                      <div className="font-mono-num mt-0.5 text-[11px] font-semibold">
+                        {p.w !== null ? `${p.w.toFixed(0)}%` : '—'}
+                        <span className="mx-1 opacity-40">/</span>
+                        {p.b !== null ? `${p.b.toFixed(0)}%` : '—'}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Clickable top critical moments */}
+              {gameSummary.criticalMoments.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className="font-mono-num text-[10px] font-semibold uppercase"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    {lang === 'es' ? 'Claves:' : 'Key:'}
+                  </span>
+                  {gameSummary.criticalMoments.map((cm) => (
+                    <button
+                      key={cm.ply}
+                      type="button"
+                      onClick={() => {
+                        onSelectPly(cm.ply);
+                        setTab('review');
+                      }}
+                      className="font-mono-num inline-flex cursor-pointer items-center gap-1 px-2 py-0.5 text-[11px] font-semibold transition hover:opacity-85"
+                      style={{
+                        backgroundColor: 'var(--surface-2)',
+                        color: 'var(--text)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 'var(--radius)',
+                      }}
+                    >
+                      <MoveQualityBadge
+                        quality={cm.quality}
+                        size="xs"
+                        label={t.qualities[cm.quality].label}
+                      />
+                      <span>
+                        {cm.moveNumber}
+                        {cm.color === 'w' ? '.' : '...'}
+                        {cm.san}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Compact AI Game Report trigger + streamed report */}
+              {onGenerateGameReport && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      disabled={gameReportLoading}
+                      onClick={onGenerateGameReport}
+                      className="inline-flex cursor-pointer items-center gap-1.5 px-2.5 py-1 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
+                      style={{
+                        backgroundColor: 'var(--accent)',
+                        color: 'var(--accent-fg)',
+                        borderRadius: 'var(--radius)',
+                      }}
+                    >
+                      {gameReportLoading ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <FileText className="h-3.5 w-3.5" />
+                      )}
+                      {gameReportLoading
+                        ? lang === 'es'
+                          ? 'Generando informe…'
+                          : 'Generating report…'
+                        : lang === 'es'
+                          ? 'Informe de partida (IA)'
+                          : 'Game Report (AI)'}
+                    </button>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyFen()}
+                        className="font-mono-num inline-flex cursor-pointer items-center gap-1 px-2 py-1 text-[11px] font-medium transition hover:opacity-80"
+                        style={{
+                          backgroundColor: 'var(--surface-2)',
+                          color: 'var(--text-secondary)',
+                          borderRadius: 'var(--radius)',
+                        }}
+                        title={lang === 'es' ? 'Copiar FEN actual' : 'Copy current FEN'}
+                      >
+                        {copiedFen ? (
+                          <Check className="h-3 w-3" style={{ color: 'var(--status-ok)' }} />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        FEN
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleExportPgn}
+                        className="font-mono-num inline-flex cursor-pointer items-center gap-1 px-2 py-1 text-[11px] font-medium transition hover:opacity-80"
+                        style={{
+                          backgroundColor: 'var(--surface-2)',
+                          color: 'var(--text-secondary)',
+                          borderRadius: 'var(--radius)',
+                        }}
+                        title={lang === 'es' ? 'Descargar PGN anotado' : 'Export annotated PGN'}
+                      >
+                        {exportedPgn ? (
+                          <Check className="h-3 w-3" style={{ color: 'var(--status-ok)' }} />
+                        ) : (
+                          <Download className="h-3 w-3" />
+                        )}
+                        PGN
+                      </button>
+                    </div>
+                  </div>
+
+                  {gameReportText && (
+                    <div
+                      className="max-h-40 overflow-y-auto p-2.5 text-xs"
+                      style={{
+                        backgroundColor: 'var(--surface-2)',
+                        borderLeft: '3px solid var(--highlight)',
+                        borderRadius: 'var(--radius)',
+                      }}
+                    >
+                      <FormattedCoachText
+                        content={gameReportText}
+                        onHoverNotation={onHoverNotation}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-1">
                 {SUMMARY_QUALITIES.map((q) => {
                   const w = whiteCounts[q];
                   const b = blackCounts[q];

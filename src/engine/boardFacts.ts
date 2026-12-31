@@ -2,6 +2,7 @@ import { Chess, type PieceSymbol, type Square } from 'chess.js';
 import type { AnalyzedMove, EngineLine, GameData, Side } from '../types/chess';
 import { formatScore, MOVE_QUALITY_META } from './classification';
 import { formatPvWithNumbers } from './stockfish';
+import { computeTimeSpentForMove, formatClockCompact } from './gameSummary';
 
 const PIECE_VALUES: Record<PieceSymbol, number> = {
   p: 1,
@@ -308,6 +309,8 @@ export function buildCoachContextText(
     .join(' ');
 
   const qualityMeta = move.quality ? MOVE_QUALITY_META[move.quality] : null;
+  const timeStats = computeTimeSpentForMove(game, move);
+  const clockLabel = formatClockCompact(move.clock);
 
   if (language === 'en') {
     const sideLabel = move.color === 'w' ? 'White' : 'Black';
@@ -330,6 +333,17 @@ export function buildCoachContextText(
       `Opening: ${game.opening ? `${game.opening.eco ?? ''} ${game.opening.name}`.trim() : 'Unknown'} | Phase: ${facts.phase}`,
       `Recent moves: ${recentMoves || '(start)'}`,
       `Played move: Move ${move.moveNumber} by ${sideLabel}: **${move.san}** (UCI: ${move.uci})`,
+      clockLabel
+        ? `Clock: ${clockLabel} remaining${
+            timeStats.spentSec !== null ? ` (~${timeStats.spentSec}s spent on this move)` : ''
+          }${
+            timeStats.isTimeTrouble
+              ? ' [TIME TROUBLE <=30s]'
+              : timeStats.isRushed
+                ? ' [RUSHED MOVE <=4s with plenty of time]'
+                : ''
+          }`
+        : '',
       `FEN before: ${move.fenBefore}`,
       `FEN after: ${move.fenAfter}`,
       `Computed classification: ${qualityMeta ? `${qualityMeta.id} (${qualityMeta.glyph})` : 'Unclassified'}`,
@@ -344,7 +358,7 @@ export function buildCoachContextText(
         facts.moveFlags.isCastling ? 'yes' : 'no'
       }, likely sacrifice=${facts.likelySacrifice ? 'yes' : 'no'}`,
       `Attacked/hanging pieces after ${move.san}: ${hangingSummary}`,
-    ];
+    ].filter(Boolean);
 
     if (move.bestMoveSan) {
       lines.push(
@@ -406,6 +420,17 @@ export function buildCoachContextText(
     `Apertura: ${game.opening ? `${game.opening.eco ?? ''} ${game.opening.name}`.trim() : 'Desconocida'} | Fase: ${facts.phase}`,
     `Últimas jugadas: ${recentMoves || '(inicio)'}`,
     `Turno y jugada realizada: Jugada ${move.moveNumber} de ${sideLabel}: **${move.san}** (UCI: ${move.uci})`,
+    clockLabel
+      ? `Reloj: ${clockLabel} restante${
+          timeStats.spentSec !== null ? ` (~${timeStats.spentSec}s pensados en esta jugada)` : ''
+        }${
+          timeStats.isTimeTrouble
+            ? ' [APURO DE TIEMPO <=30s]'
+            : timeStats.isRushed
+              ? ' [JUGADA PRECIPITADA <=4s con tiempo de sobra]'
+              : ''
+        }`
+      : '',
     `FEN antes: ${move.fenBefore}`,
     `FEN después: ${move.fenAfter}`,
     `Clasificación calculada: ${qualityMeta ? `${qualityMeta.label} (${qualityMeta.glyph})` : 'Sin clasificar'}`,
@@ -420,7 +445,7 @@ export function buildCoachContextText(
       facts.moveFlags.isCastling ? 'sí' : 'no'
     }, posible sacrificio=${facts.likelySacrifice ? 'sí' : 'no'}`,
     `Piezas atacadas/colgadas tras ${move.san}: ${hangingSummary}`,
-  ];
+  ].filter(Boolean);
 
   if (move.bestMoveSan) {
     lines.push(

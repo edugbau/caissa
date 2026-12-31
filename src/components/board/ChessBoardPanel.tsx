@@ -9,6 +9,7 @@ import {
   ChevronLast,
   ChevronLeft,
   ChevronRight,
+  Clock,
   FlipVertical2,
   RotateCcw,
   RotateCw,
@@ -19,11 +20,18 @@ import type { AnalyzedMove, EngineLine, GameData, Score } from '../../types/ches
 import type { Language } from '../../config/i18n';
 import { TRANSLATIONS } from '../../config/i18n';
 import { formatScore } from '../../engine/classification';
+import { getClocksAtPly } from '../../engine/gameSummary';
 import type { HighlightStyleOption } from '../../config/preferences';
 import type { HoverBoardAnnotation } from '../../ai/notationHover';
 import { EvalBar } from './EvalBar';
 import { MoveQualityBadge } from './MoveQualityBadge';
 import { BoardAnnotationsOverlay } from './BoardAnnotationsOverlay';
+
+export interface PendingPromotion {
+  from: string;
+  to: string;
+  color: 'w' | 'b';
+}
 
 export interface BoardOverlayPreview {
   mode: 'whatif' | 'pv' | 'coach';
@@ -79,6 +87,9 @@ interface ChessBoardPanelProps {
   whiteAccuracy: number | null;
   blackAccuracy: number | null;
   overlayPreview: BoardOverlayPreview | null;
+  pendingPromotion?: PendingPromotion | null;
+  onChoosePromotion?: (piece: 'q' | 'r' | 'b' | 'n') => void;
+  onCancelPromotion?: () => void;
   onUserMove: (from: string, to: string) => void;
   onExitOverlay: () => void;
   onAskAboutWhatIf: () => void;
@@ -207,6 +218,9 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
   whiteAccuracy,
   blackAccuracy,
   overlayPreview,
+  pendingPromotion = null,
+  onChoosePromotion,
+  onCancelPromotion,
   onUserMove,
   onExitOverlay,
   onAskAboutWhatIf,
@@ -345,6 +359,15 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
   const bottomPlayer = orientation === 'white' ? game.white : game.black;
   const topAcc = orientation === 'white' ? blackAccuracy : whiteAccuracy;
   const bottomAcc = orientation === 'white' ? whiteAccuracy : blackAccuracy;
+
+  const clocks = useMemo(
+    () => getClocksAtPly(game.moves, currentPly),
+    [game.moves, currentPly]
+  );
+  const topClock = orientation === 'white' ? clocks.black : clocks.white;
+  const topClockLow = orientation === 'white' ? clocks.blackLow : clocks.whiteLow;
+  const bottomClock = orientation === 'white' ? clocks.white : clocks.black;
+  const bottomClockLow = orientation === 'white' ? clocks.whiteLow : clocks.blackLow;
 
   const qualityId =
     showQualityBadges && !overlayPreview && !drillView && currentMove?.quality
@@ -540,14 +563,30 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
                 </span>
               )}
             </div>
-            {topAcc !== null && (
-              <span
-                className="font-mono-num shrink-0 text-xs font-semibold"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                {topAcc.toFixed(1)}%
-              </span>
-            )}
+            <div className="flex shrink-0 items-center gap-2">
+              {topClock && (
+                <span
+                  className="font-mono-num inline-flex items-center gap-1 px-1.5 py-0.5 text-xs font-semibold"
+                  style={{
+                    backgroundColor: 'var(--surface-2)',
+                    color: topClockLow ? 'var(--status-warn)' : 'var(--text)',
+                    border: topClockLow ? '1px solid var(--status-warn)' : '1px solid var(--border)',
+                    borderRadius: 'var(--radius)',
+                  }}
+                >
+                  <Clock className="h-3 w-3" />
+                  {topClock}
+                </span>
+              )}
+              {topAcc !== null && (
+                <span
+                  className="font-mono-num shrink-0 text-xs font-semibold"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {topAcc.toFixed(1)}%
+                </span>
+              )}
+            </div>
           </>
         )}
       </div>
@@ -589,6 +628,51 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
                 label={t.qualities[qualityId].label}
                 ringColor="var(--bg)"
               />
+            </div>
+          )}
+
+          {pendingPromotion && onChoosePromotion && (
+            <div
+              className="absolute inset-0 z-30 flex items-center justify-center bg-black/45 backdrop-blur-[1px]"
+              onClick={onCancelPromotion}
+            >
+              <div
+                role="dialog"
+                aria-label={lang === 'es' ? 'Elegir coronación' : 'Choose promotion piece'}
+                className="flex items-center gap-2 p-2.5 shadow-2xl"
+                style={{
+                  backgroundColor: 'var(--surface)',
+                  border: '1px solid var(--border-strong)',
+                  borderRadius: 'var(--radius-lg)',
+                }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                {(
+                  [
+                    { id: 'q' as const, glyph: pendingPromotion.color === 'w' ? '♕' : '♛', name: lang === 'es' ? 'Dama' : 'Queen' },
+                    { id: 'r' as const, glyph: pendingPromotion.color === 'w' ? '♖' : '♜', name: lang === 'es' ? 'Torre' : 'Rook' },
+                    { id: 'b' as const, glyph: pendingPromotion.color === 'w' ? '♗' : '♝', name: lang === 'es' ? 'Alfil' : 'Bishop' },
+                    { id: 'n' as const, glyph: pendingPromotion.color === 'w' ? '♘' : '♞', name: lang === 'es' ? 'Caballo' : 'Knight' },
+                  ] as const
+                ).map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => onChoosePromotion(p.id)}
+                    aria-label={p.name}
+                    title={p.name}
+                    className="flex h-12 w-12 cursor-pointer flex-col items-center justify-center text-2xl transition hover:scale-105"
+                    style={{
+                      backgroundColor: 'var(--surface-2)',
+                      color: 'var(--text)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius)',
+                    }}
+                  >
+                    <span>{p.glyph}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </div>
@@ -645,11 +729,29 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
                 </span>
               )}
             </div>
-            {bottomAcc !== null && (
-              <span className="font-mono-num text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-                {bottomAcc.toFixed(1)}%
-              </span>
-            )}
+            <div className="flex shrink-0 items-center gap-2">
+              {bottomClock && (
+                <span
+                  className="font-mono-num inline-flex items-center gap-1 px-1.5 py-0.5 text-xs font-semibold"
+                  style={{
+                    backgroundColor: 'var(--surface-2)',
+                    color: bottomClockLow ? 'var(--status-warn)' : 'var(--text)',
+                    border: bottomClockLow
+                      ? '1px solid var(--status-warn)'
+                      : '1px solid var(--border)',
+                    borderRadius: 'var(--radius)',
+                  }}
+                >
+                  <Clock className="h-3 w-3" />
+                  {bottomClock}
+                </span>
+              )}
+              {bottomAcc !== null && (
+                <span className="font-mono-num text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                  {bottomAcc.toFixed(1)}%
+                </span>
+              )}
+            </div>
           </div>
 
           <div
