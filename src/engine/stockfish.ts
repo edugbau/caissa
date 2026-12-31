@@ -183,6 +183,36 @@ export class StockfishEngine {
   }
 
   /**
+   * Wait for UCI `readyok` so any stale `bestmove`/`info` from an aborted
+   * search is fully drained before configuring options or starting a new search.
+   */
+  private waitReady(signal?: AbortSignal): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new DOMException('Aborted', 'AbortError'));
+        return;
+      }
+      const cleanup = () => {
+        this.listeners.delete(onLine);
+        signal?.removeEventListener('abort', onAbort);
+      };
+      const onAbort = () => {
+        cleanup();
+        reject(new DOMException('Aborted', 'AbortError'));
+      };
+      const onLine = (line: string) => {
+        if (line === 'readyok') {
+          cleanup();
+          resolve();
+        }
+      };
+      this.listeners.add(onLine);
+      signal?.addEventListener('abort', onAbort, { once: true });
+      this.send('isready');
+    });
+  }
+
+  /**
    * Analyze a single FEN position. Requests are queued so UCI state never corrupts.
    */
   analyzePosition(fen: string, options: AnalyzeOptions = {}): Promise<EngineLine[]> {
@@ -223,6 +253,21 @@ export class StockfishEngine {
       await this.init();
       if (signal?.aborted) {
         throw new DOMException('Aborted', 'AbortError');
+      }
+
+      // Drain any pending stop/bestmove from a previous aborted search before touching UCI options
+      await this.waitReady(signal);
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+
+      if (this.currentMultiPv !== multipv) {
+        this.send(`setoption name MultiPV value ${multipv}`);
+        this.currentMultiPv = multipv;
+        await this.waitReady(signal);
+        if (signal?.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
       }
 
       return new Promise<EngineLine[]>((resolve, reject) => {
@@ -302,10 +347,6 @@ export class StockfishEngine {
         this.listeners.add(onLine);
         signal?.addEventListener('abort', onAbort, { once: true });
 
-        if (this.currentMultiPv !== multipv) {
-          this.send(`setoption name MultiPV value ${multipv}`);
-          this.currentMultiPv = multipv;
-        }
         this.send(`position fen ${fen}`);
         this.send(`go depth ${depth}`);
       });

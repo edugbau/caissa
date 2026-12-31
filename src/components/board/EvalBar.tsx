@@ -33,7 +33,7 @@ export const EvalBar = memo(function EvalBar({ score, orientation, lang }: EvalB
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(whitePct)}
-      className="relative flex h-full w-8 shrink-0 flex-col overflow-hidden select-none"
+      className="relative flex w-8 shrink-0 self-stretch flex-col overflow-hidden select-none"
       style={{
         backgroundColor: 'var(--eval-black)',
         borderRight: '1px solid var(--border)',
@@ -41,21 +41,15 @@ export const EvalBar = memo(function EvalBar({ score, orientation, lang }: EvalB
       title={`${t.board.evalTitle}: ${label}`}
     >
       {orientation === 'white' ? (
-        <>
-          <div className="flex-1 transition-all duration-300" />
-          <div
-            className="transition-all duration-300"
-            style={{ height: whiteHeight, backgroundColor: 'var(--eval-white)' }}
-          />
-        </>
+        <div
+          className="absolute inset-x-0 bottom-0 transition-all duration-300"
+          style={{ height: whiteHeight, backgroundColor: 'var(--eval-white)' }}
+        />
       ) : (
-        <>
-          <div
-            className="transition-all duration-300"
-            style={{ height: whiteHeight, backgroundColor: 'var(--eval-white)' }}
-          />
-          <div className="flex-1 transition-all duration-300" />
-        </>
+        <div
+          className="absolute inset-x-0 top-0 transition-all duration-300"
+          style={{ height: whiteHeight, backgroundColor: 'var(--eval-white)' }}
+        />
       )}
 
       <span

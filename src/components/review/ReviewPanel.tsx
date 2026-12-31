@@ -111,7 +111,7 @@ const SUMMARY_QUALITIES: MoveQuality[] = [
 ];
 
 const CHESS_MOVE_TOKEN_RE =
-  /(\b\d{1,3}\.{1,3}(?:O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?)\b|\b(?:O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?|[a-h]x[a-h][1-8](?:=[QRBN])?[+#]?)\b)/g;
+  /(\b\d{1,3}\.{1,3}(?:O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?)(?![A-Za-z0-9])|\b(?:O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?|[a-h]x[a-h][1-8](?:=[QRBN])?[+#]?)(?![A-Za-z0-9]))/g;
 
 /**
  * Highlight chess move notation cleanly inline (e.g. 8.Bxb4, Nxe5, 9.Qa4+, O-O-O)
@@ -863,15 +863,32 @@ export function ReviewPanel({
 }: ReviewPanelProps) {
   const t = TRANSLATIONS[lang];
   const [tab, setTab] = useState<PanelTab>('review');
-  const [linesExpanded, setLinesExpanded] = useState(false);
+  const [linesExpanded, setLinesExpanded] = useState(() => prefs.multiPv > 1);
   const [question, setQuestion] = useState('');
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const activeMoveRef = useRef<HTMLButtonElement | null>(null);
+  const prevMultiPvRef = useRef(prefs.multiPv);
+
+  // When the user adjusts MultiPV in Settings, reflect their chosen line count immediately
+  useEffect(() => {
+    if (prefs.multiPv !== prevMultiPvRef.current) {
+      prevMultiPvRef.current = prefs.multiPv;
+      setLinesExpanded(prefs.multiPv > 1);
+    }
+  }, [prefs.multiPv]);
 
   useEffect(() => {
+    if (messages.length <= 1) {
+      // Keep the headline & cAIssa avatar cleanly visible at the top on initial explanations
+      if (chatScrollRef.current && coachStatus === 'idle') {
+        chatScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      return;
+    }
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [messages, coachStatus]);
+  }, [messages.length, coachStatus]);
 
   useEffect(() => {
     if (tab === 'moves') {
@@ -1078,7 +1095,7 @@ export function ReviewPanel({
             <div
               key={line.multipv}
               onMouseEnter={() => onHoverPvMove(line.pvUci[0] ?? null)}
-              className="flex items-center gap-2 px-3.5 py-1.5 transition"
+              className="flex items-center gap-2 px-3.5 py-1 transition"
               style={{ borderColor: 'var(--border)' }}
             >
               <span
@@ -1158,8 +1175,8 @@ export function ReviewPanel({
                 {t.review.startPositionPrompt}
               </p>
             ) : (
-              <div className="flex flex-wrap items-start justify-between gap-2.5">
-                <div className="flex items-center gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
                   {qualityMeta && (
                     <MoveQualityBadge
                       quality={qualityMeta.id}
@@ -1167,15 +1184,15 @@ export function ReviewPanel({
                       label={t.qualities[qualityMeta.id].label}
                     />
                   )}
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex items-baseline gap-2">
-                      <h2 className="font-display text-2xl leading-none font-semibold tracking-tight">
+                      <h2 className="font-display truncate text-xl leading-none font-semibold tracking-tight sm:text-2xl">
                         {currentMove.moveNumber}
                         {currentMove.color === 'w' ? '.' : '...'} {currentMove.san}
                       </h2>
                       {qualityMeta && (
                         <span
-                          className="text-xs font-bold"
+                          className="shrink-0 text-xs font-bold"
                           style={{
                             color: isDarkTheme
                               ? qualityMeta.textOnDark
@@ -1187,7 +1204,7 @@ export function ReviewPanel({
                       )}
                     </div>
                     <div
-                      className="font-mono-num mt-1 flex flex-wrap items-center gap-2 text-xs"
+                      className="font-mono-num mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs"
                       style={{ color: 'var(--text-muted)' }}
                     >
                       <span>
@@ -1287,7 +1304,7 @@ export function ReviewPanel({
           </div>
 
           {/* Coach explanation & conversation stream */}
-          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3.5">
+          <div ref={chatScrollRef} className="flex-1 space-y-4 overflow-y-auto px-4 py-3.5">
             {configIssue && messages.length === 0 && (
               <div
                 className="flex items-start justify-between gap-3 p-3 text-xs"

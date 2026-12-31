@@ -1448,10 +1448,10 @@ export function App() {
       : null;
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden">
       {/* Ultra-clean Lichess-inspired minimal header */}
       <header
-        className="sticky top-0 z-30 backdrop-blur-md"
+        className="sticky top-0 z-30 shrink-0 backdrop-blur-md lg:static"
         style={{
           backgroundColor: 'color-mix(in srgb, var(--bg) 90%, transparent)',
           borderBottom: '1px solid var(--border)',
@@ -1642,9 +1642,9 @@ export function App() {
         )}
       </header>
 
-      {/* Expanded 2-column Lichess-inspired workspace (fills viewport cleanly) */}
-      <main className="mx-auto grid w-full max-w-[1720px] flex-1 grid-cols-1 items-start gap-6 px-4 py-4 sm:px-6 lg:grid-cols-[auto_minmax(420px,1fr)]">
-        <section className="flex justify-center lg:justify-start">
+      {/* Expanded 2-column Lichess-inspired workspace (locked cleanly to viewport on desktop) */}
+      <main className="mx-auto grid w-full max-w-[1720px] flex-1 min-h-0 grid-cols-1 items-start gap-6 px-4 py-3 sm:px-6 lg:grid-cols-[auto_minmax(420px,1fr)] lg:items-stretch lg:overflow-hidden">
+        <section className="flex justify-center lg:h-full lg:min-h-0 lg:items-center lg:justify-start">
           <ChessBoardPanel
             lang={lang}
             game={game}
@@ -1681,7 +1681,7 @@ export function App() {
           />
         </section>
 
-        <section className="h-[640px] lg:sticky lg:top-[68px] lg:h-[calc(100vh-88px)]">
+        <section className="h-[640px] lg:h-full lg:min-h-0">
           {drillSession ? (
             <DrillPanel
               lang={lang}

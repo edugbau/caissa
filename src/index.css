@@ -279,7 +279,7 @@ textarea:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-/* Viewport-responsive board sizing (fills height cleanly without overflow, Lichess-style) */
+/* Viewport-responsive board sizing (fits 100% inside desktop viewport with zero dual scroll) */
 .caissa-board-column {
   width: 100%;
   max-width: min(100%, 820px);
@@ -287,8 +287,8 @@ textarea:focus-visible {
 
 @media (min-width: 1024px) {
   .caissa-board-column {
-    width: clamp(500px, calc(100vh - 168px), 840px);
-    max-width: clamp(500px, calc(100vh - 168px), 840px);
+    width: clamp(420px, min(calc(100dvh - 188px), calc(100vw - 500px)), 840px);
+    max-width: clamp(420px, min(calc(100dvh - 188px), calc(100vw - 500px)), 840px);
   }
 }
 
@@ -333,15 +333,54 @@ textarea:focus-visible {
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
+  line-height: 1;
+  opacity: 0.92;
 }
 
+.cg-wrap coords.ranks {
+  left: 4px;
+  top: 4px;
+  width: auto;
+  height: 100%;
+}
+
+.cg-wrap coords.ranks coord {
+  transform: none;
+  text-align: left;
+}
+
+.cg-wrap coords.files {
+  bottom: 3px;
+  left: 0;
+  width: 100%;
+  height: auto;
+  text-align: right;
+  text-transform: lowercase;
+}
+
+.cg-wrap coords.files coord {
+  padding-right: 4px;
+}
+
+/* White orientation: a1 (odd rank 1 & odd file a) is DARK -> light label (--coord-dark) */
 .cg-wrap coords.ranks coord:nth-child(odd),
+.cg-wrap coords.files coord:nth-child(odd) {
+  color: var(--coord-dark);
+}
+
+.cg-wrap coords.ranks coord:nth-child(even),
 .cg-wrap coords.files coord:nth-child(even) {
   color: var(--coord-light);
 }
 
-.cg-wrap coords.ranks coord:nth-child(even),
-.cg-wrap coords.files coord:nth-child(odd) {
+/* Black orientation: h1 (odd rank 1 on left) & a8 (odd file a on bottom) are LIGHT -> dark label (--coord-light) */
+.cg-wrap coords.ranks.black coord:nth-child(odd),
+.cg-wrap coords.files.black coord:nth-child(odd) {
+  color: var(--coord-light);
+}
+
+.cg-wrap coords.ranks.black coord:nth-child(even),
+.cg-wrap coords.files.black coord:nth-child(even) {
   color: var(--coord-dark);
 }
 
