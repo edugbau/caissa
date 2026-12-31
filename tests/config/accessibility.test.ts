@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { MOVE_QUALITY_META } from '../src/engine/classification';
+import { MOVE_QUALITY_META } from '../../src/engine/classification';
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '').trim();
@@ -51,7 +51,7 @@ function parseThemeCssTokens(css: string, themeName: string): Record<string, str
 }
 
 describe('WCAG 2.1 AA Contrast Compliance', () => {
-  const css = fs.readFileSync(path.resolve(__dirname, '../src/index.css'), 'utf8');
+  const css = fs.readFileSync(path.resolve(__dirname, '../../src/index.css'), 'utf8');
 
   const themes = [
     { id: 'editorial', isDark: false },

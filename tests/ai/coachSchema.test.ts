@@ -8,9 +8,9 @@ import {
   parsePartialCoachOutput,
   resolveStepBoardState,
   resolveStepSequence,
-} from '../src/ai/coachSchema';
-import { parsePgnToGameData, SAMPLE_CLUB_GAME_PGN } from '../src/engine/lichess';
-import type { AnalyzedMove } from '../src/types/chess';
+} from '../../src/ai/coachSchema';
+import { parsePgnToGameData, SAMPLE_CLUB_GAME_PGN } from '../../src/engine/lichess';
+import type { AnalyzedMove } from '../../src/types/chess';
 
 function getEnrichedSampleMove(): AnalyzedMove {
   const game = parsePgnToGameData(SAMPLE_CLUB_GAME_PGN, 'sample');
@@ -212,5 +212,13 @@ describe('Structured JSON Coach schema & parser', () => {
     // 4. Tool call JSON detected immediately as tool_pending
     const p4 = parsePartialCoachOutput('{"tool":"evaluate_moves","from":"before"', bundle);
     expect(p4.kind).toBe('tool_pending');
+  });
+
+  it('decodes \\uXXXX escapes cleanly during progressive partial JSON streaming', () => {
+    const partial = parsePartialCoachOutput('{"headline":"Pe\\u00f3n colgado en e4', {});
+    expect(partial.kind).toBe('partial');
+    if (partial.kind === 'partial') {
+      expect(partial.data.headline).toBe('Peón colgado en e4');
+    }
   });
 });

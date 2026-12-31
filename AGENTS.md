@@ -19,7 +19,7 @@ Follow these rules whenever modifying **cAIssa**:
   npm test
   npm run build
   ```
-- Maintain **WCAG 2.1 AA (`>= 4.5:1`)** contrast across all 4 themes (`editorial`, `linear`, `warm`, `swiss`) and all 10 move quality badges (enforced by `tests/accessibility.test.ts`).
+- Maintain **WCAG 2.1 AA (`>= 4.5:1`)** contrast across all 4 themes (`editorial`, `linear`, `warm`, `swiss`) and all 10 move quality badges (enforced by `tests/config/accessibility.test.ts`).
 - Keep the local Mistake Notebook strictly isolated in `~/.caissa/notebook/` (or `CAISSA_NOTEBOOK_DIR`); never read or modify a user's personal Obsidian vault.
 - Never bypass CLI authentication or spawn CLIs with `shell: true`.
 - Keep git commits atomic using Conventional Commits.

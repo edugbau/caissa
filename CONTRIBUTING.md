@@ -45,9 +45,9 @@ npm run build
 ### Adding a New Theme
 1. Add the theme metadata in `src/config/themes.ts`.
 2. Define its `[data-theme="..."]` CSS tokens in `src/index.css`.
-3. Add the theme ID to `tests/accessibility.test.ts` so every text/surface/accent/badge pair is automatically verified against **WCAG 2.1 AA (≥ 4.5:1)**.
+3. Add the theme ID to `tests/config/accessibility.test.ts` so every text/surface/accent/badge pair is automatically verified against **WCAG 2.1 AA (≥ 4.5:1)**.
 
 ### Adding an AI Provider or Model
 1. Add verified model IDs in `src/ai/modelCatalog.ts` (never guessed shorthand names).
 2. Add provider presets in `src/config/storage.ts` and localized hints in `src/config/i18n.ts`.
-3. Add a mocked-fetch test in `tests/providers.test.ts` covering headers, streaming chunks, and error handling.
+3. Add a mocked-fetch test in `tests/ai/providers.test.ts` covering headers, streaming chunks, and error handling.
