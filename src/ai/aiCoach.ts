@@ -100,6 +100,26 @@ Otherwise, answer directly with ONLY this JSON object:
 }`;
 }
 
+function assertSafeEndpointUrl(baseUrl: string, lang: 'en' | 'es'): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    throw new Error(
+      lang === 'en' ? 'Invalid provider Base URL.' : 'URL base del proveedor inválida.'
+    );
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLoopback)) {
+    throw new Error(
+      lang === 'en'
+        ? 'Refused to send API key over non-HTTPS remote URL. Use https:// (or http://localhost for local Ollama/LM Studio).'
+        : 'Por seguridad no se envía tu API Key por HTTP remoto. Usa https:// (o http://localhost para Ollama/LM Studio local).'
+    );
+  }
+}
+
 async function streamOpenAICompatible(
   config: AIConfig,
   messages: LLMMessage[],
@@ -107,6 +127,7 @@ async function streamOpenAICompatible(
   signal?: AbortSignal
 ): Promise<string> {
   const baseUrl = config.baseUrl.replace(/\/+$/, '');
+  assertSafeEndpointUrl(baseUrl, config.language);
   const endpoint = baseUrl.endsWith('/chat/completions')
     ? baseUrl
     : `${baseUrl}/chat/completions`;
@@ -153,32 +174,53 @@ async function streamOpenAICompatible(
   let buffer = '';
   let fullText = '';
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-
-    const lines = buffer.split('\n');
-    buffer = lines.pop() ?? '';
-
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (!line || !line.startsWith('data:')) continue;
-      const payload = line.slice(5).trim();
-      if (payload === '[DONE]') continue;
-      try {
-        const parsed = JSON.parse(payload) as {
-          choices?: Array<{ delta?: { content?: string } }>;
-        };
-        const delta = parsed.choices?.[0]?.delta?.content;
-        if (delta) {
-          fullText += delta;
-          onDelta(delta);
-        }
-      } catch {
-        // Ignore partial SSE JSON frames
-      }
+  const processLine = (rawLine: string) => {
+    const line = rawLine.trim();
+    if (!line || !line.startsWith('data:')) return;
+    const payload = line.slice(5).trim();
+    if (payload === '[DONE]') return;
+    let parsed: {
+      error?: { message?: string } | string;
+      choices?: Array<{ delta?: { content?: string } }>;
+    };
+    try {
+      parsed = JSON.parse(payload) as typeof parsed;
+    } catch {
+      return;
     }
+    if (parsed.error) {
+      const msg =
+        typeof parsed.error === 'string'
+          ? parsed.error
+          : parsed.error.message || 'Provider stream error';
+      throw new Error(msg);
+    }
+    const delta = parsed.choices?.[0]?.delta?.content;
+    if (delta) {
+      fullText += delta;
+      onDelta(delta);
+    }
+  };
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const rawLine of lines) processLine(rawLine);
+    }
+    buffer += decoder.decode();
+    for (const rawLine of buffer.split('\n')) processLine(rawLine);
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // ignore
+    }
+    reader.releaseLock();
   }
 
   return fullText;
@@ -191,6 +233,7 @@ async function streamAnthropic(
   signal?: AbortSignal
 ): Promise<string> {
   const baseUrl = config.baseUrl.replace(/\/+$/, '');
+  assertSafeEndpointUrl(baseUrl, config.language);
   const endpoint = baseUrl.endsWith('/messages') ? baseUrl : `${baseUrl}/messages`;
 
   const systemMsg = messages.find((m) => m.role === 'system')?.content ?? '';
@@ -209,7 +252,7 @@ async function streamAnthropic(
     signal,
     body: JSON.stringify({
       model: config.model,
-      max_tokens: 900,
+      max_tokens: 1600,
       temperature: 0.25,
       system: systemMsg,
       messages: chatMessages,
@@ -236,31 +279,52 @@ async function streamAnthropic(
   let buffer = '';
   let fullText = '';
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-
-    const lines = buffer.split('\n');
-    buffer = lines.pop() ?? '';
-
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (!line || !line.startsWith('data:')) continue;
-      const payload = line.slice(5).trim();
-      try {
-        const parsed = JSON.parse(payload) as {
-          type?: string;
-          delta?: { type?: string; text?: string };
-        };
-        if (parsed.type === 'content_block_delta' && parsed.delta?.text) {
-          fullText += parsed.delta.text;
-          onDelta(parsed.delta.text);
-        }
-      } catch {
-        // Ignore non-delta SSE events
-      }
+  const processLine = (rawLine: string) => {
+    const line = rawLine.trim();
+    if (!line || !line.startsWith('data:')) return;
+    const payload = line.slice(5).trim();
+    let parsed: {
+      type?: string;
+      error?: { message?: string } | string;
+      delta?: { type?: string; text?: string };
+    };
+    try {
+      parsed = JSON.parse(payload) as typeof parsed;
+    } catch {
+      return;
     }
+    if (parsed.type === 'error' || parsed.error) {
+      const msg =
+        typeof parsed.error === 'string'
+          ? parsed.error
+          : parsed.error?.message || 'Anthropic stream error';
+      throw new Error(msg);
+    }
+    if (parsed.type === 'content_block_delta' && parsed.delta?.text) {
+      fullText += parsed.delta.text;
+      onDelta(parsed.delta.text);
+    }
+  };
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const rawLine of lines) processLine(rawLine);
+    }
+    buffer += decoder.decode();
+    for (const rawLine of buffer.split('\n')) processLine(rawLine);
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // ignore
+    }
+    reader.releaseLock();
   }
 
   return fullText;
@@ -318,7 +382,7 @@ export interface LocalCliStatus {
   bridgeAvailable: boolean;
   clis: Record<
     LocalCliId,
-    { installed: boolean; path: string | null; models?: ModelOption[] }
+    { installed: boolean; path?: string | null; models?: ModelOption[] }
   >;
 }
 
@@ -381,33 +445,45 @@ async function streamLocalCli(
   let buffer = '';
   let fullText = '';
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-
-    const lines = buffer.split('\n');
-    buffer = lines.pop() ?? '';
-
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (!line || !line.startsWith('data:')) continue;
-      const payload = line.slice(5).trim();
-      if (payload === '[DONE]') continue;
-      let parsed: { delta?: string; error?: string };
-      try {
-        parsed = JSON.parse(payload) as { delta?: string; error?: string };
-      } catch {
-        continue;
-      }
-      if (parsed.error) {
-        throw new Error(parsed.error);
-      }
-      if (parsed.delta) {
-        fullText += parsed.delta;
-        onDelta(parsed.delta);
-      }
+  const processLine = (rawLine: string) => {
+    const line = rawLine.trim();
+    if (!line || !line.startsWith('data:')) return;
+    const payload = line.slice(5).trim();
+    if (payload === '[DONE]') return;
+    let parsed: { delta?: string; error?: string };
+    try {
+      parsed = JSON.parse(payload) as { delta?: string; error?: string };
+    } catch {
+      return;
     }
+    if (parsed.error) {
+      throw new Error(parsed.error);
+    }
+    if (parsed.delta) {
+      fullText += parsed.delta;
+      onDelta(parsed.delta);
+    }
+  };
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const rawLine of lines) processLine(rawLine);
+    }
+    buffer += decoder.decode();
+    for (const rawLine of buffer.split('\n')) processLine(rawLine);
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // ignore
+    }
+    reader.releaseLock();
   }
 
   return fullText;
@@ -436,11 +512,13 @@ async function runLLMStream(
 export function buildExplanationCacheKey(
   gameId: string,
   ply: number,
-  config: AIConfig
+  config: AIConfig,
+  fingerprint?: string
 ): string {
   const providerKey =
     config.provider === 'local-cli' ? `local-cli:${config.localCli}` : config.provider;
-  return `v2:${gameId}:${ply}:${providerKey}:${config.model}:${config.playerElo}:${config.language}`;
+  const suffix = fingerprint ? `:${fingerprint}` : '';
+  return `v2:${gameId}:${ply}:${providerKey}:${config.model}:${config.playerElo}:${config.language}${suffix}`;
 }
 
 /**

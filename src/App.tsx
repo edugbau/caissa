@@ -131,6 +131,16 @@ interface ActiveWalkthroughState {
   baseFen: string;
 }
 
+const EMPTY_ENGINE_LINES: EngineLine[] = [];
+
+function moveAnalysisFingerprint(move: AnalyzedMove | null): string {
+  if (!move) return '';
+  const evalTag = move.evalAfter
+    ? `${move.evalAfter.type}${move.evalAfter.value}`
+    : 'none';
+  return `${evalTag}:${move.bestMoveUci ?? ''}`;
+}
+
 export function App() {
   const [lang, setLang] = useState<Language>(() => {
     const initial = loadSavedLanguage();
@@ -204,6 +214,10 @@ export function App() {
   const walkthroughTimersRef = useRef<number[]>([]);
   const displayFenRef = useRef<string>('');
   const coachAbortRef = useRef<AbortController | null>(null);
+  const drillAbortRef = useRef<AbortController | null>(null);
+  const notebookRef = useRef<NotebookSnapshot>(notebook);
+  notebookRef.current = notebook;
+  const settingsMenuRef = useRef<HTMLDivElement | null>(null);
 
   const clearWalkthroughTimers = useCallback(() => {
     for (const id of walkthroughTimersRef.current) {
@@ -212,7 +226,12 @@ export function App() {
     walkthroughTimersRef.current = [];
   }, []);
 
-  useEffect(() => clearWalkthroughTimers, [clearWalkthroughTimers]);
+  useEffect(() => {
+    return () => {
+      clearWalkthroughTimers();
+      drillAbortRef.current?.abort();
+    };
+  }, [clearWalkthroughTimers]);
 
   useEffect(() => {
     applyThemeToDocument(theme);
@@ -281,7 +300,12 @@ export function App() {
   const currentMessages = useMemo<ChatMessage[]>(() => {
     if (chatsByKey[chatKey]) return chatsByKey[chatKey];
     if (!currentMove) return [];
-    const cacheKey = buildExplanationCacheKey(game.id, currentMove.ply, aiConfig);
+    const cacheKey = buildExplanationCacheKey(
+      game.id,
+      currentMove.ply,
+      aiConfig,
+      moveAnalysisFingerprint(currentMove)
+    );
     const cached = getCachedExplanation(cacheKey);
     if (cached) {
       let structured: StructuredCoachResponse | undefined;
@@ -506,13 +530,16 @@ export function App() {
   // Keyboard navigation (also steps through active Coach walkthrough with ←/→ and exits with Esc)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (importOpen || settingsOpen || notebookOpen || drillSession) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (importOpen || settingsOpen || notebookOpen || popoverOpen || drillSession) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
-          target.isContentEditable)
+          target.tagName === 'SELECT' ||
+          target.isContentEditable ||
+          target.closest('[role="dialog"], [role="menu"]'))
       ) {
         return;
       }
@@ -572,6 +599,7 @@ export function App() {
     importOpen,
     settingsOpen,
     notebookOpen,
+    popoverOpen,
     drillSession,
     activeWalkthrough,
     clearCoachOverlay,
@@ -676,17 +704,40 @@ export function App() {
     fullAnalysisAbortRef.current = controller;
     setFullAnalysisProgress({ completed: 0, total: game.moves.length + 1, currentPly: 0 });
 
+    const mergeAnalyzedMoves = (prevMoves: AnalyzedMove[], incoming: AnalyzedMove[]) =>
+      prevMoves.map((existing, idx) => {
+        const next = incoming[idx];
+        if (!next || next.ply !== existing.ply) return existing;
+        const keepExistingTop =
+          existing.topLinesBefore.length > 0 &&
+          (existing.topLinesBefore[0]?.depth ?? 0) > (next.topLinesBefore[0]?.depth ?? 0);
+        const keepExistingRef =
+          existing.refutationLine &&
+          (!next.refutationLine || existing.refutationLine.depth > next.refutationLine.depth);
+        return {
+          ...next,
+          topLinesBefore: keepExistingTop ? existing.topLinesBefore : next.topLinesBefore,
+          bestMoveUci: keepExistingTop ? existing.bestMoveUci : next.bestMoveUci,
+          bestMoveSan: keepExistingTop ? existing.bestMoveSan : next.bestMoveSan,
+          refutationLine: keepExistingRef ? existing.refutationLine : next.refutationLine,
+        };
+      });
+
     try {
       const updatedMoves = await analyzeFullGameWithStockfish(game, {
         depth: Math.min(prefs.engineDepth, 13),
         signal: controller.signal,
         onProgress: (progress, partialMoves) => {
           setFullAnalysisProgress(progress);
-          setGame((prev) => (prev.id === game.id ? { ...prev, moves: partialMoves } : prev));
+          setGame((prev) =>
+            prev.id === game.id ? { ...prev, moves: mergeAnalyzedMoves(prev.moves, partialMoves) } : prev
+          );
         },
       });
       if (!controller.signal.aborted) {
-        setGame((prev) => (prev.id === game.id ? { ...prev, moves: updatedMoves } : prev));
+        setGame((prev) =>
+          prev.id === game.id ? { ...prev, moves: mergeAnalyzedMoves(prev.moves, updatedMoves) } : prev
+        );
       }
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
@@ -778,6 +829,7 @@ export function App() {
 
   const handleStartDrill = (entries: MistakeEntry[]) => {
     if (entries.length === 0) return;
+    drillAbortRef.current?.abort();
     const first = entries[0];
     clearWalkthroughTimers();
     setExploration(null);
@@ -803,6 +855,7 @@ export function App() {
 
   const handleDrillReveal = () => {
     if (!drillSession || drillSession.status !== 'solving') return;
+    drillAbortRef.current?.abort();
     const entry = drillSession.queue[drillSession.index];
     const from = entry.bestMoveUci.slice(0, 2);
     const to = entry.bestMoveUci.slice(2, 4);
@@ -832,6 +885,7 @@ export function App() {
 
   const handleDrillNext = () => {
     if (!drillSession) return;
+    drillAbortRef.current?.abort();
     const nextIdx = drillSession.index + 1;
     if (nextIdx >= drillSession.queue.length) {
       setDrillSession(null);
@@ -871,8 +925,8 @@ export function App() {
         const updated = await saveMistakeEntries([entry]);
         setNotebook(updated);
       }
-    } catch {
-      // ignore
+    } catch (err) {
+      setCoachError(err instanceof Error ? err.message : t.errors.stockfishAnalysisError);
     } finally {
       setIsSavingMistake(false);
     }
@@ -880,9 +934,24 @@ export function App() {
 
   const handleImportGameMistakes = async () => {
     if (isImportingMistakes) return;
-    const candidateMoves = game.moves.filter(
-      (m) => m.quality && ['blunder', 'mistake', 'miss'].includes(m.quality)
+    if (hasUnanalyzedMoves) {
+      setImportMistakeNotice(
+        lang === 'es'
+          ? 'Analiza primero la partida con Stockfish para detectar errores.'
+          : 'Run Stockfish full analysis first to detect mistakes in this game.'
+      );
+      return;
+    }
+    const preferredSide: 'w' | 'b' = orientation === 'white' ? 'w' : 'b';
+    const sideMistakes = game.moves.filter(
+      (m) => m.color === preferredSide && m.quality && ['blunder', 'mistake', 'miss'].includes(m.quality)
     );
+    const candidateMoves =
+      sideMistakes.length > 0
+        ? sideMistakes
+        : game.moves.filter(
+            (m) => m.quality && ['blunder', 'mistake', 'miss'].includes(m.quality)
+          );
     if (candidateMoves.length === 0) {
       setImportMistakeNotice(t.notebook.noMistakesInGame);
       return;
@@ -975,6 +1044,10 @@ export function App() {
         }
 
         // 3. Another legal move -> fast Stockfish check so equally sound moves are accepted!
+        drillAbortRef.current?.abort();
+        const drillController = new AbortController();
+        drillAbortRef.current = drillController;
+
         setDrillSession((prev) =>
           prev ? { ...prev, checking: true, feedback: null, displayFen: afterFen } : null
         );
@@ -982,10 +1055,18 @@ export function App() {
         void (async () => {
           try {
             const engine = getStockfishEngine();
-            const [beforeLines, attemptLines] = await Promise.all([
-              engine.analyzePosition(entry.fenBefore, { depth: 10, multipv: 1 }),
-              engine.analyzePosition(afterFen, { depth: 10, multipv: 1 }),
-            ]);
+            const beforeLines = await engine.analyzePosition(entry.fenBefore, {
+              depth: 10,
+              multipv: 1,
+              signal: drillController.signal,
+            });
+            const attemptLines = await engine.analyzePosition(afterFen, {
+              depth: 10,
+              multipv: 1,
+              signal: drillController.signal,
+            });
+            if (drillController.signal.aborted) return;
+
             const beforeScore = beforeLines[0]?.score ?? null;
             const attemptScore = attemptLines[0]?.score ?? null;
             const winBefore = beforeScore ? scoreToSideWinProb(beforeScore, entry.side) : 50;
@@ -993,22 +1074,28 @@ export function App() {
             const loss = Math.max(0, winBefore - winAfter);
             const isSound = loss <= 5.0;
 
+            // Execute side effects outside state updater (React StrictMode safe!)
+            if (isSound) {
+              if (prefs.soundEnabled) playChessSound('brilliant');
+              const bestFrom = entry.bestMoveUci.slice(0, 2);
+              const bestTo = entry.bestMoveUci.slice(2, 4);
+              setCoachShapes(
+                annotationsToDrawShapes(
+                  [
+                    { from: move.from, to: move.to, color: 'green' },
+                    { from: bestFrom, to: bestTo, color: 'blue' },
+                  ],
+                  [{ square: move.to, color: 'green' }]
+                )
+              );
+              void recordMistakePractice(entry.id, true).then(setNotebook);
+            } else if (prefs.soundEnabled) {
+              playChessSound('blunder');
+            }
+
             setDrillSession((prev) => {
               if (!prev || prev.queue[prev.index]?.id !== expectedEntryId) return prev;
               if (isSound) {
-                if (prefs.soundEnabled) playChessSound('brilliant');
-                const bestFrom = entry.bestMoveUci.slice(0, 2);
-                const bestTo = entry.bestMoveUci.slice(2, 4);
-                setCoachShapes(
-                  annotationsToDrawShapes(
-                    [
-                      { from: move.from, to: move.to, color: 'green' },
-                      { from: bestFrom, to: bestTo, color: 'blue' },
-                    ],
-                    [{ square: move.to, color: 'green' }]
-                  )
-                );
-                void recordMistakePractice(entry.id, true).then(setNotebook);
                 return {
                   ...prev,
                   status: 'solved',
@@ -1019,7 +1106,6 @@ export function App() {
                   lastTo: move.to,
                 };
               }
-              if (prefs.soundEnabled) playChessSound('blunder');
               return {
                 ...prev,
                 checking: false,
@@ -1030,7 +1116,8 @@ export function App() {
                 resetNonce: prev.resetNonce + 1,
               };
             });
-          } catch {
+          } catch (err) {
+            if (err instanceof DOMException && err.name === 'AbortError') return;
             setDrillSession((prev) =>
               prev && prev.queue[prev.index]?.id === expectedEntryId
                 ? {
@@ -1044,6 +1131,8 @@ export function App() {
                   }
                 : prev
             );
+          } finally {
+            if (drillAbortRef.current === drillController) drillAbortRef.current = null;
           }
         })();
       } catch {
@@ -1124,7 +1213,7 @@ export function App() {
       }));
 
       const playerMemory = buildPlayerPatternMemory(
-        notebook.entries,
+        notebookRef.current.entries,
         game,
         enriched,
         aiConfig.language
@@ -1167,10 +1256,10 @@ export function App() {
           };
         });
 
-        // If this move is already saved in the notebook, enrich its note with the Coach's tags, headline, betterPlan & hint!
+        // Use latest notebookRef so mid-stream saves are still enriched with Coach metadata
         if (result.structured) {
           const savedId = makeMistakeId(game.id, enriched.ply);
-          if (notebook.entries.some((e) => e.id === savedId)) {
+          if (notebookRef.current.entries.some((e) => e.id === savedId)) {
             const updatedEntry = buildMistakeEntryFromMove(game, enriched, result.structured);
             if (updatedEntry) {
               void saveMistakeEntries([updatedEntry]).then(setNotebook);
@@ -1179,7 +1268,12 @@ export function App() {
         }
 
         setCachedExplanation(
-          buildExplanationCacheKey(game.id, enriched.ply, aiConfig),
+          buildExplanationCacheKey(
+            game.id,
+            enriched.ply,
+            aiConfig,
+            moveAnalysisFingerprint(enriched)
+          ),
           JSON.stringify({
             __caissa_v2: true,
             rawText: result.rawText,
@@ -1189,7 +1283,16 @@ export function App() {
         );
       }
     } catch (err) {
-      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        // Remove incomplete raw-JSON placeholder so returning to this ply never renders broken JSON
+        setChatsByKey((prev) => {
+          const next = { ...prev };
+          const list = (next[chatKey] ?? []).filter((m) => m.structured || !m.id.startsWith('explain-'));
+          if (list.length === 0) delete next[chatKey];
+          else next[chatKey] = list;
+          return next;
+        });
+      } else {
         setCoachError(err instanceof Error ? err.message : t.errors.coachError);
       }
     } finally {
@@ -1298,7 +1401,12 @@ export function App() {
         });
       }
     } catch (err) {
-      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setChatsByKey((prev) => {
+          const list = (prev[chatKey] ?? []).filter((m) => m.id !== assistantMsgId);
+          return { ...prev, [chatKey]: list };
+        });
+      } else {
         setCoachError(err instanceof Error ? err.message : t.errors.followUpError);
       }
     } finally {
@@ -1383,84 +1491,111 @@ export function App() {
 
   const isAIConfigured = validateAIConfig(aiConfig) === null;
 
-  const drillView: BoardDrillView | null = drillSession
-    ? (() => {
-        const entry = drillSession.queue[drillSession.index];
-        return {
-          index: drillSession.index,
-          total: drillSession.queue.length,
-          side: entry.side,
-          opening: entry.opening,
-          status: drillSession.status,
-          resetNonce: drillSession.resetNonce,
-          onExit: () => {
-            setDrillSession(null);
-            setCoachShapes([]);
-          },
-        };
-      })()
-    : null;
+  const handleExitDrill = useCallback(() => {
+    drillAbortRef.current?.abort();
+    setDrillSession(null);
+    setCoachShapes([]);
+  }, []);
 
-  const overlayPreview: BoardOverlayPreview | null = drillSession
-    ? drillSession.lastFrom && drillSession.lastTo
-      ? {
-          mode: 'coach',
-          label: drillSession.queue[drillSession.index].bestMoveSan,
-          from: drillSession.lastFrom,
-          to: drillSession.lastTo,
-          evalScore: null,
-          loading: false,
-        }
-      : null
-    : exploration
-      ? {
-          mode: exploration.mode,
-          label: exploration.label,
-          from: exploration.from,
-          to: exploration.to,
-          evalScore: syncedLiveLines[0]?.score ?? exploration.initialScore,
-          loading: prefs.engineEnabled && isEngineThinking && syncedLiveLines.length === 0,
-          stepIndex: activeWalkthrough?.index,
-          stepTotal: activeWalkthrough?.steps.length,
-          stepFrames: activeWalkthrough
-            ? activeWalkthrough.frames.map((frame, i) => ({
-                label: frame.label,
-                active: i === activeWalkthrough.frameIndex,
-                onClick: () => jumpToWalkthroughFrame(activeWalkthrough, i),
-              }))
-            : undefined,
-          onReplayStep: activeWalkthrough
-            ? () =>
-                applyWalkthroughStep(
-                  activeWalkthrough.keyPrefix,
-                  activeWalkthrough.steps,
-                  activeWalkthrough.index,
-                  activeWalkthrough.bundle,
-                  true
-                )
-            : undefined,
-          onPrevStep:
-            activeWalkthrough && activeWalkthrough.index > 0
-              ? () =>
-                  applyWalkthroughStep(
-                    activeWalkthrough.keyPrefix,
-                    activeWalkthrough.steps,
-                    activeWalkthrough.index - 1,
-                    activeWalkthrough.bundle
-                  )
-              : undefined,
-          onNextStep:
-            activeWalkthrough && activeWalkthrough.index + 1 < activeWalkthrough.steps.length
-              ? () =>
-                  applyWalkthroughStep(
-                    activeWalkthrough.keyPrefix,
-                    activeWalkthrough.steps,
-                    activeWalkthrough.index + 1,
-                    activeWalkthrough.bundle
-                  )
-              : undefined,
-        }
-      : null;
+  const handleExitOverlay = useCallback(() => {
+    clearWalkthroughTimers();
+    setExploration(null);
+    setHoveredPvUci(null);
+    setCoachShapes([]);
+    setActiveStepKey(null);
+    setActiveWalkthrough(null);
+  }, [clearWalkthroughTimers]);
+
+  const handleFlipBoard = useCallback(() => {
+    setOrientation((o) => (o === 'white' ? 'black' : 'white'));
+  }, []);
+
+  const boardLiveLines = prefs.engineEnabled ? syncedLiveLines : EMPTY_ENGINE_LINES;
+
+  const drillView = useMemo<BoardDrillView | null>(() => {
+    if (!drillSession) return null;
+    const entry = drillSession.queue[drillSession.index];
+    return {
+      index: drillSession.index,
+      total: drillSession.queue.length,
+      side: entry.side,
+      opening: entry.opening,
+      status: drillSession.status,
+      resetNonce: drillSession.resetNonce,
+      onExit: handleExitDrill,
+    };
+  }, [drillSession, handleExitDrill]);
+
+  const overlayPreview = useMemo<BoardOverlayPreview | null>(() => {
+    if (drillSession) {
+      if (!drillSession.lastFrom || !drillSession.lastTo) return null;
+      return {
+        mode: 'coach',
+        label: drillSession.queue[drillSession.index].bestMoveSan,
+        from: drillSession.lastFrom,
+        to: drillSession.lastTo,
+        evalScore: null,
+        loading: false,
+      };
+    }
+    if (!exploration) return null;
+    return {
+      mode: exploration.mode,
+      label: exploration.label,
+      from: exploration.from,
+      to: exploration.to,
+      evalScore: syncedLiveLines[0]?.score ?? exploration.initialScore,
+      loading: prefs.engineEnabled && isEngineThinking && syncedLiveLines.length === 0,
+      stepIndex: activeWalkthrough?.index,
+      stepTotal: activeWalkthrough?.steps.length,
+      stepFrames: activeWalkthrough
+        ? activeWalkthrough.frames.map((frame, i) => ({
+            label: frame.label,
+            active: i === activeWalkthrough.frameIndex,
+            onClick: () => jumpToWalkthroughFrame(activeWalkthrough, i),
+          }))
+        : undefined,
+      onReplayStep: activeWalkthrough
+        ? () =>
+            applyWalkthroughStep(
+              activeWalkthrough.keyPrefix,
+              activeWalkthrough.steps,
+              activeWalkthrough.index,
+              activeWalkthrough.bundle,
+              true
+            )
+        : undefined,
+      onPrevStep:
+        activeWalkthrough && activeWalkthrough.index > 0
+          ? () =>
+              applyWalkthroughStep(
+                activeWalkthrough.keyPrefix,
+                activeWalkthrough.steps,
+                activeWalkthrough.index - 1,
+                activeWalkthrough.bundle
+              )
+          : undefined,
+      onNextStep:
+        activeWalkthrough && activeWalkthrough.index + 1 < activeWalkthrough.steps.length
+          ? () =>
+              applyWalkthroughStep(
+                activeWalkthrough.keyPrefix,
+                activeWalkthrough.steps,
+                activeWalkthrough.index + 1,
+                activeWalkthrough.bundle
+              )
+          : undefined,
+    };
+  }, [
+    drillSession,
+    exploration,
+    syncedLiveLines,
+    prefs.engineEnabled,
+    isEngineThinking,
+    activeWalkthrough,
+    jumpToWalkthroughFrame,
+    applyWalkthroughStep,
+  ]);
 
   return (
     <div className="flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden">
@@ -1609,7 +1744,7 @@ export function App() {
             </button>
 
             {/* Lichess-style Settings Dropdown / Popover */}
-            <div className="relative">
+            <div ref={settingsMenuRef} className="relative">
               <button
                 onClick={() => setPopoverOpen((o) => !o)}
                 className="inline-flex h-9 w-9 items-center justify-center transition hover:opacity-80"
@@ -1629,6 +1764,7 @@ export function App() {
               <SettingsPopover
                 open={popoverOpen}
                 onClose={() => setPopoverOpen(false)}
+                containerRef={settingsMenuRef}
                 lang={lang}
                 onLanguageChange={handleLanguageChange}
                 theme={theme}
@@ -1667,7 +1803,7 @@ export function App() {
             currentMove={currentMove}
             displayFen={displayFen}
             displayScore={displayScore}
-            liveEngineLines={prefs.engineEnabled ? syncedLiveLines : []}
+            liveEngineLines={boardLiveLines}
             isEngineThinking={isEngineThinking}
             arrowCount={prefs.engineEnabled ? prefs.arrowCount : 0}
             hoveredPvUci={hoveredPvUci}
@@ -1682,22 +1818,15 @@ export function App() {
             blackAccuracy={blackAccuracy}
             overlayPreview={overlayPreview}
             onUserMove={handleUserMove}
-            onExitOverlay={() => {
-              clearWalkthroughTimers();
-              setExploration(null);
-              setHoveredPvUci(null);
-              setCoachShapes([]);
-              setActiveStepKey(null);
-              setActiveWalkthrough(null);
-            }}
+            onExitOverlay={handleExitOverlay}
             onAskAboutWhatIf={handleAskAboutWhatIf}
             onGoToPly={handleGoToPly}
             onNextKeyMoment={handleNextKeyMoment}
-            onFlipBoard={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}
+            onFlipBoard={handleFlipBoard}
           />
         </section>
 
-        <section className="h-[640px] lg:h-full lg:min-h-0">
+        <section className="min-h-[540px] lg:h-full lg:min-h-0">
           {drillSession ? (
             <DrillPanel
               lang={lang}
@@ -1713,10 +1842,7 @@ export function App() {
               }
               onRevealSolution={handleDrillReveal}
               onNext={handleDrillNext}
-              onExit={() => {
-                setDrillSession(null);
-                setCoachShapes([]);
-              }}
+              onExit={handleExitDrill}
             />
           ) : (
             <ReviewPanel
@@ -1727,7 +1853,7 @@ export function App() {
               currentMove={currentMove}
               displayFen={displayFen}
               displayScore={displayScore}
-              liveEngineLines={prefs.engineEnabled ? syncedLiveLines : []}
+              liveEngineLines={boardLiveLines}
               isEngineThinking={isEngineThinking}
               prefs={prefs}
               onToggleEngine={(engineEnabled) =>

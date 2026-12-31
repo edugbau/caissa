@@ -2,6 +2,8 @@ import type { AIConfig, AIProviderId, LocalCliId } from '../types/chess';
 import { loadSavedLanguage } from './i18n';
 
 const AI_CONFIG_KEY = 'caissa:ai-config:v1';
+const AI_KEY_STORAGE_MODE_KEY = 'caissa:ai-key-session-only:v1';
+const AI_SESSION_API_KEY = 'caissa:ai-api-key:session:v1';
 const LICHESS_USER_KEY = 'caissa:lichess-username:v1';
 const EXPLANATION_CACHE_KEY = 'caissa:explanation-cache:v1';
 
@@ -88,13 +90,13 @@ export const PROVIDER_PRESETS: Record<AIProviderId, ProviderPreset> = {
   },
   custom: {
     id: 'custom',
-    name: 'Compatible OpenAI (Groq, DeepSeek, LM Studio...)',
+    name: 'OpenAI-Compatible (Groq, DeepSeek, LM Studio...)',
     defaultBaseUrl: 'https://api.groq.com/openai/v1',
     defaultModel: 'llama-3.3-70b-versatile',
     suggestedModels: ['llama-3.3-70b-versatile', 'deepseek-chat'],
     requiresKey: true,
-    keyPlaceholder: 'API Key del proveedor...',
-    docsHint: 'Cualquier endpoint compatible con /chat/completions.',
+    keyPlaceholder: 'sk-...',
+    docsHint: 'Any OpenAI-compatible /chat/completions endpoint.',
   },
 };
 
@@ -108,6 +110,22 @@ export function getDefaultAIConfig(): AIConfig {
     playerElo: 1200,
     language: loadSavedLanguage(),
   };
+}
+
+export function isApiKeySessionOnly(): boolean {
+  try {
+    return localStorage.getItem(AI_KEY_STORAGE_MODE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setApiKeySessionOnly(sessionOnly: boolean): void {
+  try {
+    localStorage.setItem(AI_KEY_STORAGE_MODE_KEY, sessionOnly ? '1' : '0');
+  } catch {
+    // ignore
+  }
 }
 
 export function loadAIConfig(): AIConfig {
@@ -126,10 +144,25 @@ export function loadAIConfig(): AIConfig {
         ? parsed.localCli
         : 'agy';
     const preset = PROVIDER_PRESETS[provider];
+    const sessionOnly = isApiKeySessionOnly();
+    const sessionKey = sessionOnly
+      ? (() => {
+          try {
+            return sessionStorage.getItem(AI_SESSION_API_KEY) ?? '';
+          } catch {
+            return '';
+          }
+        })()
+      : '';
+    const apiKey = sessionOnly
+      ? sessionKey
+      : typeof parsed.apiKey === 'string'
+        ? parsed.apiKey
+        : '';
     return {
       provider,
       localCli,
-      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
+      apiKey,
       model: typeof parsed.model === 'string' && parsed.model ? parsed.model : preset.defaultModel,
       baseUrl:
         typeof parsed.baseUrl === 'string' && parsed.baseUrl
@@ -151,7 +184,26 @@ export function loadAIConfig(): AIConfig {
 
 export function saveAIConfig(config: AIConfig): void {
   try {
-    localStorage.setItem(AI_CONFIG_KEY, JSON.stringify(config));
+    const sessionOnly = isApiKeySessionOnly();
+    if (sessionOnly) {
+      try {
+        if (config.apiKey.trim()) {
+          sessionStorage.setItem(AI_SESSION_API_KEY, config.apiKey);
+        } else {
+          sessionStorage.removeItem(AI_SESSION_API_KEY);
+        }
+      } catch {
+        // ignore
+      }
+      localStorage.setItem(AI_CONFIG_KEY, JSON.stringify({ ...config, apiKey: '' }));
+    } else {
+      try {
+        sessionStorage.removeItem(AI_SESSION_API_KEY);
+      } catch {
+        // ignore
+      }
+      localStorage.setItem(AI_CONFIG_KEY, JSON.stringify(config));
+    }
   } catch {
     // Ignore quota errors
   }
@@ -174,29 +226,38 @@ export function saveLichessUsername(username: string): void {
 }
 
 const MAX_CACHE_ENTRIES = 120;
+let explanationCacheMemo: Record<string, string> | null = null;
 
-export function getCachedExplanation(cacheKey: string): string | null {
+function readExplanationCacheMap(): Record<string, string> {
+  if (explanationCacheMemo) return explanationCacheMemo;
   try {
     const raw = localStorage.getItem(EXPLANATION_CACHE_KEY);
-    if (!raw) return null;
-    const map = JSON.parse(raw) as Record<string, string>;
-    return typeof map[cacheKey] === 'string' ? map[cacheKey] : null;
+    const parsed = raw ? (JSON.parse(raw) as unknown) : {};
+    explanationCacheMemo =
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, string>)
+        : {};
   } catch {
-    return null;
+    explanationCacheMemo = {};
   }
+  return explanationCacheMemo;
+}
+
+export function getCachedExplanation(cacheKey: string): string | null {
+  const map = readExplanationCacheMap();
+  return typeof map[cacheKey] === 'string' ? map[cacheKey] : null;
 }
 
 export function setCachedExplanation(cacheKey: string, text: string): void {
   try {
-    const raw = localStorage.getItem(EXPLANATION_CACHE_KEY);
-    const map: Record<string, string> = raw ? (JSON.parse(raw) as Record<string, string>) : {};
-    map[cacheKey] = text;
+    const map = { ...readExplanationCacheMap(), [cacheKey]: text };
     const keys = Object.keys(map);
     if (keys.length > MAX_CACHE_ENTRIES) {
       for (const oldKey of keys.slice(0, keys.length - MAX_CACHE_ENTRIES)) {
         delete map[oldKey];
       }
     }
+    explanationCacheMemo = map;
     localStorage.setItem(EXPLANATION_CACHE_KEY, JSON.stringify(map));
   } catch {
     // Ignore

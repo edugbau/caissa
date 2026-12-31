@@ -399,7 +399,16 @@ function extractPartialJsonStringField(
       if (ch === 'n') out += '\n';
       else if (ch === 't') out += '\t';
       else if (ch === 'r') out += '\r';
-      else out += ch;
+      else if (ch === 'u') {
+        const hex = src.slice(i + 1, i + 5);
+        if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+          out += String.fromCharCode(parseInt(hex, 16));
+          i += 4;
+        } else {
+          // Incomplete \uXXXX sequence at stream tail — stop cleanly before emitting garbage
+          return { value: out, complete: false };
+        }
+      } else out += ch;
       escaped = false;
       i++;
       continue;

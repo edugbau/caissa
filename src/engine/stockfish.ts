@@ -128,15 +128,40 @@ export class StockfishEngine {
   private worker: Worker | null = null;
   private readyPromise: Promise<void> | null = null;
   private listeners = new Set<(line: string) => void>();
+  private errorListeners = new Set<(err: Error) => void>();
   private queue: Promise<void> = Promise.resolve();
   private currentMultiPv = 1;
+  private workerFactory: () => Worker;
+
+  constructor(workerFactory?: () => Worker) {
+    this.workerFactory =
+      workerFactory ?? (() => new Worker('/stockfish/stockfish-19-lite-single.js'));
+  }
+
+  private resetWorker(reason?: Error) {
+    const err = reason ?? new Error('Stockfish worker terminated.');
+    for (const onErr of Array.from(this.errorListeners)) {
+      onErr(err);
+    }
+    this.errorListeners.clear();
+    this.listeners.clear();
+    try {
+      this.worker?.terminate();
+    } catch {
+      // ignore
+    }
+    this.worker = null;
+    this.readyPromise = null;
+    this.currentMultiPv = 1;
+  }
 
   private init(): Promise<void> {
     if (this.readyPromise) return this.readyPromise;
 
-    this.readyPromise = new Promise<void>((resolve, reject) => {
+    const initPromise = new Promise<void>((resolve, reject) => {
+      let settled = false;
       try {
-        const worker = new Worker('/stockfish/stockfish-19-lite-single.js');
+        const worker = this.workerFactory();
         this.worker = worker;
 
         let uciOk = false;
@@ -151,6 +176,7 @@ export class StockfishEngine {
               worker.postMessage('isready');
             } else if (uciOk && line === 'readyok') {
               worker.removeEventListener('message', onInitMsg);
+              settled = true;
               resolve();
             }
           }
@@ -162,20 +188,37 @@ export class StockfishEngine {
           for (const rawLine of text.split(/\r?\n/)) {
             const line = rawLine.trim();
             if (!line) continue;
-            for (const fn of this.listeners) fn(line);
+            for (const fn of Array.from(this.listeners)) fn(line);
           }
         });
-        worker.addEventListener('error', (err) => {
-          reject(new Error(`Error iniciando Stockfish WASM: ${err.message}`));
+        worker.addEventListener('error', (ev) => {
+          const err = new Error(`Stockfish WASM worker error: ${ev.message || 'unknown error'}`);
+          this.resetWorker(err);
+          if (!settled) {
+            settled = true;
+            reject(err);
+          }
         });
 
         worker.postMessage('uci');
       } catch (err) {
-        reject(err instanceof Error ? err : new Error(String(err)));
+        const error = err instanceof Error ? err : new Error(String(err));
+        this.resetWorker(error);
+        if (!settled) {
+          settled = true;
+          reject(error);
+        }
       }
     });
 
-    return this.readyPromise;
+    this.readyPromise = initPromise;
+    initPromise.catch(() => {
+      if (this.readyPromise === initPromise) {
+        this.readyPromise = null;
+      }
+    });
+
+    return initPromise;
   }
 
   private send(cmd: string) {
@@ -183,22 +226,19 @@ export class StockfishEngine {
   }
 
   /**
-   * Wait for UCI `readyok` so any stale `bestmove`/`info` from an aborted
-   * search is fully drained before configuring options or starting a new search.
+   * Wait for UCI `readyok` unconditionally inside the serialized queue so any
+   * stale `bestmove`/`info` from an aborted search is fully drained before
+   * touching options or starting the next search.
    */
-  private waitReady(signal?: AbortSignal): Promise<void> {
+  private drainReady(): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      if (signal?.aborted) {
-        reject(new DOMException('Aborted', 'AbortError'));
-        return;
-      }
       const cleanup = () => {
         this.listeners.delete(onLine);
-        signal?.removeEventListener('abort', onAbort);
+        this.errorListeners.delete(onErr);
       };
-      const onAbort = () => {
+      const onErr = (err: Error) => {
         cleanup();
-        reject(new DOMException('Aborted', 'AbortError'));
+        reject(err);
       };
       const onLine = (line: string) => {
         if (line === 'readyok') {
@@ -207,7 +247,7 @@ export class StockfishEngine {
         }
       };
       this.listeners.add(onLine);
-      signal?.addEventListener('abort', onAbort, { once: true });
+      this.errorListeners.add(onErr);
       this.send('isready');
     });
   }
@@ -218,8 +258,14 @@ export class StockfishEngine {
   analyzePosition(fen: string, options: AnalyzeOptions = {}): Promise<EngineLine[]> {
     const { depth = 13, multipv = 3, signal, onUpdate } = options;
 
-    // Handle terminal positions (checkmate/stalemate) immediately without waking Stockfish
-    const chess = new Chess(fen);
+    // Handle invalid or terminal positions (checkmate/stalemate) immediately without waking Stockfish
+    let chess: Chess;
+    try {
+      chess = new Chess(fen);
+    } catch (err) {
+      return Promise.reject(err instanceof Error ? err : new Error('Invalid FEN'));
+    }
+
     if (chess.isGameOver()) {
       if (chess.isCheckmate()) {
         // Side to move is checkmated -> opponent delivered mate (mate 0 with winner)
@@ -255,8 +301,8 @@ export class StockfishEngine {
         throw new DOMException('Aborted', 'AbortError');
       }
 
-      // Drain any pending stop/bestmove from a previous aborted search before touching UCI options
-      await this.waitReady(signal);
+      // Always drain pending stop/bestmove unconditionally so stray readyok never leaks to the next task
+      await this.drainReady();
       if (signal?.aborted) {
         throw new DOMException('Aborted', 'AbortError');
       }
@@ -264,7 +310,7 @@ export class StockfishEngine {
       if (this.currentMultiPv !== multipv) {
         this.send(`setoption name MultiPV value ${multipv}`);
         this.currentMultiPv = multipv;
-        await this.waitReady(signal);
+        await this.drainReady();
         if (signal?.aborted) {
           throw new DOMException('Aborted', 'AbortError');
         }
@@ -288,6 +334,7 @@ export class StockfishEngine {
         const cleanup = () => {
           clearThrottle();
           this.listeners.delete(onLine);
+          this.errorListeners.delete(onErr);
           signal?.removeEventListener('abort', onAbort);
         };
 
@@ -318,6 +365,13 @@ export class StockfishEngine {
           }
         };
 
+        const onErr = (err: Error) => {
+          if (finished) return;
+          finished = true;
+          cleanup();
+          reject(err);
+        };
+
         const onAbort = () => {
           if (finished) return;
           finished = true;
@@ -345,6 +399,7 @@ export class StockfishEngine {
         };
 
         this.listeners.add(onLine);
+        this.errorListeners.add(onErr);
         signal?.addEventListener('abort', onAbort, { once: true });
 
         this.send(`position fen ${fen}`);
@@ -362,10 +417,7 @@ export class StockfishEngine {
   }
 
   terminate() {
-    this.worker?.terminate();
-    this.worker = null;
-    this.readyPromise = null;
-    this.listeners.clear();
+    this.resetWorker(new Error('Stockfish worker terminated.'));
   }
 }
 
