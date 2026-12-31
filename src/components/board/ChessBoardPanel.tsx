@@ -640,15 +640,16 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
 
           {qualityId && badgeCoords && (
             <div
-              className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/4 transition-[left,top] duration-150"
+              className="pointer-events-none absolute z-20 will-change-transform transition-[left,top] duration-150"
               style={{
-                left: `calc(${badgeCoords.leftPct}% - 4px)`,
-                top: `calc(${badgeCoords.topPct}% + 4px)`,
+                left: `calc(${badgeCoords.leftPct}% - 2px)`,
+                top: `calc(${badgeCoords.topPct}% + 2px)`,
+                transform: 'translate3d(-50%, -25%, 0)',
               }}
             >
               <MoveQualityBadge
                 quality={qualityId}
-                size="md"
+                size="board"
                 label={t.qualities[qualityId].label}
                 ringColor="var(--bg)"
               />

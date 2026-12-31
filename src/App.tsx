@@ -1132,7 +1132,8 @@ export function App() {
 
   const handleGameLoaded = (
     newGame: GameData,
-    preferredOrientation: 'white' | 'black' = 'white'
+    preferredOrientation: 'white' | 'black' = 'white',
+    options?: { autoAnalyze?: boolean }
   ) => {
     fullAnalysisAbortRef.current?.abort();
     gameReportAbortRef.current?.abort();
@@ -1153,6 +1154,15 @@ export function App() {
     setOrientation(preferredOrientation);
     setCurrentPly(newGame.moves.length > 0 ? 1 : 0);
     setActiveWorkspace('review');
+
+    const shouldAutoAnalyze = options?.autoAnalyze ?? true;
+    if (
+      shouldAutoAnalyze &&
+      newGame.moves.length > 0 &&
+      newGame.moves.some((m) => m.evalAfter === null)
+    ) {
+      void startFullAnalysisForGame(newGame);
+    }
   };
 
   const handleUpdateWatchProfile = useCallback((next: WatchProfile) => {
@@ -1164,15 +1174,14 @@ export function App() {
   const loadFetchedLatestGame = useCallback(
     (result: LatestGameResult, autoAnalyze: boolean) => {
       setPendingAutoGame(null);
-      handleGameLoaded(result.game, result.userSide === 'b' ? 'black' : 'white');
+      handleGameLoaded(result.game, result.userSide === 'b' ? 'black' : 'white', {
+        autoAnalyze,
+      });
       setLatestNotice(
         lang === 'es'
           ? `Cargada: ${result.game.white.name} vs ${result.game.black.name}`
           : `Loaded: ${result.game.white.name} vs ${result.game.black.name}`
       );
-      if (autoAnalyze && result.game.moves.some((m) => m.evalAfter === null)) {
-        void startFullAnalysisForGame(result.game);
-      }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [lang, startFullAnalysisForGame]
