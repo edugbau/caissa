@@ -616,7 +616,7 @@ export const ChessBoardPanel = memo(function ChessBoardPanel({
 
           {qualityId && badgeCoords && (
             <div
-              className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/4 transition-all duration-150"
+              className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/4 transition-[left,top] duration-150"
               style={{
                 left: `calc(${badgeCoords.leftPct}% - 4px)`,
                 top: `calc(${badgeCoords.topPct}% + 4px)`,

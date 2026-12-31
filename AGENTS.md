@@ -24,7 +24,8 @@ Follow these rules whenever modifying **cAIssa**:
 - Never bypass CLI authentication or spawn CLIs with `shell: true`.
 - Keep git commits atomic using Conventional Commits.
 
-## 4. Branch-First & Live Port Preview Workflow
-- **Always develop every new change on a dedicated feature branch** (using a separate git worktree when `main` is actively served on port `5173`).
-- Validate the branch (`typecheck`, `test`, `build`, and real-browser visual check) and **start the updated app on a new port** (e.g., `5177`) so the user can inspect and compare changes side-by-side before merging.
-- **Only merge into `main` after the user validates the preview.**
+## 4. Branch, Pull Request & Live Port Preview Workflow
+- **Every change MUST be developed on a dedicated feature branch** (using a separate git worktree when `main` is actively served on port `5173`).
+- Validate every branch before opening a PR: `npm run typecheck`, `npm test`, `npm run build`, real-browser visual check (Rule 1), and UI anti-slop rules in `.unslop-ui/taste.md`.
+- Push the branch, **open a Pull Request against `main`** (`gh pr create`), and **start the updated app on a new port** (e.g., `5177`) so the user can inspect and compare changes side-by-side against `main`.
+- **Only merge the PR into `main` after the user validates the preview.** Once merged, stop the preview server, remove the temporary worktree, and delete the merged branch.

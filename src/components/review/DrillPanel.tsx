@@ -56,7 +56,7 @@ export function DrillPanel({
         <div className="flex items-center gap-2">
           <BookMarked className="h-4 w-4" style={{ color: 'var(--highlight)' }} />
           <span
-            className="font-mono-num text-xs font-bold tracking-wider uppercase"
+            className="font-mono-num text-xs font-semibold"
             style={{ color: 'var(--highlight)' }}
           >
             {t.notebook.drillTag(index, total)}
@@ -81,7 +81,7 @@ export function DrillPanel({
       {/* Progress hairline */}
       <div className="h-1 w-full shrink-0" style={{ backgroundColor: 'var(--surface-2)' }}>
         <div
-          className="h-full transition-all duration-300"
+          className="h-full transition-[width] duration-150"
           style={{
             backgroundColor: 'var(--highlight)',
             width: `${Math.round(((index + (isDone ? 1 : 0.25)) / Math.max(1, total)) * 100)}%`,

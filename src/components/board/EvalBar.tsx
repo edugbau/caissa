@@ -42,12 +42,12 @@ export const EvalBar = memo(function EvalBar({ score, orientation, lang }: EvalB
     >
       {orientation === 'white' ? (
         <div
-          className="absolute inset-x-0 bottom-0 transition-all duration-300"
+          className="absolute inset-x-0 bottom-0 transition-[height] duration-150"
           style={{ height: whiteHeight, backgroundColor: 'var(--eval-white)' }}
         />
       ) : (
         <div
-          className="absolute inset-x-0 top-0 transition-all duration-300"
+          className="absolute inset-x-0 top-0 transition-[height] duration-150"
           style={{ height: whiteHeight, backgroundColor: 'var(--eval-white)' }}
         />
       )}

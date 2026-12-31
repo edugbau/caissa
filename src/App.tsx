@@ -104,7 +104,7 @@ import { DrillPanel } from './components/review/DrillPanel';
 import { SettingsPopover } from './components/modals/SettingsPopover';
 import { ImportModal } from './components/modals/ImportModal';
 import { AISettingsModal } from './components/modals/AISettingsModal';
-import { NotebookView } from './components/notebook/NotebookView';
+import { NotebookView, type NotebookSubTab } from './components/notebook/NotebookView';
 import type { MistakeEntry, NotebookSnapshot } from './notebook/types';
 import {
   buildMistakeEntryFromMove,
@@ -162,6 +162,21 @@ function moveAnalysisFingerprint(move: AnalyzedMove | null, maia3Enabled = false
   return `${evalTag}:${move.bestMoveUci ?? ''}:m${maia3Enabled ? '1' : '0'}`;
 }
 
+function readInitialUrlViewState(): {
+  workspace: 'review' | 'notebook';
+  subTab: NotebookSubTab;
+  tag: string | null;
+} {
+  if (typeof window === 'undefined') {
+    return { workspace: 'review', subTab: 'saved', tag: null };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const workspace = params.get('view') === 'notebook' ? 'notebook' : 'review';
+  const subTab: NotebookSubTab = params.get('tab') === 'scanner' ? 'scanner' : 'saved';
+  const rawTag = params.get('tag')?.trim() || null;
+  return { workspace, subTab, tag: rawTag };
+}
+
 export function App() {
   const [lang, setLang] = useState<Language>(() => {
     const initial = loadSavedLanguage();
@@ -201,9 +216,16 @@ export function App() {
     const loaded = loadAIConfig();
     return { ...loaded, language: loadSavedLanguage() };
   });
+  const initialUrlState = useMemo(() => readInitialUrlViewState(), []);
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [activeWorkspace, setActiveWorkspace] = useState<'review' | 'notebook'>('review');
+  const [activeWorkspace, setActiveWorkspace] = useState<'review' | 'notebook'>(
+    initialUrlState.workspace
+  );
+  const [notebookSubTab, setNotebookSubTab] = useState<NotebookSubTab>(initialUrlState.subTab);
+  const [notebookSelectedTag, setNotebookSelectedTag] = useState<string | null>(
+    initialUrlState.tag
+  );
   const [popoverOpen, setPopoverOpen] = useState(false);
   const drillReturnWorkspaceRef = useRef<'review' | 'notebook'>('review');
 
@@ -288,6 +310,31 @@ export function App() {
     applyThemeToDocument(theme);
     saveTheme(theme);
   }, [theme]);
+
+  // Persist active workspace tab, notebook sub-tab, and tag filter in URL query params (U36)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (activeWorkspace === 'notebook') {
+      url.searchParams.set('view', 'notebook');
+      if (notebookSubTab === 'scanner') url.searchParams.set('tab', 'scanner');
+      else url.searchParams.delete('tab');
+      if (notebookSubTab === 'saved' && notebookSelectedTag) {
+        url.searchParams.set('tag', notebookSelectedTag);
+      } else {
+        url.searchParams.delete('tag');
+      }
+    } else {
+      url.searchParams.delete('view');
+      url.searchParams.delete('tab');
+      url.searchParams.delete('tag');
+    }
+    const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== currentUrl) {
+      window.history.replaceState(null, '', nextUrl);
+    }
+  }, [activeWorkspace, notebookSubTab, notebookSelectedTag]);
 
   useEffect(() => {
     void loadNotebook().then(setNotebook);
@@ -2153,7 +2200,7 @@ export function App() {
         {fullAnalysisProgress && (
           <div className="h-0.5 w-full" style={{ backgroundColor: 'var(--surface-2)' }}>
             <div
-              className="h-full transition-all duration-200"
+              className="h-full transition-[width] duration-150"
               style={{
                 backgroundColor: 'var(--highlight)',
                 width: `${Math.round(
@@ -2290,6 +2337,10 @@ export function App() {
       <NotebookView
         lang={lang}
         visible={activeWorkspace === 'notebook'}
+        subTab={notebookSubTab}
+        onSubTabChange={setNotebookSubTab}
+        selectedTag={notebookSelectedTag}
+        onSelectedTagChange={setNotebookSelectedTag}
         notebook={notebook}
         isImportingGame={isImportingMistakes}
         importNotice={importMistakeNotice}

@@ -1809,7 +1809,7 @@ export function ReviewPanel({
                       }}
                     >
                       <div
-                        className="font-mono-num text-[10px] uppercase"
+                        className="text-[11px] font-medium"
                         style={{ color: 'var(--text-muted)' }}
                       >
                         {ph.label}
@@ -1828,7 +1828,7 @@ export function ReviewPanel({
               {gameSummary.criticalMoments.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span
-                    className="font-mono-num text-[10px] font-semibold uppercase"
+                    className="text-[11px] font-medium"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     {lang === 'es' ? 'Claves:' : 'Key:'}
@@ -2074,7 +2074,7 @@ export function ReviewPanel({
           ) : (
             <div className="space-y-2.5">
               <div
-                className="font-mono-num text-[11px] font-semibold tracking-wider uppercase"
+                className="text-xs font-medium"
                 style={{ color: 'var(--text-muted)' }}
               >
                 {t.review.verifiedFactsTitle}
@@ -2111,13 +2111,12 @@ export function ReviewPanel({
                   className="mt-4 space-y-2 p-3 text-xs"
                   style={{
                     backgroundColor: 'var(--surface-2)',
-                    border: '1px solid var(--border)',
                     borderRadius: 'var(--radius)',
                   }}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span
-                      className="font-mono-num text-[11px] font-semibold tracking-wider uppercase"
+                      className="text-xs font-medium"
                       style={{ color: 'var(--text-muted)' }}
                     >
                       {humanLens.source === 'maia3'

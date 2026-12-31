@@ -53,8 +53,8 @@ export function applyLanguageToDocument(lang: Language): void {
   document.documentElement.lang = lang;
   document.title =
     lang === 'es'
-      ? 'cAIssa — Análisis y Coach de Ajedrez'
-      : 'cAIssa — Chess Analysis & AI Coach';
+      ? 'cAIssa · Análisis y Coach de Ajedrez'
+      : 'cAIssa · Chess Analysis & AI Coach';
 }
 
 export interface TranslationDict {
@@ -329,11 +329,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       tabReview: 'Coach',
       tabMoves: 'Moves',
       tabEngine: 'Facts',
-      engineOffHint: 'Local Stockfish is paused — toggle the switch above to evaluate this position.',
+      engineOffHint: 'Local Stockfish is paused. Toggle the switch above to evaluate.',
       engineDepthLabel: (d) => `depth ${d}`,
       bestBeforeLabel: 'Better was',
       previewBetterTitle: 'Preview what you could have played instead',
-      startPositionPrompt: 'Starting position — step forward to begin the review.',
+      startPositionPrompt: 'Starting position. Step forward to begin the review.',
       winLoss: (loss) => `Δ −${loss}% win`,
       bestLabel: 'Best:',
       explain: 'Explain',
@@ -344,12 +344,12 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       statusStreaming: 'Writing…',
       stop: 'Stop',
       clickMoveHint: 'Preview this move on the board',
-      connectKeyTitle: 'Connect your API Key to enable cAIssa',
+      connectKeyTitle: 'Connect an AI provider',
       connectKeyDesc:
-        'Stockfish 19 already runs locally for free. Add Gemini, OpenAI, Claude, OpenRouter, or local Ollama for natural-language coaching.',
+        'Stockfish 19 runs locally for free. Add Gemini, OpenAI, Claude, OpenRouter, or Ollama for coaching explanations.',
       configureBtn: 'Configure',
       emptyCoachHint: (elo) =>
-        `Click “Explain” so cAIssa translates Stockfish’s lines for your level (~${elo} ELO), or ask any question below.`,
+        `Ready for ~${elo} ELO coaching. Use Explain above or ask a specific question below.`,
       quickQuestions: [
         'What was the plan here?',
         'Why is the engine move better?',
@@ -357,8 +357,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       ],
       askPlaceholder: 'Ask about this position…',
       send: 'Send',
-      noLinesYet: 'Select a move to inspect Stockfish lines.',
-      verifiedFactsTitle: 'Verified board facts (chess.js)',
+      noLinesYet: 'Select a move to inspect engine lines.',
+      verifiedFactsTitle: 'Position facts',
       phaseLabel: 'Phase',
       materialLabel: 'Material balance',
       materialShort: (w, b) => `W ${w} / B ${b}`,
@@ -394,8 +394,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     },
     notebook: {
       title: 'Mistake Notebook',
-      subtitle: 'Your local pattern memory & blunder drills (never touches personal vaults).',
-      storageFs: (dir) => `Local folder: ${dir}`,
+      subtitle: 'Saved blunders, recurring patterns, and spaced drills.',
+      storageFs: (dir) => dir,
       storageBrowser: 'Browser storage',
       loggedCount: (n) => `${n} logged`,
       dueCount: (n) => `${n} due`,
@@ -408,7 +408,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       allPatternsBtn: 'All',
       emptyTitle: 'No mistakes saved yet',
       emptyDesc:
-        'Click “Save to notebook” after explaining a mistake, or import the mistakes from the current game to build your personal pattern profile.',
+        'Save a mistake during review, import mistakes from the current game, or scan your last 15–25 games.',
       betterLabel: 'Better:',
       practiceBtn: 'Practice',
       deleteTitle: 'Remove from notebook',
@@ -418,9 +418,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       drillPrompt: (moveLabel) => `Find a better move than ${moveLabel}`,
       drillPlayingAs: (side) => (side === 'white' ? 'White to move' : 'Black to move'),
       drillChecking: 'Checking move with Stockfish…',
-      drillRepeatedBlunder: (san) => `That’s the exact mistake (${san}) from your game — try another idea.`,
+      drillRepeatedBlunder: (san) => `You played ${san} in the game. Try a different idea.`,
       drillWrong: (san, evalText) =>
-        evalText ? `${san} still loses ground (${evalText}) — try again.` : `${san} isn’t strong enough — try again.`,
+        evalText ? `${san} still loses ground (${evalText}). Try again.` : `${san} is not strong enough. Try again.`,
       drillGoodAlt: (played, best) => `Sound move! ${played} avoids the blunder (engine #1: ${best}).`,
       drillSolved: (best) => `Spot on! ${best} fixes the mistake.`,
       drillRevealed: (best) => `Solution: ${best}`,
@@ -464,7 +464,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       samplesHeading: 'Sample games',
       sampleClubTitle: 'Club Italian (~1200 ELO)',
       sampleClubDesc: 'Instructive mistakes & tactics',
-      sampleOperaTitle: 'The Opera Game — Morphy',
+      sampleOperaTitle: 'The Opera Game (Morphy)',
       sampleOperaDesc: 'Classic sacrifices & king attack',
     },
     settingsModal: {
@@ -494,7 +494,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       effortNames: { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh' },
       providerHints: {
         'local-cli': {
-          hint: 'Uses your Antigravity (agy), Claude Pro, ChatGPT Plus/Pro, or Google/Gemini subscription via its official CLI — no API key needed.',
+          hint: 'Uses your Antigravity (agy), Claude Pro, ChatGPT Plus/Pro, or Google/Gemini subscription via its official CLI. No API key needed.',
           keyPlaceholder: '(no API key needed)',
         },
         openai: {
@@ -595,11 +595,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       tabReview: 'Coach',
       tabMoves: 'Jugadas',
       tabEngine: 'Datos',
-      engineOffHint: 'Stockfish local está pausado — activa el interruptor de arriba para analizar esta posición.',
+      engineOffHint: 'Stockfish local está en pausa. Activa el interruptor superior para evaluar.',
       engineDepthLabel: (d) => `prof. ${d}`,
       bestBeforeLabel: 'Mejor era',
       previewBetterTitle: 'Ver en el tablero qué podrías haber jugado',
-      startPositionPrompt: 'Posición inicial — avanza una jugada para comenzar la revisión.',
+      startPositionPrompt: 'Posición inicial. Avanza una jugada para empezar la revisión.',
       winLoss: (loss) => `Δ −${loss}% win`,
       bestLabel: 'Mejor:',
       explain: 'Explicar',
@@ -610,12 +610,12 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       statusStreaming: 'Escribiendo…',
       stop: 'Detener',
       clickMoveHint: 'Ver esta jugada en el tablero',
-      connectKeyTitle: 'Conecta tu API Key para activar a cAIssa',
+      connectKeyTitle: 'Conecta un proveedor de IA',
       connectKeyDesc:
-        'Stockfish 19 ya analiza gratis en local. Añade Gemini, OpenAI, Claude, OpenRouter u Ollama para obtener explicaciones.',
+        'Stockfish 19 ya corre en local gratis. Añade Gemini, OpenAI, Claude, OpenRouter u Ollama para explicaciones.',
       configureBtn: 'Configurar',
       emptyCoachHint: (elo) =>
-        `Pulsa «Explicar» para que cAIssa interprete el cálculo de Stockfish para tu nivel (~${elo} ELO), o pregunta cualquier duda abajo.`,
+        `Nivel configurado: ~${elo} ELO. Pulsa Explicar arriba o pregunta abajo.`,
       quickQuestions: [
         '¿Cuál era el plan aquí?',
         '¿Por qué la del motor es mejor?',
@@ -624,7 +624,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       askPlaceholder: 'Pregunta sobre esta posición…',
       send: 'Enviar',
       noLinesYet: 'Selecciona una jugada para ver las líneas del motor.',
-      verifiedFactsTitle: 'Hechos verificados (chess.js)',
+      verifiedFactsTitle: 'Datos de la posición',
       phaseLabel: 'Fase',
       materialLabel: 'Balance material',
       materialShort: (w, b) => `B ${w} / N ${b}`,
@@ -660,8 +660,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     },
     notebook: {
       title: 'Cuaderno de errores',
-      subtitle: 'Tu memoria local de patrones y práctica de blunders (aislado de tu vault personal).',
-      storageFs: (dir) => `Carpeta local: ${dir}`,
+      subtitle: 'Errores guardados, patrones repetidos y práctica espaciada.',
+      storageFs: (dir) => dir,
       storageBrowser: 'Almacenamiento local',
       loggedCount: (n) => `${n} guardados`,
       dueCount: (n) => `${n} pendientes`,
@@ -674,7 +674,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       allPatternsBtn: 'Todos',
       emptyTitle: 'Todavía no hay errores guardados',
       emptyDesc:
-        'Pulsa «Guardar en cuaderno» tras explicar un error o importa los errores de la partida actual para crear tu perfil de patrones.',
+        'Guarda un error al revisar una partida, importa los de la partida actual o escanea tus últimas 15–25 partidas.',
       betterLabel: 'Mejor:',
       practiceBtn: 'Practicar',
       deleteTitle: 'Eliminar del cuaderno',
@@ -684,9 +684,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       drillPrompt: (moveLabel) => `Encuentra una jugada mejor que ${moveLabel}`,
       drillPlayingAs: (side) => (side === 'white' ? 'Juegan blancas' : 'Juegan negras'),
       drillChecking: 'Comprobando jugada con Stockfish…',
-      drillRepeatedBlunder: (san) => `Esa es justo la jugada errónea (${san}) de tu partida — prueba otra idea.`,
+      drillRepeatedBlunder: (san) => `Jugaste ${san} en la partida. Prueba otra idea.`,
       drillWrong: (san, evalText) =>
-        evalText ? `${san} sigue perdiendo ventaja (${evalText}) — inténtalo de nuevo.` : `${san} no basta aquí — inténtalo de nuevo.`,
+        evalText ? `${san} sigue perdiendo ventaja (${evalText}). Inténtalo de nuevo.` : `${san} no basta aquí. Inténtalo de nuevo.`,
       drillGoodAlt: (played, best) => `¡Buena jugada! ${played} evita el error (motor #1: ${best}).`,
       drillSolved: (best) => `¡Exacto! ${best} corrige el error.`,
       drillRevealed: (best) => `Solución: ${best}`,
@@ -730,7 +730,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       samplesHeading: 'Partidas de ejemplo',
       sampleClubTitle: 'Italiana de club (~1200 ELO)',
       sampleClubDesc: 'Errores típicos y táctica',
-      sampleOperaTitle: 'La Ópera — Morphy',
+      sampleOperaTitle: 'La Ópera (Morphy)',
       sampleOperaDesc: 'Sacrificios y ataque al rey',
     },
     settingsModal: {
@@ -760,7 +760,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       effortNames: { low: 'Bajo', medium: 'Medio', high: 'Alto', xhigh: 'Extra' },
       providerHints: {
         'local-cli': {
-          hint: 'Usa tu suscripción de Antigravity (agy), Claude Pro, ChatGPT Plus/Pro o Google/Gemini mediante su CLI oficial — sin API Key.',
+          hint: 'Usa tu suscripción de Antigravity (agy), Claude Pro, ChatGPT Plus/Pro o Google/Gemini mediante su CLI oficial. Sin API Key.',
           keyPlaceholder: '(no hace falta API Key)',
         },
         openai: {
