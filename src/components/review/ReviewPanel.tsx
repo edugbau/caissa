@@ -356,7 +356,7 @@ function StreamingCoachCard({
 
       {showBetterPlan && partial.betterPlan && bundle[partial.betterPlan.lineId] && (
         <div
-          className="caissa-fade-up flex items-start justify-between gap-3 p-3"
+          className="caissa-fade-up flex flex-col items-start justify-between gap-2.5 p-3 sm:flex-row sm:gap-3"
           style={{
             backgroundColor: 'var(--surface-2)',
             borderLeft: '3px solid var(--highlight)',
@@ -571,7 +571,7 @@ function AssistantMessageBlock({
         )}
       </div>
 
-      <div className="pl-8">
+      <div className="pl-0 sm:pl-8">
         {!isAnimating && msg.structured ? (
           <StructuredCoachCard
             msgId={msg.id}
@@ -671,7 +671,7 @@ function ClickablePvLine({
   });
 
   return (
-    <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap">
+    <div className="caissa-no-scrollbar flex items-center gap-1 overflow-x-auto pr-4 whitespace-nowrap">
       {tokens.map((t) => (
         <button
           key={t.idx}
@@ -828,7 +828,7 @@ function StructuredCoachCard({
       {/* Better Plan card with a real solid button (suppressed on sound book/best moves) */}
       {showBetterPlan && data.betterPlan && bundle[data.betterPlan.lineId] && (
         <div
-          className="flex items-start justify-between gap-3 p-3"
+          className="flex flex-col items-start justify-between gap-2.5 p-3 sm:flex-row sm:gap-3"
           style={{
             backgroundColor: 'var(--surface-2)',
             borderLeft: '3px solid var(--highlight)',
@@ -957,7 +957,9 @@ export function ReviewPanel({
 }: ReviewPanelProps) {
   const t = TRANSLATIONS[lang];
   const [tab, setTab] = useState<PanelTab>('review');
-  const [linesExpanded, setLinesExpanded] = useState(() => prefs.multiPv > 1);
+  const [linesExpanded, setLinesExpanded] = useState(() =>
+    typeof window !== 'undefined' && window.innerWidth < 1024 ? false : prefs.multiPv > 1
+  );
   const [question, setQuestion] = useState('');
   const [compareOpen, setCompareOpen] = useState(false);
   const [compareA, setCompareA] = useState<string>('');
@@ -1309,7 +1311,7 @@ export function ReviewPanel({
                 >
                   {formatScore(line.score)}
                 </span>
-                <div className="min-w-0 flex-1 overflow-hidden">
+                <div className="caissa-pv-fade min-w-0 flex-1 overflow-hidden">
                   <ClickablePvLine
                     fenStart={displayFen}
                     line={line}
@@ -1516,7 +1518,7 @@ export function ReviewPanel({
                         return (
                           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                             <span
-                              className="font-mono-num inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium"
+                              className="font-mono-num inline-flex max-w-full items-center gap-1 px-2 py-0.5 text-[11px] leading-snug font-medium whitespace-normal"
                               style={{
                                 backgroundColor: 'var(--surface-2)',
                                 color:
@@ -1555,7 +1557,7 @@ export function ReviewPanel({
                 </div>
 
                 {/* Action CTAs */}
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                   {onRetryMove &&
                     currentMove.quality &&
                     ['mistake', 'miss', 'blunder'].includes(currentMove.quality) && (
@@ -1761,7 +1763,7 @@ export function ReviewPanel({
           {/* Modern unified chat composer with inline QuickModelPicker */}
           {currentMove && (
             <div
-              className="shrink-0 space-y-2 px-4 py-3"
+              className="shrink-0 space-y-2 px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4"
               style={{ borderTop: '1px solid var(--border)' }}
             >
               {question.trim() === '' && !isBusy && contextualFollowUps.length > 0 && (
@@ -1789,7 +1791,7 @@ export function ReviewPanel({
 
               {compareOpen && candidateMoveOptions.length >= 2 && onCompareCandidates && (
                 <div
-                  className="flex flex-wrap items-center gap-1.5 p-2 text-xs"
+                  className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 p-2 text-xs sm:flex sm:flex-wrap"
                   style={{
                     backgroundColor: 'var(--surface-2)',
                     border: '1px solid var(--border)',
@@ -1804,7 +1806,7 @@ export function ReviewPanel({
                       if (next === compareB) setCompareB(compareA);
                       setCompareA(next);
                     }}
-                    className="font-mono-num flex-1 px-2 py-1 text-xs"
+                    className="font-mono-num min-w-0 flex-1 px-2 py-1.5 text-base sm:py-1 sm:text-xs"
                     style={{
                       backgroundColor: 'var(--surface)',
                       color: 'var(--text)',
@@ -1829,7 +1831,7 @@ export function ReviewPanel({
                       if (next === compareA) setCompareA(compareB);
                       setCompareB(next);
                     }}
-                    className="font-mono-num flex-1 px-2 py-1 text-xs"
+                    className="font-mono-num min-w-0 flex-1 px-2 py-1.5 text-base sm:py-1 sm:text-xs"
                     style={{
                       backgroundColor: 'var(--surface)',
                       color: 'var(--text)',
@@ -1854,7 +1856,7 @@ export function ReviewPanel({
                         onCompareCandidates({ san: a.san, uci: a.uci }, { san: b.san, uci: b.uci });
                       }
                     }}
-                    className="px-2.5 py-1 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 disabled:opacity-45"
+                    className="col-span-3 px-2.5 py-1.5 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 disabled:opacity-45 sm:col-span-1 sm:py-1"
                     style={{
                       backgroundColor: 'var(--accent)',
                       color: 'var(--accent-fg)',
@@ -1882,7 +1884,7 @@ export function ReviewPanel({
                   disabled={isBusy}
                   placeholder={t.review.askPlaceholder}
                   aria-label={t.review.askPlaceholder}
-                  className="w-full bg-transparent px-3.5 pt-2.5 pb-1.5 text-sm"
+                  className="w-full bg-transparent px-3.5 pt-2.5 pb-1.5 text-base sm:text-sm"
                   style={{ color: 'var(--text)' }}
                 />
                 <div className="flex items-center justify-between gap-2 px-2 pb-2">
@@ -1902,7 +1904,7 @@ export function ReviewPanel({
                         onClick={() =>
                           onToggleCoachMode(prefs.coachMode === 'socratic' ? 'direct' : 'socratic')
                         }
-                        className="inline-flex h-6 cursor-pointer items-center gap-1 px-2 text-[11px] font-medium transition-colors duration-150 hover:opacity-85 disabled:opacity-50"
+                        className="inline-flex h-8 cursor-pointer items-center gap-1 px-2 text-[11px] font-medium transition-colors duration-150 hover:opacity-85 disabled:opacity-50 sm:h-6"
                         style={{
                           backgroundColor:
                             prefs.coachMode === 'socratic' ? 'var(--accent-soft)' : 'transparent',
@@ -1918,7 +1920,7 @@ export function ReviewPanel({
                             : 'Socratic mode: cAIssa guides you with questions before revealing the answer'
                         }
                       >
-                        <HelpCircle className="h-3 w-3 shrink-0" />
+                        <HelpCircle className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
                         <span>{lang === 'es' ? 'Socrático' : 'Socratic'}</span>
                       </button>
                     )}
@@ -1928,7 +1930,7 @@ export function ReviewPanel({
                         disabled={isBusy}
                         aria-expanded={compareOpen}
                         onClick={() => setCompareOpen((o) => !o)}
-                        className="inline-flex h-6 cursor-pointer items-center gap-1 px-2 text-[11px] font-medium transition-colors duration-150 hover:opacity-85 disabled:opacity-50"
+                        className="inline-flex h-8 cursor-pointer items-center gap-1 px-2 text-[11px] font-medium transition-colors duration-150 hover:opacity-85 disabled:opacity-50 sm:h-6"
                         style={{
                           backgroundColor: compareOpen ? 'var(--accent-soft)' : 'transparent',
                           color: compareOpen ? 'var(--highlight)' : 'var(--text-muted)',
@@ -1940,7 +1942,7 @@ export function ReviewPanel({
                             : 'Compare two candidate moves with Stockfish + AI'
                         }
                       >
-                        <GitCompareArrows className="h-3 w-3 shrink-0" />
+                        <GitCompareArrows className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
                         <span className="hidden sm:inline">
                           {lang === 'es' ? 'Comparar' : 'Compare'}
                         </span>
@@ -1951,7 +1953,7 @@ export function ReviewPanel({
                     <button
                       type="button"
                       onClick={onStopStreaming}
-                      className="inline-flex h-7 w-7 cursor-pointer items-center justify-center transition hover:opacity-85"
+                      className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center transition hover:opacity-85 sm:h-7 sm:w-7"
                       style={{
                         backgroundColor: 'var(--surface)',
                         color: 'var(--text)',
@@ -1967,7 +1969,7 @@ export function ReviewPanel({
                     <button
                       type="submit"
                       disabled={!question.trim()}
-                      className="inline-flex h-7 w-7 cursor-pointer items-center justify-center transition hover:opacity-85 disabled:cursor-default disabled:opacity-35"
+                      className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center transition hover:opacity-85 disabled:cursor-default disabled:opacity-35 sm:h-7 sm:w-7"
                       style={{
                         backgroundColor: 'var(--accent)',
                         color: 'var(--accent-fg)',
@@ -2037,38 +2039,42 @@ export function ReviewPanel({
               className="shrink-0 space-y-2.5 px-4 py-3"
               style={{ borderBottom: '1px solid var(--border)' }}
             >
-              <div className="flex items-baseline justify-between gap-2 text-xs">
-                <div>
-                  <span className="font-semibold">{game.white.name}</span>
-                  {whiteAcc !== null && (
-                    <span className="font-mono-num ml-2 text-sm font-bold">
-                      {whiteAcc.toFixed(1)}%
-                    </span>
-                  )}
-                  {gameSummary.whiteAcpl !== null && (
-                    <span
-                      className="font-mono-num ml-1.5 text-[10px]"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      {gameSummary.whiteAcpl} ACPL
-                    </span>
-                  )}
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="flex min-w-0 flex-col sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-2">
+                  <span className="truncate font-semibold">{game.white.name}</span>
+                  <div className="flex items-baseline gap-1.5">
+                    {whiteAcc !== null && (
+                      <span className="font-mono-num text-sm font-bold">
+                        {whiteAcc.toFixed(1)}%
+                      </span>
+                    )}
+                    {gameSummary.whiteAcpl !== null && (
+                      <span
+                        className="font-mono-num text-[10px] whitespace-nowrap"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {gameSummary.whiteAcpl} ACPL
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div className="text-right">
-                  {gameSummary.blackAcpl !== null && (
-                    <span
-                      className="font-mono-num mr-1.5 text-[10px]"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      {gameSummary.blackAcpl} ACPL
-                    </span>
-                  )}
-                  {blackAcc !== null && (
-                    <span className="font-mono-num mr-2 text-sm font-bold">
-                      {blackAcc.toFixed(1)}%
-                    </span>
-                  )}
-                  <span className="font-semibold">{game.black.name}</span>
+                <div className="flex min-w-0 flex-col items-end text-right sm:flex-row-reverse sm:flex-wrap sm:items-baseline sm:justify-start sm:gap-x-2">
+                  <span className="max-w-full truncate font-semibold">{game.black.name}</span>
+                  <div className="flex items-baseline gap-1.5">
+                    {blackAcc !== null && (
+                      <span className="font-mono-num text-sm font-bold">
+                        {blackAcc.toFixed(1)}%
+                      </span>
+                    )}
+                    {gameSummary.blackAcpl !== null && (
+                      <span
+                        className="font-mono-num text-[10px] whitespace-nowrap"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {gameSummary.blackAcpl} ACPL
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -2159,7 +2165,7 @@ export function ReviewPanel({
               {/* Compact AI Game Report trigger + streamed report */}
               {onGenerateGameReport && (
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
                       disabled={gameReportLoading}

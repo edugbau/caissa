@@ -4,6 +4,8 @@ import {
   ArrowUpRight,
   BookMarked,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Download,
   FolderOpen,
@@ -87,6 +89,7 @@ export function NotebookView({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [mobileInsightsOpen, setMobileInsightsOpen] = useState(false);
 
   // Multi-game scanner state (preserved across Review <-> Notebook switches)
   const [scanPlatform, setScanPlatform] = useState<ScanPlatform>(defaultScanPlatform ?? 'lichess');
@@ -300,7 +303,7 @@ export function NotebookView({
               onSubTabChange(subTab === 'saved' ? 'scanner' : 'saved');
             }
           }}
-          className="inline-flex p-1"
+          className="grid w-full grid-cols-2 p-1 sm:inline-flex sm:w-auto"
           style={{
             backgroundColor: 'var(--surface-2)',
             border: '1px solid var(--border)',
@@ -314,18 +317,18 @@ export function NotebookView({
             aria-selected={subTab === 'saved'}
             aria-controls="caissa-notebook-view-panel-saved"
             onClick={() => onSubTabChange('saved')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium transition-colors duration-150"
+            className="inline-flex min-w-0 items-center justify-center gap-1.5 px-2 py-1.5 text-xs font-medium transition-colors duration-150 sm:px-3.5"
             style={{
               backgroundColor: subTab === 'saved' ? 'var(--surface)' : 'transparent',
               color: subTab === 'saved' ? 'var(--text)' : 'var(--text-muted)',
               borderRadius: 'var(--radius)',
             }}
           >
-            <BookMarked className="h-3.5 w-3.5" />
-            <span>
+            <BookMarked className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">
               {lang === 'es'
-                ? `Mis errores (${notebook.entries.length})`
-                : `Saved mistakes (${notebook.entries.length})`}
+                ? `Errores (${notebook.entries.length})`
+                : `Mistakes (${notebook.entries.length})`}
             </span>
           </button>
           <button
@@ -335,16 +338,19 @@ export function NotebookView({
             aria-selected={subTab === 'scanner'}
             aria-controls="caissa-notebook-view-panel-scanner"
             onClick={() => onSubTabChange('scanner')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium transition-colors duration-150"
+            className="inline-flex min-w-0 items-center justify-center gap-1.5 px-2 py-1.5 text-xs font-medium transition-colors duration-150 sm:px-3.5"
             style={{
               backgroundColor: subTab === 'scanner' ? 'var(--surface)' : 'transparent',
               color: subTab === 'scanner' ? 'var(--text)' : 'var(--text-muted)',
               borderRadius: 'var(--radius)',
             }}
           >
-            <Radar className="h-3.5 w-3.5" />
-            <span>
-              {lang === 'es' ? 'Escáner (15–25 partidas)' : 'Scanner (15–25 games)'}
+            <Radar className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">
+              <span className="sm:hidden">{lang === 'es' ? 'Escáner' : 'Scanner'}</span>
+              <span className="hidden sm:inline">
+                {lang === 'es' ? 'Escáner (15–25 partidas)' : 'Scanner (15–25 games)'}
+              </span>
             </span>
           </button>
         </div>
@@ -494,9 +500,44 @@ export function NotebookView({
               </div>
             </div>
 
+            {/* Mobile-only collapsible toggle for Phase & Pattern insights so mistake cards sit right below Drill CTA */}
+            {(notebook.entries.length > 0 || patternStats.length > 0) && (
+              <button
+                type="button"
+                aria-expanded={mobileInsightsOpen}
+                onClick={() => setMobileInsightsOpen((v) => !v)}
+                className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-xs font-medium transition-opacity hover:opacity-80 lg:hidden"
+                style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
+              >
+                <span className="flex items-center gap-2 truncate">
+                  <span>{lang === 'es' ? 'Fases y patrones recurrentes' : 'Phases & recurring patterns'}</span>
+                  {selectedTag && (
+                    <span
+                      className="px-1.5 py-0.5 text-[11px] font-semibold"
+                      style={{
+                        backgroundColor: 'var(--accent-soft)',
+                        color: 'var(--highlight)',
+                        borderRadius: 'var(--radius)',
+                      }}
+                    >
+                      {selectedTag}
+                    </span>
+                  )}
+                </span>
+                {mobileInsightsOpen ? (
+                  <ChevronUp className="h-4 w-4 shrink-0" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 shrink-0" />
+                )}
+              </button>
+            )}
+
             {/* Phase distribution (sentence-case heading U29, square-ended bars U30) */}
             {notebook.entries.length > 0 && (
-              <div className="space-y-3 p-4" style={{ borderColor: 'var(--border)' }}>
+              <div
+                className={`${mobileInsightsOpen ? 'block' : 'hidden'} space-y-3 p-4 lg:block`}
+                style={{ borderColor: 'var(--border)' }}
+              >
                 <h2 className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
                   {lang === 'es' ? 'Por fase' : 'By phase'}
                 </h2>
@@ -532,7 +573,10 @@ export function NotebookView({
 
             {/* Recurring pattern filters */}
             {patternStats.length > 0 && (
-              <div className="space-y-3 p-4" style={{ borderColor: 'var(--border)' }}>
+              <div
+                className={`${mobileInsightsOpen ? 'block' : 'hidden'} space-y-3 p-4 lg:block`}
+                style={{ borderColor: 'var(--border)' }}
+              >
                 <h2 className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
                   {t.notebook.patternsHeading}
                 </h2>
@@ -600,7 +644,7 @@ export function NotebookView({
                         ? 'Buscar por apertura, jugada o etiqueta…'
                         : 'Filter by opening, move, or tag…'
                     }
-                    className="w-full py-2 pr-3 pl-8 text-xs"
+                    className="w-full py-2 pr-3 pl-8 text-base sm:text-xs"
                     style={{
                       backgroundColor: 'var(--surface)',
                       color: 'var(--text)',
@@ -751,168 +795,243 @@ export function NotebookView({
                       return (
                         <article
                           key={entry.id}
-                          className="flex items-start gap-4 p-4"
+                          className="flex flex-col gap-3 p-3 sm:flex-row sm:items-start sm:gap-4 sm:p-4"
                           style={{
                             backgroundColor: 'var(--surface)',
                             border: '1px solid var(--border)',
                             borderRadius: 'var(--radius-lg)',
                           }}
                         >
-                          <MiniBoardPreview
-                            fen={entry.fenBefore}
-                            orientation={entry.side}
-                            size={96}
-                          />
+                          <div className="flex items-start gap-3 sm:contents">
+                            <MiniBoardPreview
+                              fen={entry.fenBefore}
+                              orientation={entry.side}
+                              className="h-20 w-20 sm:h-24 sm:w-24"
+                            />
 
-                          <div className="flex min-w-0 flex-1 flex-col justify-between gap-2.5">
-                            <div className="space-y-1.5">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <MoveQualityBadge
-                                  quality={entry.quality}
-                                  size="sm"
-                                  label={t.qualities[entry.quality].label}
-                                />
-                                <span className="font-mono-num text-sm font-semibold">
-                                  {moveLabel}
-                                </span>
-                                <span
-                                  className="font-mono-num text-xs"
-                                  style={{ color: 'var(--text-muted)' }}
-                                >
-                                  {t.notebook.betterLabel}{' '}
-                                  <strong style={{ color: 'var(--text)' }}>
-                                    {bestLabel}
-                                  </strong>
-                                </span>
-                                <span
-                                  className="font-mono-num text-xs"
-                                  style={{ color: 'var(--text-muted)' }}
-                                >
-                                  ({entry.evalBefore} → {entry.evalAfter})
-                                </span>
-                                {due ? (
+                            <div className="flex min-w-0 flex-1 flex-col justify-between gap-2.5">
+                              <div className="space-y-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                                  <MoveQualityBadge
+                                    quality={entry.quality}
+                                    size="sm"
+                                    label={t.qualities[entry.quality].label}
+                                  />
+                                  <span className="font-mono-num text-sm font-semibold">
+                                    {moveLabel}
+                                  </span>
                                   <span
-                                    className="px-1.5 py-0.5 text-[11px] font-medium"
+                                    className="font-mono-num text-xs"
+                                    style={{ color: 'var(--text-muted)' }}
+                                  >
+                                    {t.notebook.betterLabel}{' '}
+                                    <strong style={{ color: 'var(--text)' }}>
+                                      {bestLabel}
+                                    </strong>
+                                  </span>
+                                  <span
+                                    className="font-mono-num text-xs"
+                                    style={{ color: 'var(--text-muted)' }}
+                                  >
+                                    ({entry.evalBefore} → {entry.evalAfter})
+                                  </span>
+                                  {due ? (
+                                    <span
+                                      className="px-1.5 py-0.5 text-[11px] font-medium"
+                                      style={{
+                                        backgroundColor: 'var(--accent-soft)',
+                                        color: 'var(--highlight)',
+                                        borderRadius: 'var(--radius)',
+                                      }}
+                                    >
+                                      {t.notebook.dueBadge}
+                                    </span>
+                                  ) : (
+                                    <span
+                                      className="font-mono-num text-[11px]"
+                                      style={{ color: 'var(--text-muted)' }}
+                                    >
+                                      {t.notebook.solvedBadge(
+                                        entry.practiceSolved,
+                                        entry.practiceAttempts
+                                      )}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <p
+                                  className="text-xs leading-relaxed"
+                                  style={{ color: 'var(--text-secondary)' }}
+                                >
+                                  {entry.headline}
+                                </p>
+
+                                <div
+                                  className="flex flex-wrap items-center gap-1.5 text-[11px]"
+                                  style={{ color: 'var(--text-muted)' }}
+                                >
+                                  <span>{entry.opening || entry.gameTitle}</span>
+                                  <span>·</span>
+                                  <span>{t.phases[entry.phase]}</span>
+                                  {entry.tags.map((tag) => (
+                                    <span
+                                      key={tag}
+                                      className="px-1.5 py-0.5 text-[11px]"
+                                      style={{
+                                        backgroundColor: 'var(--surface-2)',
+                                        color: 'var(--text-secondary)',
+                                        borderRadius: 'var(--radius)',
+                                      }}
+                                    >
+                                      {tag}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+
+                              {/* Desktop inline actions (mobile uses full-width footer row below) */}
+                              <div className="hidden flex-wrap items-center justify-between gap-2 pt-0.5 sm:flex">
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => launchDrillSafely([entry])}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium transition-opacity duration-150 hover:opacity-80"
                                     style={{
-                                      backgroundColor: 'var(--accent-soft)',
-                                      color: 'var(--highlight)',
+                                      backgroundColor: 'var(--surface-2)',
+                                      color: 'var(--text)',
                                       borderRadius: 'var(--radius)',
                                     }}
                                   >
-                                    {t.notebook.dueBadge}
-                                  </span>
-                                ) : (
-                                  <span
-                                    className="font-mono-num text-[11px]"
-                                    style={{ color: 'var(--text-muted)' }}
-                                  >
-                                    {t.notebook.solvedBadge(
-                                      entry.practiceSolved,
-                                      entry.practiceAttempts
-                                    )}
-                                  </span>
-                                )}
-                              </div>
-
-                              <p
-                                className="text-xs leading-relaxed"
-                                style={{ color: 'var(--text-secondary)' }}
-                              >
-                                {entry.headline}
-                              </p>
-
-                              <div
-                                className="flex flex-wrap items-center gap-1.5 text-[11px]"
-                                style={{ color: 'var(--text-muted)' }}
-                              >
-                                <span>{entry.opening || entry.gameTitle}</span>
-                                <span>·</span>
-                                <span>{t.phases[entry.phase]}</span>
-                                {entry.tags.map((tag) => (
-                                  <span
-                                    key={tag}
-                                    className="px-1.5 py-0.5 text-[11px]"
+                                    <Play className="h-3 w-3" />
+                                    {t.notebook.practiceBtn}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenPositionInReview(entry)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium transition-opacity duration-150 hover:opacity-80"
                                     style={{
-                                      backgroundColor: 'var(--surface-2)',
                                       color: 'var(--text-secondary)',
                                       borderRadius: 'var(--radius)',
                                     }}
                                   >
-                                    {tag}
-                                  </span>
-                                ))}
+                                    <ArrowUpRight className="h-3 w-3" />
+                                    {lang === 'es' ? 'Analizar' : 'Analyze'}
+                                  </button>
+                                </div>
+
+                                {confirmDeleteId === entry.id ? (
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setConfirmDeleteId(null);
+                                        onDeleteEntry(entry.id);
+                                      }}
+                                      className="px-2 py-1 text-xs font-semibold transition-opacity duration-150 hover:opacity-90"
+                                      style={{
+                                        backgroundColor: 'var(--status-error-bg)',
+                                        color: 'var(--status-error-fg)',
+                                        borderRadius: 'var(--radius)',
+                                      }}
+                                    >
+                                      {lang === 'es' ? 'Borrar' : 'Delete'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteId(null)}
+                                      className="px-1.5 py-1 text-xs transition-opacity duration-150 hover:opacity-75"
+                                      style={{ color: 'var(--text-muted)' }}
+                                    >
+                                      {t.settingsModal.cancel}
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(entry.id)}
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded transition-opacity duration-150 hover:opacity-75"
+                                    style={{ color: 'var(--text-muted)' }}
+                                    title={t.notebook.deleteTitle}
+                                    aria-label={t.notebook.deleteTitle}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
                               </div>
                             </div>
+                          </div>
 
-                            {/* Secondary actions (one filled CTA stays in sidebar — U31) */}
-                            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                          {/* Mobile full-width action footer so Spanish labels never wrap the delete button */}
+                          <div
+                            className="flex items-center justify-between gap-2 pt-2.5 sm:hidden"
+                            style={{ borderTop: '1px solid var(--border)' }}
+                          >
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => launchDrillSafely([entry])}
+                                className="inline-flex min-h-8 items-center gap-1.5 px-3 py-1 text-xs font-medium transition-opacity duration-150 hover:opacity-80"
+                                style={{
+                                  backgroundColor: 'var(--surface-2)',
+                                  color: 'var(--text)',
+                                  borderRadius: 'var(--radius)',
+                                }}
+                              >
+                                <Play className="h-3 w-3" />
+                                {t.notebook.practiceBtn}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onOpenPositionInReview(entry)}
+                                className="inline-flex min-h-8 items-center gap-1 px-2.5 py-1 text-xs font-medium transition-opacity duration-150 hover:opacity-80"
+                                style={{
+                                  color: 'var(--text-secondary)',
+                                  borderRadius: 'var(--radius)',
+                                }}
+                              >
+                                <ArrowUpRight className="h-3 w-3" />
+                                {lang === 'es' ? 'Analizar' : 'Analyze'}
+                              </button>
+                            </div>
+
+                            {confirmDeleteId === entry.id ? (
                               <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => launchDrillSafely([entry])}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium transition-opacity duration-150 hover:opacity-80"
+                                  onClick={() => {
+                                    setConfirmDeleteId(null);
+                                    onDeleteEntry(entry.id);
+                                  }}
+                                  className="min-h-8 px-2.5 py-1 text-xs font-semibold transition-opacity duration-150 hover:opacity-90"
                                   style={{
-                                    backgroundColor: 'var(--surface-2)',
-                                    color: 'var(--text)',
+                                    backgroundColor: 'var(--status-error-bg)',
+                                    color: 'var(--status-error-fg)',
                                     borderRadius: 'var(--radius)',
                                   }}
                                 >
-                                  <Play className="h-3 w-3" />
-                                  {t.notebook.practiceBtn}
+                                  {lang === 'es' ? 'Borrar' : 'Delete'}
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => onOpenPositionInReview(entry)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium transition-opacity duration-150 hover:opacity-80"
-                                  style={{
-                                    color: 'var(--text-secondary)',
-                                    borderRadius: 'var(--radius)',
-                                  }}
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="min-h-8 px-2 py-1 text-xs transition-opacity duration-150 hover:opacity-75"
+                                  style={{ color: 'var(--text-muted)' }}
                                 >
-                                  <ArrowUpRight className="h-3 w-3" />
-                                  {lang === 'es' ? 'Analizar' : 'Analyze'}
+                                  {t.settingsModal.cancel}
                                 </button>
                               </div>
-
-                              {confirmDeleteId === entry.id ? (
-                                <div className="flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setConfirmDeleteId(null);
-                                      onDeleteEntry(entry.id);
-                                    }}
-                                    className="px-2 py-1 text-xs font-semibold transition-opacity duration-150 hover:opacity-90"
-                                    style={{
-                                      backgroundColor: 'var(--status-error-bg)',
-                                      color: 'var(--status-error-fg)',
-                                      borderRadius: 'var(--radius)',
-                                    }}
-                                  >
-                                    {lang === 'es' ? 'Borrar' : 'Delete'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteId(null)}
-                                    className="px-1.5 py-1 text-xs transition-opacity duration-150 hover:opacity-75"
-                                    style={{ color: 'var(--text-muted)' }}
-                                  >
-                                    {t.settingsModal.cancel}
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(entry.id)}
-                                  className="inline-flex h-7 w-7 items-center justify-center rounded transition-opacity duration-150 hover:opacity-75"
-                                  style={{ color: 'var(--text-muted)' }}
-                                  title={t.notebook.deleteTitle}
-                                  aria-label={t.notebook.deleteTitle}
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                            </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(entry.id)}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded transition-opacity duration-150 hover:opacity-75"
+                                style={{ color: 'var(--text-muted)' }}
+                                title={t.notebook.deleteTitle}
+                                aria-label={t.notebook.deleteTitle}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            )}
                           </div>
                         </article>
                       );
@@ -1050,7 +1169,7 @@ export function NotebookView({
                         ? 'Usuario de Chess.com (ej. Hikaru)'
                         : 'Chess.com username (e.g. Hikaru)'
                   }
-                  className="flex-1 px-3 py-2 text-xs"
+                  className="min-w-0 flex-1 px-3 py-2 text-base sm:text-xs"
                   style={{
                     backgroundColor: 'var(--surface-2)',
                     color: 'var(--text)',

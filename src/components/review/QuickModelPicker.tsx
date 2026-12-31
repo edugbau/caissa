@@ -44,7 +44,7 @@ export function QuickModelPicker({
 
   useEffect(() => {
     if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
@@ -52,10 +52,10 @@ export function QuickModelPicker({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
-    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [open]);
@@ -117,7 +117,7 @@ export function QuickModelPicker({
         aria-haspopup="menu"
         aria-expanded={open}
         title={t.review.quickModelTitle}
-        className="inline-flex max-w-[230px] cursor-pointer items-center gap-1.5 px-2 py-1 text-xs font-medium transition hover:opacity-85 disabled:cursor-default disabled:opacity-50"
+        className="inline-flex max-w-[155px] cursor-pointer items-center gap-1.5 px-2 py-1 text-xs font-medium transition hover:opacity-85 disabled:cursor-default disabled:opacity-50 sm:max-w-[230px]"
         style={{
           backgroundColor: open ? 'var(--surface-hover)' : 'transparent',
           color: 'var(--text-secondary)',
@@ -136,7 +136,7 @@ export function QuickModelPicker({
         <div
           role="menu"
           aria-label={t.review.quickModelTitle}
-          className="absolute bottom-full left-0 z-40 mb-2 w-68 max-w-[calc(100vw-32px)] overflow-hidden shadow-2xl"
+          className="fixed inset-x-3 bottom-3 z-50 max-h-[70dvh] overflow-hidden pb-[env(safe-area-inset-bottom)] shadow-2xl sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:z-40 sm:mb-2 sm:w-68 sm:max-w-[calc(100vw-32px)] sm:pb-0"
           style={{
             backgroundColor: 'var(--surface)',
             border: '1px solid var(--border-strong)',

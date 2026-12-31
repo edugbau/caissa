@@ -123,7 +123,7 @@ export function SettingsPopover({
 
   useEffect(() => {
     if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       const boundary = containerRef?.current ?? ref.current;
       if (boundary && !boundary.contains(e.target as Node)) {
         onClose();
@@ -137,10 +137,10 @@ export function SettingsPopover({
         trigger?.focus();
       }
     };
-    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [open, onClose, containerRef]);
@@ -156,7 +156,7 @@ export function SettingsPopover({
       ref={ref}
       role="dialog"
       aria-label={t.header.menuTitle}
-      className="absolute top-full right-0 z-50 mt-2 w-[330px] max-w-[calc(100vw-24px)] overflow-hidden shadow-2xl"
+      className="fixed inset-x-3 top-14 z-50 max-h-[calc(100dvh-72px)] overflow-hidden shadow-2xl sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-[330px] sm:max-w-[calc(100vw-24px)]"
       style={{
         backgroundColor: 'var(--surface)',
         border: '1px solid var(--border-strong)',
