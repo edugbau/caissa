@@ -21,6 +21,7 @@ import type {
   Score,
 } from './types/chess';
 import { computeSideAccuracy, formatScore, scoreToSideWinProb } from './engine/classification';
+import { fetchLatestGameForUser, type LatestGameResult } from './engine/latestGame';
 import { parseFenToGameData, parsePgnToGameData, SAMPLE_CLUB_GAME_PGN } from './engine/lichess';
 import {
   analyzeFullGameWithStockfish,
@@ -92,7 +93,13 @@ import {
   saveAnalysisPrefs,
   type AnalysisPreferences,
 } from './config/preferences';
+import {
+  loadWatchProfile,
+  saveWatchProfile,
+  type WatchProfile,
+} from './config/watchProfile';
 import { playChessSound } from './config/sounds';
+import { LatestGamePopover } from './components/header/LatestGamePopover';
 import {
   ChessBoardPanel,
   type BoardDrillView,
@@ -262,6 +269,15 @@ export function App() {
     useState<FullAnalysisProgress | null>(null);
   const fullAnalysisAbortRef = useRef<AbortController | null>(null);
 
+  const [watchProfile, setWatchProfile] = useState<WatchProfile>(() => loadWatchProfile());
+  const [latestLoading, setLatestLoading] = useState(false);
+  const [latestError, setLatestError] = useState<string | null>(null);
+  const [latestNotice, setLatestNotice] = useState<string | null>(null);
+  const [pendingAutoGame, setPendingAutoGame] = useState<LatestGameResult | null>(null);
+  const latestFetchAbortRef = useRef<AbortController | null>(null);
+  const lastSeenGameIdRef = useRef<string>(game.id);
+  const isIdleForAutoLoadRef = useRef<boolean>(true);
+
   // Live Stockfish lines tagged with the EXACT FEN they belong to (prevents stale arrows)
   const [liveAnalysis, setLiveAnalysis] = useState<{
     fen: string;
@@ -303,6 +319,7 @@ export function App() {
     return () => {
       clearWalkthroughTimers();
       drillAbortRef.current?.abort();
+      latestFetchAbortRef.current?.abort();
     };
   }, [clearWalkthroughTimers]);
 
@@ -901,60 +918,72 @@ export function App() {
     drillSession?.status === 'solving',
   ]);
 
+  const startFullAnalysisForGame = useCallback(
+    async (targetGame: GameData) => {
+      liveEngineAbortRef.current?.abort();
+      fullAnalysisAbortRef.current?.abort();
+      const controller = new AbortController();
+      fullAnalysisAbortRef.current = controller;
+      setFullAnalysisProgress({ completed: 0, total: targetGame.moves.length + 1, currentPly: 0 });
+
+      const mergeAnalyzedMoves = (prevMoves: AnalyzedMove[], incoming: AnalyzedMove[]) =>
+        prevMoves.map((existing, idx) => {
+          const next = incoming[idx];
+          if (!next || next.ply !== existing.ply) return existing;
+          const keepExistingTop =
+            existing.topLinesBefore.length > 0 &&
+            (existing.topLinesBefore[0]?.depth ?? 0) > (next.topLinesBefore[0]?.depth ?? 0);
+          const keepExistingRef =
+            existing.refutationLine &&
+            (!next.refutationLine || existing.refutationLine.depth > next.refutationLine.depth);
+          return {
+            ...next,
+            topLinesBefore: keepExistingTop ? existing.topLinesBefore : next.topLinesBefore,
+            bestMoveUci: keepExistingTop ? existing.bestMoveUci : next.bestMoveUci,
+            bestMoveSan: keepExistingTop ? existing.bestMoveSan : next.bestMoveSan,
+            refutationLine: keepExistingRef ? existing.refutationLine : next.refutationLine,
+          };
+        });
+
+      try {
+        const updatedMoves = await analyzeFullGameWithStockfish(targetGame, {
+          depth: Math.min(prefs.engineDepth, 13),
+          signal: controller.signal,
+          onProgress: (progress, partialMoves) => {
+            setFullAnalysisProgress(progress);
+            setGame((prev) =>
+              prev.id === targetGame.id
+                ? { ...prev, moves: mergeAnalyzedMoves(prev.moves, partialMoves) }
+                : prev
+            );
+          },
+        });
+        if (!controller.signal.aborted) {
+          setGame((prev) =>
+            prev.id === targetGame.id
+              ? { ...prev, moves: mergeAnalyzedMoves(prev.moves, updatedMoves) }
+              : prev
+          );
+        }
+      } catch (err) {
+        if (!(err instanceof DOMException && err.name === 'AbortError')) {
+          setCoachError(err instanceof Error ? err.message : t.errors.stockfishAnalysisError);
+        }
+      } finally {
+        if (fullAnalysisAbortRef.current === controller) fullAnalysisAbortRef.current = null;
+        setFullAnalysisProgress(null);
+      }
+    },
+    [prefs.engineDepth, t.errors.stockfishAnalysisError]
+  );
+
   const handleRunFullAnalysis = async () => {
     if (fullAnalysisProgress) {
       fullAnalysisAbortRef.current?.abort();
       setFullAnalysisProgress(null);
       return;
     }
-    liveEngineAbortRef.current?.abort();
-    const controller = new AbortController();
-    fullAnalysisAbortRef.current = controller;
-    setFullAnalysisProgress({ completed: 0, total: game.moves.length + 1, currentPly: 0 });
-
-    const mergeAnalyzedMoves = (prevMoves: AnalyzedMove[], incoming: AnalyzedMove[]) =>
-      prevMoves.map((existing, idx) => {
-        const next = incoming[idx];
-        if (!next || next.ply !== existing.ply) return existing;
-        const keepExistingTop =
-          existing.topLinesBefore.length > 0 &&
-          (existing.topLinesBefore[0]?.depth ?? 0) > (next.topLinesBefore[0]?.depth ?? 0);
-        const keepExistingRef =
-          existing.refutationLine &&
-          (!next.refutationLine || existing.refutationLine.depth > next.refutationLine.depth);
-        return {
-          ...next,
-          topLinesBefore: keepExistingTop ? existing.topLinesBefore : next.topLinesBefore,
-          bestMoveUci: keepExistingTop ? existing.bestMoveUci : next.bestMoveUci,
-          bestMoveSan: keepExistingTop ? existing.bestMoveSan : next.bestMoveSan,
-          refutationLine: keepExistingRef ? existing.refutationLine : next.refutationLine,
-        };
-      });
-
-    try {
-      const updatedMoves = await analyzeFullGameWithStockfish(game, {
-        depth: Math.min(prefs.engineDepth, 13),
-        signal: controller.signal,
-        onProgress: (progress, partialMoves) => {
-          setFullAnalysisProgress(progress);
-          setGame((prev) =>
-            prev.id === game.id ? { ...prev, moves: mergeAnalyzedMoves(prev.moves, partialMoves) } : prev
-          );
-        },
-      });
-      if (!controller.signal.aborted) {
-        setGame((prev) =>
-          prev.id === game.id ? { ...prev, moves: mergeAnalyzedMoves(prev.moves, updatedMoves) } : prev
-        );
-      }
-    } catch (err) {
-      if (!(err instanceof DOMException && err.name === 'AbortError')) {
-        setCoachError(err instanceof Error ? err.message : t.errors.stockfishAnalysisError);
-      }
-    } finally {
-      if (fullAnalysisAbortRef.current === controller) fullAnalysisAbortRef.current = null;
-      setFullAnalysisProgress(null);
-    }
+    await startFullAnalysisForGame(game);
   };
 
   const handleGameLoaded = (
@@ -975,11 +1004,116 @@ export function App() {
     setActiveWalkthrough(null);
     stopCoachStream();
     setCoachError(null);
+    lastSeenGameIdRef.current = newGame.id;
     setGame(newGame);
     setOrientation(preferredOrientation);
     setCurrentPly(newGame.moves.length > 0 ? 1 : 0);
     setActiveWorkspace('review');
   };
+
+  const handleUpdateWatchProfile = useCallback((next: WatchProfile) => {
+    setWatchProfile(next);
+    saveWatchProfile(next);
+    setLatestError(null);
+  }, []);
+
+  const loadFetchedLatestGame = useCallback(
+    (result: LatestGameResult, autoAnalyze: boolean) => {
+      setPendingAutoGame(null);
+      handleGameLoaded(result.game, result.userSide === 'b' ? 'black' : 'white');
+      setLatestNotice(
+        lang === 'es'
+          ? `Cargada: ${result.game.white.name} vs ${result.game.black.name}`
+          : `Loaded: ${result.game.white.name} vs ${result.game.black.name}`
+      );
+      if (autoAnalyze && result.game.moves.some((m) => m.evalAfter === null)) {
+        void startFullAnalysisForGame(result.game);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [lang, startFullAnalysisForGame]
+  );
+
+  const handleFetchLatestGame = useCallback(
+    async (profileOverride?: WatchProfile, options?: { silentAuto?: boolean }) => {
+      const targetProfile = profileOverride ?? watchProfile;
+      const cleanUser = targetProfile.username.trim();
+      if (!cleanUser) return;
+
+      const silentAuto = options?.silentAuto ?? false;
+      latestFetchAbortRef.current?.abort();
+      const controller = new AbortController();
+      latestFetchAbortRef.current = controller;
+
+      if (!silentAuto) {
+        setLatestLoading(true);
+        setLatestError(null);
+      }
+
+      try {
+        const result = await fetchLatestGameForUser(
+          targetProfile.platform,
+          cleanUser,
+          lang,
+          controller.signal
+        );
+        if (controller.signal.aborted) return;
+
+        if (silentAuto) {
+          if (result.gameId === lastSeenGameIdRef.current) return;
+          lastSeenGameIdRef.current = result.gameId;
+          if (isIdleForAutoLoadRef.current) {
+            loadFetchedLatestGame(result, true);
+          } else {
+            setPendingAutoGame(result);
+          }
+          return;
+        }
+
+        loadFetchedLatestGame(result, true);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (!silentAuto) {
+          setLatestError(err instanceof Error ? err.message : t.errors.coachError);
+        }
+      } finally {
+        if (latestFetchAbortRef.current === controller) latestFetchAbortRef.current = null;
+        if (!silentAuto) setLatestLoading(false);
+      }
+    },
+    [watchProfile, lang, loadFetchedLatestGame, t.errors.coachError]
+  );
+
+  // Keep idle status ref fresh for Auto-Watch polling
+  isIdleForAutoLoadRef.current =
+    !drillSession &&
+    coachStatus === 'idle' &&
+    !fullAnalysisProgress &&
+    !exploration &&
+    activeWorkspace === 'review';
+
+  // Gentle 25s post-game Auto-Watch polling (only while tab is visible)
+  useEffect(() => {
+    if (!watchProfile.autoWatch || !watchProfile.username.trim()) return;
+
+    const pollIfVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      void handleFetchLatestGame(watchProfile, { silentAuto: true });
+    };
+
+    const intervalId = window.setInterval(pollIfVisible, 25_000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        pollIfVisible();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [watchProfile, handleFetchLatestGame]);
 
   const handleOpenMistakeInReview = (entry: MistakeEntry) => {
     // If the mistake belongs to the currently loaded game, jump directly to its ply!
@@ -2098,8 +2232,29 @@ export function App() {
             )}
           </div>
 
-          {/* Right: Full analyze + AI Key + Settings Popover */}
+          {/* Right: Latest game + Full analyze + AI Key + Settings Popover */}
           <div className="flex shrink-0 items-center gap-2">
+            <LatestGamePopover
+              lang={lang}
+              profile={watchProfile}
+              loading={latestLoading}
+              error={latestError}
+              notice={latestNotice}
+              pendingGameTitle={
+                pendingAutoGame
+                  ? `${pendingAutoGame.game.white.name} vs ${pendingAutoGame.game.black.name}`
+                  : null
+              }
+              onUpdateProfile={handleUpdateWatchProfile}
+              onFetchLatest={(override) => void handleFetchLatestGame(override)}
+              onLoadPendingGame={() => {
+                if (pendingAutoGame) {
+                  loadFetchedLatestGame(pendingAutoGame, true);
+                }
+              }}
+              onClearNotice={() => setLatestNotice(null)}
+            />
+
             {activeWorkspace === 'review' && (
               <button
                 onClick={handleRunFullAnalysis}
@@ -2234,6 +2389,7 @@ export function App() {
             hoverAnnotation={hoverAnnotation}
             drillView={drillView}
             highlightStyle={prefs.highlightStyle}
+            notationStyle={prefs.notationStyle}
             showCoordinates={prefs.showCoordinates}
             showQualityBadges={prefs.showQualityBadges}
             orientation={orientation}
@@ -2256,6 +2412,7 @@ export function App() {
           {drillSession ? (
             <DrillPanel
               lang={lang}
+              notationStyle={prefs.notationStyle}
               entry={drillSession.queue[drillSession.index]}
               index={drillSession.index}
               total={drillSession.queue.length}
@@ -2336,6 +2493,9 @@ export function App() {
       {/* Full-width Notebook & Multi-Game Scanner workspace tab */}
       <NotebookView
         lang={lang}
+        notationStyle={prefs.notationStyle}
+        defaultScanPlatform={watchProfile.platform}
+        defaultScanUsername={watchProfile.username}
         visible={activeWorkspace === 'notebook'}
         subTab={notebookSubTab}
         onSubTabChange={setNotebookSubTab}

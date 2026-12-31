@@ -6,10 +6,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   buildCliInvocation,
+  buildCliPrompt,
   createLocalCliHandlers,
   parseAgyModelsOutput,
   type LocalCliId,
-} from '../server/localCliPlugin';
+} from '../../server/localCliPlugin';
 
 function createMockReq(
   method: string,
@@ -383,5 +384,38 @@ process.stdin.on('end', () => {
     await handlers.handleStatus(createMockReq('GET'), statusRes.res, () => {});
     const statusJson = JSON.parse((await statusRes.done).body);
     expect(statusJson.clis.agy.path).toBeUndefined();
+  });
+
+  it('builds safe non-interactive invocations for all 4 official CLIs', () => {
+    const prompt = buildCliPrompt([
+      { role: 'system', content: 'You are cAIssa.' },
+      { role: 'user', content: 'Explain 7...Nxe4' },
+    ]);
+    expect(prompt).toContain('You are cAIssa.');
+    expect(prompt).toContain('Explain 7...Nxe4');
+
+    const agy = buildCliInvocation('agy', '/home/user/.local/bin/agy', prompt, 'gemini-helium-low');
+    expect(agy.args).toEqual([
+      '--disable-slash-commands',
+      '--output-format',
+      'stream-json',
+      '--model',
+      'gemini-helium-low',
+      '-p',
+      prompt,
+    ]);
+    expect(agy.stdinText).toBeNull();
+
+    const claude = buildCliInvocation('claude', '/usr/bin/claude', prompt, 'sonnet');
+    expect(claude.args).toEqual(['-p', '--model', 'sonnet']);
+    expect(claude.stdinText).toBe(prompt);
+
+    const codex = buildCliInvocation('codex', '/usr/bin/codex', prompt, 'default');
+    expect(codex.args).toEqual(['exec', '--skip-git-repo-check', '-']);
+    expect(codex.stdinText).toBe(prompt);
+
+    const gemini = buildCliInvocation('gemini', '/usr/bin/gemini', prompt, 'gemini-2.5-flash');
+    expect(gemini.args).toEqual(['-p', prompt, '-m', 'gemini-2.5-flash']);
+    expect(gemini.stdinText).toBeNull();
   });
 });

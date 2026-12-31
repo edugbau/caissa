@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AIConfig } from '../src/types/chess';
+import type { AIConfig } from '../../src/types/chess';
 import {
   coachFollowUpStructured,
   fetchLocalCliStatus,
   streamCoachFollowUp,
   streamMoveExplanation,
   validateAIConfig,
-} from '../src/ai/aiCoach';
+} from '../../src/ai/aiCoach';
 import {
   API_PROVIDER_MODEL_CATALOG,
   buildModelFamilies,
@@ -15,8 +15,8 @@ import {
   getSupportedEfforts,
   LOCAL_CLI_MODEL_CATALOG,
   resolveModelForFamily,
-} from '../src/ai/modelCatalog';
-import { parsePgnToGameData, SAMPLE_CLUB_GAME_PGN } from '../src/engine/lichess';
+} from '../../src/ai/modelCatalog';
+import { parsePgnToGameData, SAMPLE_CLUB_GAME_PGN } from '../../src/engine/lichess';
 
 function makeSseResponse(chunks: string[], status = 200): Response {
   const encoder = new TextEncoder();

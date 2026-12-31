@@ -9,15 +9,15 @@ import {
   mistakeEntryFilename,
   renderMistakeMarkdown,
   renderPatternsSummaryMarkdown,
-} from '../server/notebookPlugin';
+} from '../../server/notebookPlugin';
 import {
   buildMistakeEntryFromMove,
   buildPlayerPatternMemory,
   computePatternStats,
   isMistakeDueForReview,
-} from '../src/notebook/notebookStore';
-import { parsePgnToGameData, SAMPLE_CLUB_GAME_PGN } from '../src/engine/lichess';
-import type { AnalyzedMove } from '../src/types/chess';
+} from '../../src/notebook/notebookStore';
+import { parsePgnToGameData, SAMPLE_CLUB_GAME_PGN } from '../../src/engine/lichess';
+import type { AnalyzedMove } from '../../src/types/chess';
 
 function createMockReq(
   method: string,

@@ -23,6 +23,7 @@ import {
   type ScanPlatform,
 } from '../../engine/batchScanner';
 import type { Maia3Status } from '../../engine/maia3';
+import { formatSan, type NotationStyle } from '../../engine/notation';
 import { MiniBoardPreview } from '../board/MiniBoardPreview';
 import { MoveQualityBadge } from '../board/MoveQualityBadge';
 import { TRANSLATIONS, type Language } from '../../config/i18n';
@@ -35,6 +36,9 @@ const PAGE_SIZE = 10;
 
 interface NotebookViewProps {
   lang: Language;
+  notationStyle?: NotationStyle;
+  defaultScanPlatform?: ScanPlatform;
+  defaultScanUsername?: string;
   visible: boolean;
   subTab: NotebookSubTab;
   onSubTabChange: (tab: NotebookSubTab) => void;
@@ -55,6 +59,9 @@ interface NotebookViewProps {
 
 export function NotebookView({
   lang,
+  notationStyle = 'san-en',
+  defaultScanPlatform,
+  defaultScanUsername,
   visible,
   subTab,
   onSubTabChange,
@@ -80,8 +87,8 @@ export function NotebookView({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Multi-game scanner state (preserved across Review <-> Notebook switches)
-  const [scanPlatform, setScanPlatform] = useState<ScanPlatform>('lichess');
-  const [scanUsername, setScanUsername] = useState('');
+  const [scanPlatform, setScanPlatform] = useState<ScanPlatform>(defaultScanPlatform ?? 'lichess');
+  const [scanUsername, setScanUsername] = useState(defaultScanUsername ?? '');
   const [scanCount, setScanCount] = useState<15 | 20 | 25>(15);
   const [scanUseMaia3, setScanUseMaia3] = useState<boolean>(maia3Enabled);
   const [scanRequestedMaia3, setScanRequestedMaia3] = useState<boolean>(false);
@@ -101,6 +108,13 @@ export function NotebookView({
   useEffect(() => {
     setScanUseMaia3(maia3Enabled);
   }, [maia3Enabled]);
+
+  useEffect(() => {
+    if (!scanUsername.trim() && defaultScanUsername?.trim()) {
+      setScanUsername(defaultScanUsername.trim());
+      if (defaultScanPlatform) setScanPlatform(defaultScanPlatform);
+    }
+  }, [defaultScanPlatform, defaultScanUsername]);
 
   useEffect(() => {
     setVisibleLimit(PAGE_SIZE);
@@ -694,7 +708,8 @@ export function NotebookView({
                   <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
                     {displayedEntries.map((entry) => {
                       const due = isMistakeDueForReview(entry);
-                      const moveLabel = `${entry.moveNumber}${entry.side === 'w' ? '.' : '...'}${entry.playedSan}`;
+                      const moveLabel = `${entry.moveNumber}${entry.side === 'w' ? '.' : '...'}${formatSan(entry.playedSan, notationStyle)}`;
+                      const bestLabel = formatSan(entry.bestMoveSan, notationStyle);
                       return (
                         <article
                           key={entry.id}
@@ -728,7 +743,7 @@ export function NotebookView({
                                 >
                                   {t.notebook.betterLabel}{' '}
                                   <strong style={{ color: 'var(--text)' }}>
-                                    {entry.bestMoveSan}
+                                    {bestLabel}
                                   </strong>
                                 </span>
                                 <span
@@ -1461,7 +1476,7 @@ export function NotebookView({
                               <span className="font-mono-num text-sm font-semibold">
                                 {m.entry.moveNumber}
                                 {m.entry.side === 'w' ? '.' : '...'}
-                                {m.entry.playedSan}
+                                {formatSan(m.entry.playedSan, notationStyle)}
                               </span>
                               <span
                                 className="font-mono-num text-xs"
@@ -1469,7 +1484,7 @@ export function NotebookView({
                               >
                                 →{' '}
                                 <strong style={{ color: 'var(--text)' }}>
-                                  {m.entry.bestMoveSan}
+                                  {formatSan(m.entry.bestMoveSan, notationStyle)}
                                 </strong>
                               </span>
                               <span

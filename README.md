@@ -7,7 +7,7 @@ Chess game review with local Stockfish 19 (WASM) and an AI coach connected to yo
 ![Stockfish 19 WASM](https://img.shields.io/badge/Engine-Stockfish_19_NNUE_(WASM)-1f5c3a?style=flat-square)
 ![WCAG 2.1 AA](https://img.shields.io/badge/Accessibility-WCAG_2.1_AA-2563a6?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178c6?style=flat-square)
-![Tests](https://img.shields.io/badge/Tests-65_Passing-166534?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-73_Passing-166534?style=flat-square)
 ![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-524f48?style=flat-square)
 
 <br />
@@ -44,12 +44,12 @@ You can also switch models or reasoning effort directly from the chat composer, 
 
 ## What you can do with it
 
-- Enter any **Lichess or Chess.com username** (no login needed) or paste any **PGN or FEN** from Chess.com, Lichess, or over-the-board games to run **2-pass local Stockfish 19 analysis with persistent IndexedDB eval caching**, offline **CC0 ECO opening book** detection, overall + **Opening / Middlegame / Endgame phase accuracy**, ACPL, clickable **critical moments**, a 1-click **AI Game Report**, live **clocks & time-trouble detection**, interactive advantage graph tooltips, **Copy FEN / Export annotated PGN**, and vector move quality badges (`Brilliant !!`, `Great !`, `Best ★`, `Excellent ✓`, `Good`, `Book`, `Inaccuracy ?!`, `Mistake ?`, `Miss ✕`, `Blunder ??`).
+- Enter any **Lichess or Chess.com username** (no login needed) or paste any **PGN or FEN** from Chess.com, Lichess, or over-the-board games — or use the 1-click **Latest** header control with optional **Post-Game Auto-Watch (25s)** to pull and auto-analyze your latest finished game as soon as it ends — with **2-pass local Stockfish 19 analysis**, persistent **IndexedDB eval caching**, offline **CC0 ECO opening book** detection, overall + **Opening / Middlegame / Endgame phase accuracy**, ACPL, clickable **critical moments**, a 1-click **AI Game Report**, live **clocks & time-trouble detection**, interactive advantage graph tooltips, **Copy FEN / Export annotated PGN**, and vector move quality badges (`Brilliant !!`, `Great !`, `Best ★`, `Excellent ✓`, `Good`, `Book`, `Inaccuracy ?!`, `Mistake ?`, `Miss ✕`, `Blunder ??`).
 - Drag any piece on the board (with an interactive 4-piece promotion picker on the 1st/8th rank) to test a "What if" move you considered during the game, or click **Retry** on any Mistake, Miss, or Blunder to immediately replay that position spoiler-free until you find a sound move verified by Stockfish. Stockfish evaluates your ideas immediately, and **Ask cAIssa** explains whether they hold up or how the opponent refutes them.
 - Save blunders and mistakes to your local **Mistake Notebook** (`~/.caissa/notebook/`, stored as plain Markdown with YAML frontmatter plus an auto-updated `patterns.md`, isolated from personal vaults), or use the built-in **Multi-Game Scanner** to batch-scan your last **15–25 Lichess or Chess.com games** in parallel (with IndexedDB caching) and automatically surface recurring phase weaknesses, opening leaks, and clock habits. cAIssa summarizes your recurring mistake patterns back to the coach and runs spoiler-free **Board Drills** with spaced intervals (`1d → 3d → 7d → 14d`) that accept both the #1 engine move and sound alternatives verified by Stockfish.
 - Opt into the **Human ELO Lens (Maia-3)** in settings (`maia3-5m.fp16.onnx`, lazy-downloaded ~11 MB and cached locally via strict-CSP SIMD WASM) to see what percentage of players at your ELO find the best move vs. engine-only subtleties and practical human alternatives — surfaced both in the review header/Facts tab and directly inside the AI Coach context.
 - Use the Lichess-style live analysis header to toggle Stockfish on or off, expand or collapse MultiPV lines (`1–5`), hover any line to preview its arrow, and tune arrow count (`0–5`), line count (`1–5`), and search depth (`d10–d20`).
-- Customize readability and visuals from the settings popover: switch between English and Spanish (auto-detected from your browser locale, defaulting to English), pick your target square highlight style (`Soft tint`, `Ring`, or `Corners`), scale Coach text (`Normal`, `Large`, `Extra`), choose between `Editorial` serif and `Clean Sans` reading fonts, and toggle reduced animations.
+- Customize readability and visuals from the settings popover: switch between English and Spanish (auto-detected from your browser locale, defaulting to English), choose global chess notation (**`KQRBN`**, Spanish **`RDTAC`**, or **Figurines `♔♕♖♗♘`**) across PV lines, move lists, Coach prose, Drills, and Notebook cards, pick your target square highlight style (`Soft tint`, `Ring`, or `Corners`), scale Coach text (`Normal`, `Large`, `Extra`), choose between `Editorial` serif and `Clean Sans` reading fonts, and toggle reduced animations.
 
 ## Themes
 
@@ -120,7 +120,7 @@ Click **Copy prompt** on any move. cAIssa finishes Stockfish analysis on that po
 
 ```bash
 npm run typecheck   # TypeScript strict check across src/, server/, and tests/
-npm test            # 65 Vitest tests (Maia-3 codec & human ELO lens, multi-game Stockfish pool & batch scanner, 2-pass engine & IndexedDB cache, CC0 ECO opening book, Chess.com/FEN/PGN export, clocks & game summary, streaming JSON coach & tool loop, EN/ES notation hover, knight arrows, local notebook & security guards, mocked providers, mock CLIs, WCAG 2.1 AA)
+npm test            # 73 Vitest tests (global notation & figurine hover, latest-game & watch profile, Maia-3 codec & human ELO lens, multi-game Stockfish pool & batch scanner, 2-pass engine & IndexedDB cache, CC0 ECO opening book, Chess.com/FEN/PGN export, clocks & game summary, streaming JSON coach & tool loop, EN/ES notation hover, knight arrows, local notebook & security guards, mocked providers, mock CLIs, WCAG 2.1 AA)
 npm run build       # Production Vite bundle
 ```
 
