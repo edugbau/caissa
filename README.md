@@ -7,7 +7,7 @@ Chess game review with local Stockfish 19 (WASM) and an AI coach connected to yo
 ![Stockfish 19 WASM](https://img.shields.io/badge/Engine-Stockfish_19_NNUE_(WASM)-1f5c3a?style=flat-square)
 ![WCAG 2.1 AA](https://img.shields.io/badge/Accessibility-WCAG_2.1_AA-2563a6?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178c6?style=flat-square)
-![Tests](https://img.shields.io/badge/Tests-45_Passing-166534?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-46_Passing-166534?style=flat-square)
 ![License: MIT](https://img.shields.io/badge/License-MIT-524f48?style=flat-square)
 
 <br />
@@ -24,10 +24,20 @@ cAIssa separates calculation from explanation. Stockfish 19 runs locally in your
 
 ## Interactive coaching in action
 
-When you click **Explain**, cAIssa streams the structured coaching card live as tokens arrive (using `--output-format stream-json` for `agy` and SSE for API providers) with a smooth 60 fps character reveal. Clicking **Step 1**, **Step 2**, **Step 3**, or **Better plan** plays each sequence right on the board (`480 ms` per ply) with rounded L-shaped knight arrows, theme-harmonized straight arrows, target square highlights, and live Stockfish updates. The fixed-height top bar highlights each move as it plays so the board never shifts vertically, and lets you click any ply or step through with `←` / `→` and `Esc`.
+### Live streaming Coach, notation hover, and animated board steps
+
+Click **Explain** and cAIssa streams the structured coaching card live as tokens arrive (`--output-format stream-json` for `agy` and SSE for API providers) with a smooth 60 fps character reveal. Hovering any move (`Bxf7+`, `8.Bxb4`) or square (`f7`, `b4`) inside the explanation pulses that square on the board — and draws a preview arrow whenever the move is legal in the visible position. Clicking **Step 1**, **Step 2**, **Step 3**, or **Better plan** animates the sequence move by move (`480 ms` per ply) with rounded L-shaped knight arrows, theme-harmonized straight arrows, target square highlights, and live Stockfish updates while keeping the board fixed vertically.
 
 <p align="center">
-  <img src="docs/assets/demo-end-to-end.gif" alt="Real cAIssa end-to-end walkthrough: clicking Step 1, Step 2, Step 3, and Better Plan updates the board, arrows, highlights, and Stockfish lines live" width="100%" />
+  <img src="docs/assets/demo-end-to-end.gif" alt="Real cAIssa recording: live streaming AI Coach explanation, hover preview arrow and pulsing square, and multi-step board animation" width="100%" />
+</p>
+
+### Move-by-move game review & live Stockfish 19 analysis
+
+Step through any Lichess game or PGN with keyboard arrows or the move list to watch the evaluation bar, advantage graph, vector move quality badges (`Brilliant !!`, `Great !`, `Best ★`, `Mistake ?`, `Blunder ??`), Stockfish 19 MultiPV lines, and rounded knight L-arrows update live in sync.
+
+<p align="center">
+  <img src="docs/assets/demo-game-review.gif" alt="Real cAIssa recording: stepping through moves in the Italian Game with live Stockfish 19 MultiPV, move quality badges, and evaluation graph" width="100%" />
 </p>
 
 You can also switch models or reasoning effort directly from the chat composer, save mistakes to your local notebook, or ask follow-up questions about any move. If Stockfish hasn't evaluated the move you ask about, the coach runs Stockfish on it via `evaluate_moves` before answering.
@@ -107,7 +117,7 @@ Click **Copy prompt** on any move. cAIssa finishes Stockfish analysis on that po
 
 ```bash
 npm run typecheck   # TypeScript strict check across src/, server/, and tests/
-npm test            # 45 Vitest tests (engine, streaming JSON coach & tool loop, knight arrows, local notebook, mocked providers, mock CLIs, WCAG 2.1 AA)
+npm test            # 46 Vitest tests (engine, streaming JSON coach & tool loop, notation hover, knight arrows, local notebook, mocked providers, mock CLIs, WCAG 2.1 AA)
 npm run build       # Production Vite bundle
 ```
 
