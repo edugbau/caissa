@@ -16,6 +16,14 @@ import {
 } from '../src/engine/lichess';
 import { mapChessComGamesToSummaries, parseChessComOpeningName } from '../src/engine/chesscom';
 import {
+  clearEvalCacheMemory,
+  getCachedEngineLines,
+  normalizeFenForCache,
+  setCachedEngineLines,
+} from '../src/engine/evalCache';
+import { analyzeFullGameWithStockfish } from '../src/engine/gameAnalyzer';
+import { detectOpeningFromMoves } from '../src/engine/openingBook';
+import {
   computeGameSummary,
   computeTimeSpentForMove,
   formatClockCompact,
@@ -447,5 +455,130 @@ describe('v0.2 Quick Wins: Chess.com, FEN/PGN export, clocks, and Game Summary',
     expect(summary.phaseAccuracy.opening.w).toBeGreaterThan(90);
     expect(summary.blackAcpl).toBeGreaterThan(100);
     expect(summary.criticalMoments.some((m) => m.san === 'f6')).toBe(true);
+  });
+
+  it('detects openings and exact bookPlies offline via the local CC0 ECO book', () => {
+    const italian = detectOpeningFromMoves([
+      'e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'c3', 'Nf6', 'd4', 'exd4', 'cxd4', 'Bb4+', 'Bd2', 'Nxe4',
+    ]);
+    expect(italian).toEqual({
+      eco: 'C54',
+      name: 'Italian Game: Classical Variation',
+      bookPlies: 13,
+    });
+
+    const najdorf = detectOpeningFromMoves([
+      'e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6', 'h3',
+    ]);
+    expect(najdorf).toEqual({
+      eco: 'B90',
+      name: 'Sicilian Defense: Najdorf Variation',
+      bookPlies: 10,
+    });
+
+    // PGN without [Opening] header gets auto-classified cleanly
+    const barePgn = parsePgnToGameData('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 *', 'pgn');
+    expect(barePgn.opening?.eco).toBe('D30');
+    expect(barePgn.opening?.name).toContain("Queen's Gambit");
+
+    // Non-standard FEN never falsely matches opening book
+    expect(
+      detectOpeningFromMoves(['e4'], '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1')
+    ).toBeNull();
+  });
+
+  it('caches Stockfish lines by normalized FEN and never downgrades deeper entries', async () => {
+    clearEvalCacheMemory();
+    const fenA = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const fenTransposed = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 4 12';
+    expect(normalizeFenForCache(fenA)).toBe(normalizeFenForCache(fenTransposed));
+
+    await setCachedEngineLines(fenA, 12, 2, [
+      { multipv: 1, depth: 12, score: { type: 'cp', value: 22 }, pvUci: ['e7e5'], pvSan: ['e5'] },
+      { multipv: 2, depth: 12, score: { type: 'cp', value: 28 }, pvUci: ['c7c5'], pvSan: ['c5'] },
+    ]);
+
+    // Satisfies shallower/narrower request via transposition FEN
+    const hit1 = await getCachedEngineLines(fenTransposed, 10, 1);
+    expect(hit1).toHaveLength(1);
+    expect(hit1?.[0].pvSan[0]).toBe('e5');
+
+    // Deeper request misses
+    const missDeeper = await getCachedEngineLines(fenA, 16, 1);
+    expect(missDeeper).toBeNull();
+
+    // Wider MultiPV misses
+    const missWider = await getCachedEngineLines(fenA, 10, 3);
+    expect(missWider).toBeNull();
+
+    // Shallower write must not downgrade cached depth 12 / multipv 2
+    await setCachedEngineLines(fenA, 8, 1, [
+      { multipv: 1, depth: 8, score: { type: 'cp', value: 99 }, pvUci: ['a7a6'], pvSan: ['a6'] },
+    ]);
+    const stillDeep = await getCachedEngineLines(fenA, 12, 2);
+    expect(stillDeep).toHaveLength(2);
+    expect(stillDeep?.[0].pvSan[0]).toBe('e5');
+  });
+
+  it('runs 2-pass Stockfish analysis (fast sweep + deep critical refine) and caches second run', async () => {
+    clearEvalCacheMemory();
+    const pgn = '1. e4 e5 2. Nf3 f6 3. Nxe5 fxe5 *';
+    const game = parsePgnToGameData(pgn, 'pgn');
+
+    const calls: Array<{ depth: number; multipv: number; fen: string }> = [];
+    // Simulate a big blunder on 2...f6 (ply 4, position index 4 jumps from +25cp to +360cp)
+    const evalByFen = new Map<string, number>([
+      [game.initialFen, 20],
+      [game.moves[0].fenAfter, 20],
+      [game.moves[1].fenAfter, 20],
+      [game.moves[2].fenAfter, 25],
+      [game.moves[3].fenAfter, 360], // 2...f6 blunder!
+      [game.moves[4].fenAfter, 370],
+      [game.moves[5].fenAfter, 420],
+    ]);
+
+    const fakeEngine = {
+      async analyzePosition(fen: string, opts?: { depth?: number; multipv?: number }) {
+        const depth = opts?.depth ?? 10;
+        const multipv = opts?.multipv ?? 1;
+        calls.push({ depth, multipv, fen });
+        const cp = evalByFen.get(fen) ?? 0;
+        const lines = [
+          { multipv: 1, depth, score: { type: 'cp' as const, value: cp }, pvUci: ['b8c6'], pvSan: ['Nc6'] },
+        ];
+        if (multipv >= 2) {
+          lines.push({
+            multipv: 2,
+            depth,
+            score: { type: 'cp' as const, value: cp + 50 },
+            pvUci: ['g8f6'],
+            pvSan: ['Nf6'],
+          });
+        }
+        return lines;
+      },
+    };
+
+    const analyzed = await analyzeFullGameWithStockfish(game, {
+      depth: 12,
+      engine: fakeEngine,
+    });
+
+    // Pass 1 swept all 7 positions at depth 10, multipv 1
+    const pass1Calls = calls.filter((c) => c.depth === 10 && c.multipv === 1);
+    expect(pass1Calls).toHaveLength(7);
+
+    // Pass 2 refined critical positions (such as 2...f6) at depth 12, multipv 2
+    const pass2DeepMultiPv = calls.filter((c) => c.depth === 12 && c.multipv === 2);
+    expect(pass2DeepMultiPv.length).toBeGreaterThanOrEqual(1);
+    expect(analyzed[3].quality).toBe('blunder');
+
+    // Second run on the exact same game hits evalCache with 0 engine calls!
+    const callsBeforeSecondRun = calls.length;
+    await analyzeFullGameWithStockfish(game, {
+      depth: 12,
+      engine: fakeEngine,
+    });
+    expect(calls.length).toBe(callsBeforeSecondRun);
   });
 });

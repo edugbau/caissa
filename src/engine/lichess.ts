@@ -8,6 +8,7 @@ import type {
 import { TRANSLATIONS, type Language } from '../config/i18n';
 import { classifyMove } from './classification';
 import { detectLikelySacrifice } from './boardFacts';
+import { detectOpeningFromMoves } from './openingBook';
 import { uciPvToSan } from './stockfish';
 
 interface LichessAnalysisEntry {
@@ -104,7 +105,8 @@ export function lichessJsonToGameData(data: LichessApiGame): GameData {
   const sanList = (data.moves ?? '').trim().split(/\s+/).filter(Boolean);
   const analysis = data.analysis ?? [];
   const clocks = data.clocks ?? [];
-  const openingPly = data.opening?.ply ?? 0;
+  const localBook = detectOpeningFromMoves(sanList, initialFen);
+  const openingPly = Math.max(data.opening?.ply ?? 0, localBook?.bookPlies ?? 0);
 
   const moves: AnalyzedMove[] = [];
 
@@ -224,7 +226,9 @@ export function lichessJsonToGameData(data: LichessApiGame): GameData {
     result,
     opening: data.opening?.name
       ? { eco: data.opening.eco, name: data.opening.name }
-      : undefined,
+      : localBook
+        ? { eco: localBook.eco, name: localBook.name }
+        : undefined,
     speed: data.speed,
     createdAt: data.createdAt,
     pgn: data.pgn ?? chess.pgn(),
@@ -484,6 +488,11 @@ export function parsePgnToGameData(
   }
 
   const hasAnyEval = evals.some((e) => e !== null);
+  const localBook = detectOpeningFromMoves(
+    history.map((h) => h.san),
+    initialFen
+  );
+  const bookPlies = localBook?.bookPlies ?? 0;
   const replay2 = new Chess(initialFen);
   const moves: AnalyzedMove[] = [];
 
@@ -511,7 +520,7 @@ export function parsePgnToGameData(
         uci,
         evalBefore,
         evalAfter,
-        isBook: i < 6,
+        isBook: bookPlies > 0 && i < bookPlies,
         isSacrifice: detectLikelySacrifice(fenBefore, uci, moveObj.color),
         isCheckmate,
       });
@@ -572,10 +581,12 @@ export function parsePgnToGameData(
     },
     result: headers.Result || '*',
     opening: headers.Opening
-      ? { eco: headers.ECO, name: headers.Opening }
-      : headers.ECO
-        ? { eco: headers.ECO, name: headers.ECO }
-        : undefined,
+      ? { eco: headers.ECO || localBook?.eco, name: headers.Opening }
+      : localBook
+        ? { eco: localBook.eco, name: localBook.name }
+        : headers.ECO
+          ? { eco: headers.ECO, name: headers.ECO }
+          : undefined,
     pgn: pgnText.trim(),
     initialFen,
     moves,
