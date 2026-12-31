@@ -1,6 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { ChevronRight, KeyRound } from 'lucide-react';
 import type { AnalysisPreferences } from '../../config/preferences';
+import { playChessSound } from '../../config/sounds';
 import type { Maia3Status } from '../../engine/maia3';
 import { THEME_ORDER, THEMES, type ThemeId } from '../../config/themes';
 import { TRANSLATIONS, type Language } from '../../config/i18n';
@@ -535,7 +536,10 @@ export function SettingsPopover({
           <ToggleRow
             label={t.popover.soundsToggle}
             checked={prefs.soundEnabled}
-            onChange={(soundEnabled) => update({ soundEnabled })}
+            onChange={(soundEnabled) => {
+              update({ soundEnabled });
+              if (soundEnabled) playChessSound('move');
+            }}
           />
           <div className="flex items-center justify-between gap-2 pt-1.5">
             <span className="text-sm">{t.popover.highlightStyleLabel}</span>
