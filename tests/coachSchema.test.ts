@@ -5,6 +5,7 @@ import {
   extractJsonObject,
   formatVerifiedLinesForPrompt,
   parseCoachOutput,
+  parsePartialCoachOutput,
   resolveStepBoardState,
   resolveStepSequence,
 } from '../src/ai/coachSchema';
@@ -160,5 +161,42 @@ describe('Structured JSON Coach schema & parser', () => {
     expect(shapes[0]).toEqual({ orig: 'f7', brush: 'red' });
     expect(shapes[1].orig).toBe('b3');
     expect(shapes[1].dest).toBe('f7');
+  });
+
+  it('progressively parses partial streaming JSON without flashing raw JSON or tool calls', () => {
+    const move = getEnrichedSampleMove();
+    const bundle = buildVerifiedLineBundle(move);
+
+    // 1. Mid-headline streaming
+    const p1 = parsePartialCoachOutput('{"headline":"Nxe4 walks into Bxf7', bundle);
+    expect(p1.kind).toBe('partial');
+    if (p1.kind === 'partial') {
+      expect(p1.data.headline).toBe('Nxe4 walks into Bxf7');
+      expect(p1.data.activeField).toBe('headline');
+    }
+
+    // 2. Completed tags + first completed step while step 2 is still streaming
+    const p2 = parsePartialCoachOutput(
+      '{"headline":"Nxe4 drops f7","tags":["Weak f7","Fork"],"steps":[{"lineId":"L_REF","fromPly":0,"toPly":1,"caption":"Trades on b4."},{"lineId":"L_REF","fromPly":2',
+      bundle
+    );
+    expect(p2.kind).toBe('partial');
+    if (p2.kind === 'partial') {
+      expect(p2.data.tags).toEqual(['Weak f7', 'Fork']);
+      expect(p2.data.steps).toHaveLength(1);
+      expect(p2.data.steps[0].caption).toBe('Trades on b4.');
+    }
+
+    // 3. Mid-reply streaming on follow-ups
+    const p3 = parsePartialCoachOutput('```json\n{"reply":"7...d6 loses to 8.Bxb4', bundle);
+    expect(p3.kind).toBe('partial');
+    if (p3.kind === 'partial') {
+      expect(p3.data.reply).toBe('7...d6 loses to 8.Bxb4');
+      expect(p3.data.activeField).toBe('reply');
+    }
+
+    // 4. Tool call JSON detected immediately as tool_pending
+    const p4 = parsePartialCoachOutput('{"tool":"evaluate_moves","from":"before"', bundle);
+    expect(p4.kind).toBe('tool_pending');
   });
 });

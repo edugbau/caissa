@@ -1,3 +1,6 @@
+export type TextScaleOption = 'normal' | 'large' | 'xlarge';
+export type CoachFontOption = 'editorial' | 'sans';
+
 export interface AnalysisPreferences {
   engineEnabled: boolean;
   /** Number of MultiPV lines Stockfish calculates (1..5) */
@@ -9,9 +12,20 @@ export interface AnalysisPreferences {
   showCoordinates: boolean;
   showQualityBadges: boolean;
   soundEnabled: boolean;
+  /** Accessibility reading scale for Coach & chat text */
+  textScale: TextScaleOption;
+  /** Coach reading font: theme editorial serif vs clean sans-serif */
+  coachFont: CoachFontOption;
+  /** Disable step playback animations & pulsing indicators */
+  reduceMotion: boolean;
 }
 
 const PREFS_STORAGE_KEY = 'caissa:analysis-prefs:v1';
+
+function detectSystemReduceMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 
 export const DEFAULT_ANALYSIS_PREFS: AnalysisPreferences = {
   engineEnabled: true,
@@ -21,6 +35,9 @@ export const DEFAULT_ANALYSIS_PREFS: AnalysisPreferences = {
   showCoordinates: true,
   showQualityBadges: true,
   soundEnabled: true,
+  textScale: 'normal',
+  coachFont: 'editorial',
+  reduceMotion: false,
 };
 
 function clampInt(val: unknown, min: number, max: number, fallback: number): number {
@@ -29,10 +46,14 @@ function clampInt(val: unknown, min: number, max: number, fallback: number): num
 }
 
 export function loadAnalysisPrefs(): AnalysisPreferences {
+  const sysReduceMotion = detectSystemReduceMotion();
   try {
     const raw = localStorage.getItem(PREFS_STORAGE_KEY);
-    if (!raw) return DEFAULT_ANALYSIS_PREFS;
+    if (!raw) return { ...DEFAULT_ANALYSIS_PREFS, reduceMotion: sysReduceMotion };
     const parsed = JSON.parse(raw) as Partial<AnalysisPreferences>;
+    const textScale: TextScaleOption =
+      parsed.textScale === 'large' || parsed.textScale === 'xlarge' ? parsed.textScale : 'normal';
+    const coachFont: CoachFontOption = parsed.coachFont === 'sans' ? 'sans' : 'editorial';
     return {
       engineEnabled:
         typeof parsed.engineEnabled === 'boolean'
@@ -53,9 +74,13 @@ export function loadAnalysisPrefs(): AnalysisPreferences {
         typeof parsed.soundEnabled === 'boolean'
           ? parsed.soundEnabled
           : DEFAULT_ANALYSIS_PREFS.soundEnabled,
+      textScale,
+      coachFont,
+      reduceMotion:
+        typeof parsed.reduceMotion === 'boolean' ? parsed.reduceMotion : sysReduceMotion,
     };
   } catch {
-    return DEFAULT_ANALYSIS_PREFS;
+    return { ...DEFAULT_ANALYSIS_PREFS, reduceMotion: sysReduceMotion };
   }
 }
 
@@ -65,4 +90,17 @@ export function saveAnalysisPrefs(prefs: AnalysisPreferences): void {
   } catch {
     // ignore
   }
+}
+
+export function applyReadingPrefsToDocument(prefs: AnalysisPreferences): void {
+  if (typeof document === 'undefined') return;
+  const scaleMap: Record<TextScaleOption, string> = {
+    normal: '1',
+    large: '1.12',
+    xlarge: '1.24',
+  };
+  const root = document.documentElement;
+  root.style.setProperty('--coach-scale', scaleMap[prefs.textScale]);
+  root.dataset.coachFont = prefs.coachFont;
+  root.dataset.reduceMotion = prefs.reduceMotion ? 'true' : 'false';
 }

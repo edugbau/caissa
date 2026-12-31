@@ -177,6 +177,46 @@ textarea:focus-visible {
   font-family: var(--font-coach);
 }
 
+[data-coach-font="sans"] .font-coach {
+  font-family: var(--font-sans);
+}
+
+/* Scalable reading typography for Coach & chat accessibility (Normal / Large / Extra) */
+.caissa-coach-text {
+  font-size: calc(1rem * var(--coach-scale, 1));
+  line-height: 1.65;
+}
+
+.caissa-coach-headline {
+  font-size: calc(1.18rem * var(--coach-scale, 1));
+  line-height: 1.35;
+}
+
+.caissa-coach-step {
+  font-size: calc(0.95rem * var(--coach-scale, 1));
+  line-height: 1.55;
+}
+
+@keyframes caissa-caret-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+.caissa-stream-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 3px;
+  vertical-align: -0.15em;
+  background-color: var(--highlight);
+  animation: caissa-caret-blink 0.9s infinite;
+}
+
+[data-reduce-motion="true"] .caissa-stream-caret,
+[data-reduce-motion="true"] .animate-pulse {
+  animation: none;
+}
+
 .font-mono-num {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;

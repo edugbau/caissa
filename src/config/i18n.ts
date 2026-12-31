@@ -86,6 +86,12 @@ export interface TranslationDict {
     badgesToggle: string;
     coordinatesToggle: string;
     soundsToggle: string;
+    readingSection: string;
+    textSizeLabel: string;
+    textSizeOptions: Record<'normal' | 'large' | 'xlarge', string>;
+    fontLabel: string;
+    fontOptions: Record<'editorial' | 'sans', string>;
+    reduceMotionToggle: string;
     openAiSettings: string;
   };
   board: {
@@ -156,6 +162,11 @@ export interface TranslationDict {
     stepPrevTitle: string;
     stepNextTitle: string;
     replayStepTitle: string;
+    clearChatTitle: string;
+    quickModelTitle: string;
+    quickModelAllSettings: string;
+    thinkingStockfish: string;
+    thinkingWriting: string;
   };
   notebook: {
     title: string;
@@ -285,6 +296,12 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       badgesToggle: 'Move quality badges',
       coordinatesToggle: 'Coordinates',
       soundsToggle: 'Move sounds',
+      readingSection: 'Reading & Accessibility',
+      textSizeLabel: 'Text size',
+      textSizeOptions: { normal: 'Normal', large: 'Large', xlarge: 'Extra' },
+      fontLabel: 'Coach font',
+      fontOptions: { editorial: 'Editorial', sans: 'Clean Sans' },
+      reduceMotionToggle: 'Reduce animations',
       openAiSettings: 'AI Provider & API Key…',
     },
     board: {
@@ -361,6 +378,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       stepPrevTitle: 'Previous step (←)',
       stepNextTitle: 'Next step (→)',
       replayStepTitle: 'Replay sequence',
+      clearChatTitle: 'Clear chat for this move',
+      quickModelTitle: 'Switch AI model or effort',
+      quickModelAllSettings: 'Provider & API Key settings…',
+      thinkingStockfish: 'Analyzing lines with Stockfish 19…',
+      thinkingWriting: 'Drafting coaching explanation…',
     },
     notebook: {
       title: 'Mistake Notebook',
@@ -536,6 +558,12 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       badgesToggle: 'Insignias de jugada',
       coordinatesToggle: 'Coordenadas',
       soundsToggle: 'Sonidos',
+      readingSection: 'Lectura y accesibilidad',
+      textSizeLabel: 'Tamaño de texto',
+      textSizeOptions: { normal: 'Normal', large: 'Grande', xlarge: 'Extra' },
+      fontLabel: 'Fuente del Coach',
+      fontOptions: { editorial: 'Editorial', sans: 'Sans limpia' },
+      reduceMotionToggle: 'Reducir animaciones',
       openAiSettings: 'Proveedor IA y API Key…',
     },
     board: {
@@ -612,6 +640,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       stepPrevTitle: 'Paso anterior (←)',
       stepNextTitle: 'Paso siguiente (→)',
       replayStepTitle: 'Repetir secuencia',
+      clearChatTitle: 'Limpiar conversación de esta jugada',
+      quickModelTitle: 'Cambiar modelo o esfuerzo de IA',
+      quickModelAllSettings: 'Ajustes de proveedor y API Key…',
+      thinkingStockfish: 'Calculando líneas con Stockfish 19…',
+      thinkingWriting: 'Preparando explicación…',
     },
     notebook: {
       title: 'Cuaderno de errores',

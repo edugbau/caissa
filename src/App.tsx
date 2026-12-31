@@ -66,6 +66,7 @@ import {
   type ThemeId,
 } from './config/themes';
 import {
+  applyReadingPrefsToDocument,
   loadAnalysisPrefs,
   saveAnalysisPrefs,
   type AnalysisPreferences,
@@ -143,7 +144,11 @@ export function App() {
     return initialTheme;
   });
 
-  const [prefs, setPrefs] = useState<AnalysisPreferences>(() => loadAnalysisPrefs());
+  const [prefs, setPrefs] = useState<AnalysisPreferences>(() => {
+    const initialPrefs = loadAnalysisPrefs();
+    applyReadingPrefsToDocument(initialPrefs);
+    return initialPrefs;
+  });
 
   const [game, setGame] = useState<GameData>(() =>
     parsePgnToGameData(SAMPLE_CLUB_GAME_PGN, 'sample')
@@ -215,6 +220,7 @@ export function App() {
 
   const handlePrefsChange = useCallback((next: AnalysisPreferences) => {
     setPrefs(next);
+    applyReadingPrefsToDocument(next);
     saveAnalysisPrefs(next);
   }, []);
 
@@ -433,9 +439,9 @@ export function App() {
         });
       };
 
-      // Single-ply step: instant move + arrows
-      if (seq.frames.length === 1) {
-        renderFrame(0);
+      // Single-ply step or reduceMotion: jump straight to final move + arrows
+      if (seq.frames.length === 1 || prefs.reduceMotion) {
+        renderFrame(seq.frames.length - 1);
         return;
       }
 
@@ -473,7 +479,13 @@ export function App() {
         walkthroughTimersRef.current.push(timerId);
       }
     },
-    [clearWalkthroughTimers, prefs.soundEnabled, currentMove?.fenAfter, game.initialFen]
+    [
+      clearWalkthroughTimers,
+      prefs.soundEnabled,
+      prefs.reduceMotion,
+      currentMove?.fenAfter,
+      game.initialFen,
+    ]
   );
 
   // Keyboard navigation (also steps through active Coach walkthrough with ←/→ and exits with Esc)
@@ -1723,6 +1735,21 @@ export function App() {
               onCopyPrompt={handleCopyPrompt}
               onSendQuestion={(q) => void handleSendQuestion(q)}
               onStopStreaming={stopCoachStream}
+              onClearChat={() => {
+                clearCoachOverlay();
+                setChatsByKey((prev) => ({
+                  ...prev,
+                  [chatKey]: prev[chatKey]?.slice(0, 1) ?? [],
+                }));
+              }}
+              onQuickChangeModel={(nextModel) => {
+                setAiConfig((prev) => {
+                  const updated = { ...prev, model: nextModel };
+                  saveAIConfig(updated);
+                  return updated;
+                });
+                setCoachError(null);
+              }}
               onOpenAiSettings={() => setSettingsOpen(true)}
             />
           )}

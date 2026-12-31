@@ -7,8 +7,10 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  CornerDownRight,
   Eye,
   Play,
+  RotateCcw,
   Send,
   Settings2,
   SlidersHorizontal,
@@ -36,15 +38,18 @@ import { validateAIConfig } from '../../ai/aiCoach';
 import {
   buildVerifiedLineBundle,
   formatStepMovesLabel,
+  parsePartialCoachOutput,
   type BoardAnnotationArrow,
   type BoardAnnotationSquare,
   type CoachStep,
+  type PartialStructuredCoach,
   type StructuredCoachResponse,
   type VerifiedLineBundle,
 } from '../../ai/coachSchema';
 import { TRANSLATIONS, type Language } from '../../config/i18n';
-import { PROVIDER_PRESETS } from '../../config/storage';
 import { EvalGraph } from '../board/EvalGraph';
+import { CaissaAvatar } from './CaissaAvatar';
+import { QuickModelPicker } from './QuickModelPicker';
 
 type PanelTab = 'review' | 'moves' | 'engine';
 
@@ -89,6 +94,8 @@ interface ReviewPanelProps {
   onCopyPrompt: () => Promise<boolean>;
   onSendQuestion: (question: string) => void;
   onStopStreaming: () => void;
+  onClearChat: () => void;
+  onQuickChangeModel: (nextModel: string) => void;
   onOpenAiSettings: () => void;
 }
 
@@ -101,6 +108,35 @@ const SUMMARY_QUALITIES: MoveQuality[] = [
   'miss',
   'blunder',
 ];
+
+const CHESS_MOVE_TOKEN_RE =
+  /(\b\d{1,3}\.{1,3}(?:O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?)\b|\b(?:O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?|[a-h]x[a-h][1-8](?:=[QRBN])?[+#]?)\b)/g;
+
+/**
+ * Highlight chess move notation cleanly inline (e.g. 8.Bxb4, Nxe5, 9.Qa4+, O-O-O)
+ * so coach explanations scan effortlessly without altering the wording.
+ */
+function renderChessProse(text: string) {
+  const parts = text.split(CHESS_MOVE_TOKEN_RE);
+  return parts.map((part, idx) => {
+    if (idx % 2 === 1) {
+      return (
+        <code
+          key={idx}
+          className="font-mono-num mx-[1px] px-1 py-[1px] text-[0.88em] font-semibold"
+          style={{
+            backgroundColor: 'var(--surface-2)',
+            color: 'var(--text)',
+            borderRadius: 'var(--radius)',
+          }}
+        >
+          {part}
+        </code>
+      );
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
 
 function FormattedCoachText({ content }: { content: string }) {
   const lines = content.split('\n');
@@ -130,13 +166,13 @@ function FormattedCoachText({ content }: { content: string }) {
           </code>
         );
       }
-      return <span key={i}>{tok}</span>;
+      return <span key={i}>{renderChessProse(tok)}</span>;
     });
   };
 
   return (
     <div
-      className="font-coach space-y-2.5 text-base leading-[1.65]"
+      className="font-coach caissa-coach-text space-y-2.5"
       style={{ color: 'var(--text-secondary)' }}
     >
       {lines.map((line, idx) => {
@@ -155,6 +191,133 @@ function FormattedCoachText({ content }: { content: string }) {
         }
         return <p key={idx}>{renderInline(trimmed)}</p>;
       })}
+    </div>
+  );
+}
+
+/**
+ * Progressive streaming view rendered live while structured JSON tokens arrive.
+ */
+function StreamingCoachCard({
+  partial,
+  bundle,
+  lang,
+  showBetterPlan,
+}: {
+  partial: PartialStructuredCoach;
+  bundle: VerifiedLineBundle;
+  lang: Language;
+  showBetterPlan: boolean;
+}) {
+  const t = TRANSLATIONS[lang];
+  return (
+    <div className="space-y-3">
+      {partial.headline && (
+        <h3 className="font-display caissa-coach-headline font-semibold tracking-tight">
+          {partial.headline}
+          {partial.activeField === 'headline' && <span className="caissa-stream-caret" />}
+        </h3>
+      )}
+
+      {partial.reply && (
+        <p
+          className="font-coach caissa-coach-text"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          {renderChessProse(partial.reply)}
+          {partial.activeField === 'reply' && <span className="caissa-stream-caret" />}
+        </p>
+      )}
+
+      {partial.tags.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {partial.tags.map((tag) => (
+            <span
+              key={tag}
+              className="font-mono-num px-2 py-0.5 text-xs font-medium"
+              style={{
+                backgroundColor: 'var(--surface-2)',
+                color: 'var(--text-muted)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              {tag}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {partial.steps.length > 0 && (
+        <ol className="space-y-2.5">
+          {partial.steps.map((step, idx) => {
+            const movesLabel = formatStepMovesLabel(step, bundle);
+            return (
+              <li
+                key={`stream-step-${idx}`}
+                className="flex items-start gap-2.5 pl-2.5"
+                style={{ borderLeft: '2px solid var(--border)' }}
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className="font-mono-num text-xs font-semibold uppercase"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {t.review.stepLabel(idx)}
+                    </span>
+                    <span
+                      className="font-mono-num inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-semibold"
+                      style={{
+                        backgroundColor: 'var(--surface-2)',
+                        color: 'var(--text)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 'var(--radius)',
+                      }}
+                    >
+                      <Play className="h-3 w-3 fill-current" />
+                      {movesLabel}
+                    </span>
+                  </div>
+                  <p
+                    className="font-coach caissa-coach-step"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    {renderChessProse(step.caption)}
+                  </p>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+
+      {showBetterPlan && partial.betterPlan && bundle[partial.betterPlan.lineId] && (
+        <div
+          className="p-3"
+          style={{
+            backgroundColor: 'var(--surface-2)',
+            borderLeft: '3px solid var(--highlight)',
+            borderRadius: 'var(--radius)',
+          }}
+        >
+          <div
+            className="font-mono-num text-xs font-bold tracking-wide uppercase"
+            style={{ color: 'var(--highlight)' }}
+          >
+            {t.review.betterPlanHeading}: {bundle[partial.betterPlan.lineId]!.pvSan[0]}
+          </div>
+          <p className="font-coach caissa-coach-step mt-1" style={{ color: 'var(--text-secondary)' }}>
+            {renderChessProse(partial.betterPlan.caption)}
+          </p>
+        </div>
+      )}
+
+      {partial.activeField === 'other' && (
+        <div className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+          <span className="caissa-stream-caret" />
+          <span>{t.review.thinkingWriting}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -259,14 +422,17 @@ function StructuredCoachCard({
     <div className="space-y-3.5">
       {/* Direct punchy headline or follow-up reply */}
       {data.headline && (
-        <h3 className="font-display text-lg leading-snug font-semibold tracking-tight">
+        <h3 className="font-display caissa-coach-headline font-semibold tracking-tight">
           {data.headline}
         </h3>
       )}
 
       {data.reply && (
-        <p className="font-coach text-base leading-[1.6]" style={{ color: 'var(--text-secondary)' }}>
-          {data.reply}
+        <p
+          className="font-coach caissa-coach-text"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          {renderChessProse(data.reply)}
         </p>
       )}
 
@@ -276,7 +442,7 @@ function StructuredCoachCard({
           {data.tags.map((tag) => (
             <span
               key={tag}
-              className="font-mono-num px-2 py-0.5 text-[11px] font-medium"
+              className="font-mono-num px-2 py-0.5 text-xs font-medium"
               style={{
                 backgroundColor: 'var(--surface-2)',
                 color: 'var(--text-muted)',
@@ -299,17 +465,17 @@ function StructuredCoachCard({
             return (
               <li
                 key={stepKey}
-                className="flex items-start gap-2.5 pl-2.5"
+                className="flex items-start gap-2.5 pl-3"
                 style={{
                   borderLeft: isActive
                     ? '2px solid var(--highlight)'
                     : '2px solid var(--border)',
                 }}
               >
-                <div className="min-w-0 flex-1 space-y-1">
+                <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span
-                      className="font-mono-num text-[11px] font-semibold uppercase"
+                      className="font-mono-num text-xs font-semibold uppercase"
                       style={{ color: isActive ? 'var(--highlight)' : 'var(--text-muted)' }}
                     >
                       {t.review.stepLabel(idx)}
@@ -333,10 +499,10 @@ function StructuredCoachCard({
                     </button>
                   </div>
                   <p
-                    className="font-coach text-sm leading-relaxed"
+                    className="font-coach caissa-coach-step"
                     style={{ color: isActive ? 'var(--text)' : 'var(--text-secondary)' }}
                   >
-                    {step.caption}
+                    {renderChessProse(step.caption)}
                   </p>
                 </div>
               </li>
@@ -357,13 +523,13 @@ function StructuredCoachCard({
         >
           <div className="min-w-0 space-y-1">
             <div
-              className="font-mono-num text-[11px] font-bold tracking-wide uppercase"
+              className="font-mono-num text-xs font-bold tracking-wide uppercase"
               style={{ color: 'var(--highlight)' }}
             >
               {t.review.betterPlanHeading}
             </div>
-            <p className="font-coach text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              {data.betterPlan.caption}
+            <p className="font-coach caissa-coach-step" style={{ color: 'var(--text-secondary)' }}>
+              {renderChessProse(data.betterPlan.caption)}
             </p>
           </div>
           <button
@@ -460,6 +626,8 @@ export function ReviewPanel({
   onCopyPrompt,
   onSendQuestion,
   onStopStreaming,
+  onClearChat,
+  onQuickChangeModel,
   onOpenAiSettings,
 }: ReviewPanelProps) {
   const t = TRANSLATIONS[lang];
@@ -489,9 +657,13 @@ export function ReviewPanel({
   };
 
   const configIssue = validateAIConfig(aiConfig);
-  const preset = PROVIDER_PRESETS[aiConfig.provider];
   const qualityMeta = currentMove?.quality ? MOVE_QUALITY_META[currentMove.quality] : null;
   const isBusy = coachStatus !== 'idle';
+  const showBetterPlanForMove = Boolean(
+    !currentMove?.quality ||
+      !['book', 'best', 'brilliant', 'great'].includes(currentMove.quality) ||
+      (currentMove.winProbLoss ?? 0) >= 1
+  );
 
   const topLine = liveEngineLines[0] ?? null;
   const topScore = topLine?.score ?? displayScore;
@@ -933,9 +1105,10 @@ export function ReviewPanel({
             )}
 
             {messages.length === 0 && !configIssue && currentMove && (
-              <div className="py-4">
+              <div className="flex items-start gap-3 py-3">
+                <CaissaAvatar size="md" />
                 <p
-                  className="font-coach text-base italic"
+                  className="font-coach caissa-coach-text italic"
                   style={{ color: 'var(--text-muted)' }}
                 >
                   {t.review.emptyCoachHint(aiConfig.playerElo)}
@@ -943,110 +1116,167 @@ export function ReviewPanel({
               </div>
             )}
 
-            {messages.map((msg, msgIdx) =>
-              msg.role === 'assistant' ? (
-                <div key={msg.id} className="space-y-1.5">
-                  <div
-                    className="flex items-center gap-2 text-[11px]"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    <span className="font-semibold" style={{ color: 'var(--text)' }}>
-                      cAIssa
-                    </span>
-                    <span>·</span>
-                    <span className="font-mono-num">
-                      {aiConfig.provider === 'local-cli'
-                        ? `CLI / ${aiConfig.localCli}${aiConfig.model !== 'default' ? ` (${aiConfig.model})` : ''}`
-                        : `${preset.name} / ${aiConfig.model}`}
-                    </span>
-                  </div>
-                  {msg.structured ? (
-                    <StructuredCoachCard
-                      msgId={msg.id}
-                      data={msg.structured}
-                      bundle={msg.lineBundle ?? lineBundle}
-                      lang={lang}
-                      activeStepKey={activeStepKey}
-                      showBetterPlan={Boolean(
-                        !currentMove?.quality ||
-                          !['book', 'best', 'brilliant', 'great'].includes(currentMove.quality) ||
-                          (currentMove.winProbLoss ?? 0) >= 1
+            {messages.map((msg, msgIdx) => {
+              const isActiveStreamingMsg = isBusy && msgIdx === messages.length - 1;
+              if (msg.role === 'assistant') {
+                const activeBundle = msg.lineBundle ?? lineBundle;
+                const partialStream =
+                  !msg.structured && isActiveStreamingMsg
+                    ? parsePartialCoachOutput(msg.content, activeBundle)
+                    : null;
+
+                return (
+                  <div key={msg.id} className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <CaissaAvatar thinking={isActiveStreamingMsg} />
+                        <span className="text-xs font-semibold tracking-tight">cAIssa</span>
+                        {isActiveStreamingMsg && (
+                          <span
+                            className="font-mono-num text-xs"
+                            style={{ color: 'var(--highlight)' }}
+                          >
+                            {coachStatus === 'stockfish'
+                              ? t.review.statusStockfish
+                              : coachStatus === 'tool' && coachToolLabel
+                                ? t.review.statusToolRunning(coachToolLabel)
+                                : t.review.statusStreaming}
+                          </span>
+                        )}
+                      </div>
+                      {msgIdx === 0 && messages.length > 1 && !isBusy && (
+                        <button
+                          type="button"
+                          onClick={onClearChat}
+                          className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded transition hover:opacity-80"
+                          style={{ color: 'var(--text-muted)' }}
+                          title={t.review.clearChatTitle}
+                          aria-label={t.review.clearChatTitle}
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                        </button>
                       )}
-                      canSaveToNotebook={Boolean(
-                        msgIdx === 0 &&
-                          currentMove?.quality &&
-                          ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(currentMove.quality)
-                      )}
-                      isSavedToNotebook={isCurrentMoveSaved}
-                      isSavingMistake={isSavingMistake}
-                      onSaveToNotebook={onSaveCurrentMove}
-                      onActivateStep={onActivateCoachStep}
-                      onPreviewBetterPlan={(lineId, msgBundle) => {
-                        const line = msgBundle[lineId];
-                        if (line) {
-                          onPreviewPvStep(line.startFen, line.pvUci, 0, line.score);
-                        }
-                      }}
-                      onShowAnnotations={onShowAnnotations}
-                    />
-                  ) : isBusy &&
-                    msgIdx === messages.length - 1 &&
-                    (msg.content.trim() === '' ||
-                      msg.content.trim().startsWith('{') ||
-                      msg.content.trim().startsWith('```')) ? (
-                    <div
-                      className="font-mono-num py-2 text-xs"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      {coachStatus === 'tool' && coachToolLabel
-                        ? t.review.statusToolRunning(coachToolLabel)
-                        : t.review.statusStreaming}
                     </div>
-                  ) : (
-                    <FormattedCoachText content={msg.content || '…'} />
-                  )}
+
+                    <div className="pl-8">
+                      {msg.structured ? (
+                        <StructuredCoachCard
+                          msgId={msg.id}
+                          data={msg.structured}
+                          bundle={activeBundle}
+                          lang={lang}
+                          activeStepKey={activeStepKey}
+                          showBetterPlan={showBetterPlanForMove}
+                          canSaveToNotebook={Boolean(
+                            msgIdx === 0 &&
+                              currentMove?.quality &&
+                              ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(
+                                currentMove.quality
+                              )
+                          )}
+                          isSavedToNotebook={isCurrentMoveSaved}
+                          isSavingMistake={isSavingMistake}
+                          onSaveToNotebook={onSaveCurrentMove}
+                          onActivateStep={onActivateCoachStep}
+                          onPreviewBetterPlan={(lineId, msgBundle) => {
+                            const line = msgBundle[lineId];
+                            if (line) {
+                              onPreviewPvStep(line.startFen, line.pvUci, 0, line.score);
+                            }
+                          }}
+                          onShowAnnotations={onShowAnnotations}
+                        />
+                      ) : isActiveStreamingMsg && partialStream?.kind === 'partial' ? (
+                        <StreamingCoachCard
+                          partial={partialStream.data}
+                          bundle={activeBundle}
+                          lang={lang}
+                          showBetterPlan={showBetterPlanForMove}
+                        />
+                      ) : isActiveStreamingMsg &&
+                        (partialStream?.kind === 'tool_pending' ||
+                          partialStream?.kind === 'empty' ||
+                          msg.content.trim() === '' ||
+                          msg.content.trim().startsWith('{') ||
+                          msg.content.trim().startsWith('```')) ? (
+                        <div
+                          className="flex items-center gap-2 py-1 text-xs"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          <span className="caissa-stream-caret" />
+                          <span>
+                            {coachStatus === 'stockfish'
+                              ? t.review.thinkingStockfish
+                              : coachStatus === 'tool' && coachToolLabel
+                                ? t.review.statusToolRunning(coachToolLabel)
+                                : t.review.thinkingWriting}
+                          </span>
+                        </div>
+                      ) : (
+                        <FormattedCoachText content={msg.content || '…'} />
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div key={msg.id} className="flex justify-end">
+                  <div
+                    className="caissa-coach-step max-w-[86%] px-3.5 py-2"
+                    style={{
+                      backgroundColor: 'var(--surface-2)',
+                      color: 'var(--text)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius-lg)',
+                    }}
+                  >
+                    {msg.content}
+                  </div>
                 </div>
-              ) : (
-                <div
-                  key={msg.id}
-                  className="ml-8 px-3 py-2 text-xs leading-relaxed"
-                  style={{
-                    backgroundColor: 'var(--surface-2)',
-                    color: 'var(--text)',
-                    borderRadius: 'var(--radius)',
-                  }}
-                >
-                  {msg.content}
-                </div>
-              )
-            )}
+              );
+            })}
             <div ref={chatEndRef} />
           </div>
 
-          {/* Minimal chat footer */}
+          {/* Modern unified chat composer with inline QuickModelPicker */}
           {currentMove && (
             <div
-              className="shrink-0 px-4 py-2.5"
+              className="shrink-0 space-y-2 px-4 py-3"
               style={{ borderTop: '1px solid var(--border)' }}
             >
-              <div className="mb-2 flex flex-wrap gap-1.5">
-                {contextualFollowUps.map((q) => (
-                  <button
-                    key={q}
-                    disabled={isBusy}
-                    onClick={() => onSendQuestion(q)}
-                    className="px-2 py-0.5 text-[11px] transition hover:opacity-80 disabled:opacity-40"
-                    style={{
-                      backgroundColor: 'var(--surface-2)',
-                      color: 'var(--text-secondary)',
-                      borderRadius: 'var(--radius)',
-                    }}
-                  >
-                    {q}
-                  </button>
-                ))}
-              </div>
-              <form onSubmit={handleSubmit} className="flex items-center gap-2">
+              {question.trim() === '' && !isBusy && contextualFollowUps.length > 0 && (
+                <div className="space-y-1">
+                  {contextualFollowUps.slice(0, 2).map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => onSendQuestion(q)}
+                      className="flex w-full cursor-pointer items-center gap-1.5 px-2 py-1 text-left text-xs transition hover:opacity-80"
+                      style={{
+                        color: 'var(--text-muted)',
+                        borderRadius: 'var(--radius)',
+                      }}
+                    >
+                      <CornerDownRight
+                        className="h-3 w-3 shrink-0"
+                        style={{ color: 'var(--highlight)' }}
+                      />
+                      <span className="truncate">{q}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <form
+                onSubmit={handleSubmit}
+                className="overflow-visible transition"
+                style={{
+                  backgroundColor: 'var(--surface-2)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius-lg)',
+                }}
+              >
                 <input
                   type="text"
                   value={question}
@@ -1054,27 +1284,50 @@ export function ReviewPanel({
                   disabled={isBusy}
                   placeholder={t.review.askPlaceholder}
                   aria-label={t.review.askPlaceholder}
-                  className="flex-1 bg-transparent px-3 py-2 text-sm"
-                  style={{
-                    border: '1px solid var(--border)',
-                    borderRadius: 'var(--radius)',
-                    color: 'var(--text)',
-                  }}
+                  className="w-full bg-transparent px-3.5 pt-2.5 pb-1.5 text-sm focus:outline-none"
+                  style={{ color: 'var(--text)' }}
                 />
-                <button
-                  type="submit"
-                  disabled={!question.trim() || isBusy}
-                  className="inline-flex h-9 w-9 items-center justify-center transition hover:opacity-85 disabled:opacity-35"
-                  style={{
-                    backgroundColor: 'var(--accent)',
-                    color: 'var(--accent-fg)',
-                    borderRadius: 'var(--radius)',
-                  }}
-                  title={t.review.send}
-                  aria-label={t.review.send}
-                >
-                  <Send className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex items-center justify-between gap-2 px-2 pb-2">
+                  <QuickModelPicker
+                    lang={lang}
+                    config={aiConfig}
+                    disabled={isBusy}
+                    onChangeModel={onQuickChangeModel}
+                    onOpenFullSettings={onOpenAiSettings}
+                  />
+                  {isBusy ? (
+                    <button
+                      type="button"
+                      onClick={onStopStreaming}
+                      className="inline-flex h-7 w-7 cursor-pointer items-center justify-center transition hover:opacity-85"
+                      style={{
+                        backgroundColor: 'var(--surface)',
+                        color: 'var(--text)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 'var(--radius)',
+                      }}
+                      title={t.review.stop}
+                      aria-label={t.review.stop}
+                    >
+                      <Square className="h-3 w-3 fill-current" />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={!question.trim()}
+                      className="inline-flex h-7 w-7 cursor-pointer items-center justify-center transition hover:opacity-85 disabled:cursor-default disabled:opacity-35"
+                      style={{
+                        backgroundColor: 'var(--accent)',
+                        color: 'var(--accent-fg)',
+                        borderRadius: 'var(--radius)',
+                      }}
+                      title={t.review.send}
+                      aria-label={t.review.send}
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
               </form>
             </div>
           )}

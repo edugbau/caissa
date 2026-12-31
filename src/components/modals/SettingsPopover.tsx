@@ -289,6 +289,82 @@ export function SettingsPopover({
           />
         </div>
 
+        {/* Reading & Accessibility */}
+        <div className="space-y-2.5 p-3.5">
+          <div
+            className="font-mono-num text-[10px] font-semibold tracking-wider uppercase"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            {t.popover.readingSection}
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm">{t.popover.textSizeLabel}</span>
+            <div
+              className="inline-flex p-0.5"
+              style={{
+                backgroundColor: 'var(--surface-2)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              {(['normal', 'large', 'xlarge'] as const).map((sz) => {
+                const active = prefs.textScale === sz;
+                return (
+                  <button
+                    key={sz}
+                    type="button"
+                    onClick={() => update({ textScale: sz })}
+                    className="cursor-pointer px-2 py-1 text-xs font-medium transition"
+                    style={{
+                      backgroundColor: active ? 'var(--surface)' : 'transparent',
+                      color: active ? 'var(--text)' : 'var(--text-muted)',
+                      borderRadius: 'var(--radius)',
+                    }}
+                  >
+                    {t.popover.textSizeOptions[sz]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm">{t.popover.fontLabel}</span>
+            <div
+              className="inline-flex p-0.5"
+              style={{
+                backgroundColor: 'var(--surface-2)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              {(['editorial', 'sans'] as const).map((f) => {
+                const active = prefs.coachFont === f;
+                return (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => update({ coachFont: f })}
+                    className="cursor-pointer px-2 py-1 text-xs font-medium transition"
+                    style={{
+                      backgroundColor: active ? 'var(--surface)' : 'transparent',
+                      color: active ? 'var(--text)' : 'var(--text-muted)',
+                      borderRadius: 'var(--radius)',
+                    }}
+                  >
+                    {t.popover.fontOptions[f]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <ToggleRow
+            label={t.popover.reduceMotionToggle}
+            checked={prefs.reduceMotion}
+            onChange={(reduceMotion) => update({ reduceMotion })}
+          />
+        </div>
+
         {/* Board display toggles */}
         <div className="space-y-0.5 p-3.5">
           <div
