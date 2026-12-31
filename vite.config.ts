@@ -4,14 +4,16 @@ import tailwindcss from '@tailwindcss/vite';
 import { localCliPlugin } from './server/localCliPlugin';
 import { notebookPlugin } from './server/notebookPlugin';
 
+const serverHost = process.env.CAISSA_HOST?.trim() || '127.0.0.1';
+
 export default defineConfig({
   plugins: [react(), tailwindcss(), localCliPlugin(), notebookPlugin()],
   server: {
-    host: true,
+    host: serverHost,
     port: 5173,
   },
   preview: {
-    host: true,
+    host: serverHost,
     port: 4173,
   },
 });

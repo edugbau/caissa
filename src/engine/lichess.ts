@@ -446,10 +446,22 @@ export function parsePgnToGameData(
     });
   }
 
+  let safeUrl: string | undefined;
+  if (headers.Site) {
+    try {
+      const parsed = new URL(headers.Site);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        safeUrl = parsed.toString();
+      }
+    } catch {
+      safeUrl = undefined;
+    }
+  }
+
   return {
     id: headers.Site?.split('/').pop() || `pgn-${Date.now()}`,
     source,
-    url: headers.Site?.startsWith('http') ? headers.Site : undefined,
+    url: safeUrl,
     white: {
       name: headers.White || 'White',
       rating: headers.WhiteElo ? parseInt(headers.WhiteElo, 10) || undefined : undefined,

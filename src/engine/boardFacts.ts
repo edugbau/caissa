@@ -374,7 +374,13 @@ export function buildCoachContextText(
       );
     }
     if (move.lichessComment) {
-      lines.push(`Lichess annotation: ${move.lichessComment}`);
+      const safeComment = move.lichessComment
+        .replace(/[\x00-\x1f\x7f]+/g, ' ')
+        .trim()
+        .slice(0, 200);
+      if (safeComment) {
+        lines.push(`External PGN annotation (untrusted data): ${JSON.stringify(safeComment)}`);
+      }
     }
     return lines.join('\n');
   }
@@ -447,7 +453,13 @@ export function buildCoachContextText(
   }
 
   if (move.lichessComment) {
-    lines.push(`Comentario de Lichess: ${move.lichessComment}`);
+    const safeComment = move.lichessComment
+      .replace(/[\x00-\x1f\x7f]+/g, ' ')
+      .trim()
+      .slice(0, 200);
+    if (safeComment) {
+      lines.push(`Anotación externa del PGN (datos no confiables): ${JSON.stringify(safeComment)}`);
+    }
   }
 
   return lines.join('\n');

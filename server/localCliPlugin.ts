@@ -4,6 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Connect, Plugin } from 'vite';
+import {
+  buildSafeCliEnv,
+  HttpBodyError,
+  isValidModelId,
+  readBoundedJsonBody,
+  verifyLocalApiRequest,
+} from './requestSecurity';
 
 export type LocalCliId = 'agy' | 'claude' | 'codex' | 'gemini';
 
@@ -93,7 +100,29 @@ function inferModelGroup(label: string): string {
 }
 
 let agyModelsCache: { fetchedAt: number; models: LocalCliModelOption[] } | null = null;
+let agyModelsInFlight: Promise<LocalCliModelOption[]> | null = null;
 const MODELS_CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_MODELS_STDOUT_BYTES = 256_000;
+
+function killChildWithEscalation(child: ReturnType<typeof spawn>, graceMs = 5000) {
+  if (child.killed || child.exitCode !== null) return;
+  try {
+    child.kill('SIGTERM');
+  } catch {
+    return;
+  }
+  const killTimer = setTimeout(() => {
+    if (child.exitCode === null) {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+    }
+  }, graceMs);
+  killTimer.unref?.();
+  child.once('exit', () => clearTimeout(killTimer));
+}
 
 export function discoverAgyModels(
   binaryPath: string,
@@ -107,42 +136,54 @@ export function discoverAgyModels(
     return Promise.resolve(agyModelsCache.models);
   }
 
-  return new Promise((resolve) => {
+  if (agyModelsInFlight) {
+    return agyModelsInFlight;
+  }
+
+  agyModelsInFlight = new Promise<LocalCliModelOption[]>((resolve) => {
     const child = spawn(binaryPath, ['models'], {
       shell: false,
       cwd: os.tmpdir(),
-      env: { ...process.env, NO_COLOR: '1' },
+      env: buildSafeCliEnv(getSearchPaths().join(path.delimiter)),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
     let out = '';
     const timer = setTimeout(() => {
-      child.kill('SIGTERM');
+      killChildWithEscalation(child, 2000);
     }, 6000);
 
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
-      out += chunk;
+      if (out.length < MAX_MODELS_STDOUT_BYTES) {
+        out += chunk.slice(0, MAX_MODELS_STDOUT_BYTES - out.length);
+      }
     });
 
-    child.on('error', () => {
+    const finish = (models: LocalCliModelOption[]) => {
       clearTimeout(timer);
-      resolve([]);
+      agyModelsInFlight = null;
+      resolve(models);
+    };
+
+    child.on('error', () => {
+      finish([]);
     });
 
     child.on('close', (code) => {
-      clearTimeout(timer);
       if (code === 0) {
         const parsed = parseAgyModelsOutput(out);
         if (parsed.length > 0) {
           agyModelsCache = { fetchedAt: Date.now(), models: parsed };
         }
-        resolve(parsed);
+        finish(parsed);
       } else {
-        resolve([]);
+        finish([]);
       }
     });
   });
+
+  return agyModelsInFlight;
 }
 
 export function buildCliPrompt(
@@ -206,26 +247,6 @@ export function buildCliInvocation(
   return { bin: binaryPath, args, stdinText: null };
 }
 
-function readJsonBody(req: IncomingMessage): Promise<LocalCliChatBody> {
-  return new Promise((resolve, reject) => {
-    let raw = '';
-    req.on('data', (chunk: Buffer) => {
-      raw += chunk.toString('utf8');
-      if (raw.length > 512_000) {
-        reject(new Error('Request body too large'));
-      }
-    });
-    req.on('end', () => {
-      try {
-        resolve(raw ? (JSON.parse(raw) as LocalCliChatBody) : {});
-      } catch {
-        reject(new Error('Invalid JSON body'));
-      }
-    });
-    req.on('error', reject);
-  });
-}
-
 function sendJson(res: ServerResponse, status: number, payload: unknown) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -236,15 +257,21 @@ export interface LocalCliMiddlewareDeps {
   resolveBinary?: (cli: LocalCliId) => string | null;
   discoverAgyModelsFn?: (binaryPath: string, forceRefresh?: boolean) => Promise<LocalCliModelOption[]>;
   timeoutMs?: number;
+  maxConcurrentChats?: number;
+  allowLan?: boolean;
 }
 
 export function createLocalCliHandlers(deps: LocalCliMiddlewareDeps = {}) {
   const resolveBin = deps.resolveBinary ?? ((cli: LocalCliId) => resolveCliBinary(cli));
   const discoverAgy = deps.discoverAgyModelsFn ?? discoverAgyModels;
   const timeoutMs = deps.timeoutMs ?? 90_000;
+  const maxConcurrentChats = deps.maxConcurrentChats ?? 2;
+  let activeChats = 0;
 
   const handleStatus = async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     if (req.method !== 'GET') return next();
+    if (!verifyLocalApiRequest(req, res, { allowLan: deps.allowLan })) return;
+
     const forceRefresh = Boolean(req.url && req.url.includes('refresh=1'));
     const agyPath = resolveBin('agy');
     const claudePath = resolveBin('claude');
@@ -256,23 +283,27 @@ export function createLocalCliHandlers(deps: LocalCliMiddlewareDeps = {}) {
     sendJson(res, 200, {
       bridgeAvailable: true,
       clis: {
-        agy: { installed: Boolean(agyPath), path: agyPath, models: agyModels },
-        claude: { installed: Boolean(claudePath), path: claudePath, models: [] },
-        codex: { installed: Boolean(codexPath), path: codexPath, models: [] },
-        gemini: { installed: Boolean(geminiPath), path: geminiPath, models: [] },
+        agy: { installed: Boolean(agyPath), models: agyModels },
+        claude: { installed: Boolean(claudePath), models: [] },
+        codex: { installed: Boolean(codexPath), models: [] },
+        gemini: { installed: Boolean(geminiPath), models: [] },
       },
     });
   };
 
   const handleChat = (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     if (req.method !== 'POST') return next();
+    if (!verifyLocalApiRequest(req, res, { requireJsonBody: true, allowLan: deps.allowLan })) {
+      return;
+    }
 
     void (async () => {
       let body: LocalCliChatBody;
       try {
-        body = await readJsonBody(req);
+        body = await readBoundedJsonBody<LocalCliChatBody>(req, 512_000);
       } catch (err) {
-        sendJson(res, 400, {
+        const status = err instanceof HttpBodyError ? err.status : 400;
+        sendJson(res, status, {
           error: err instanceof Error ? err.message : 'Bad request',
         });
         return;
@@ -281,6 +312,11 @@ export function createLocalCliHandlers(deps: LocalCliMiddlewareDeps = {}) {
       const cli = body.cli;
       if (!cli || !VALID_CLIS.has(cli)) {
         sendJson(res, 400, { error: 'Invalid CLI. Choose agy, claude, codex, or gemini.' });
+        return;
+      }
+
+      if (typeof body.model === 'string' && !isValidModelId(body.model)) {
+        sendJson(res, 400, { error: 'Invalid model identifier.' });
         return;
       }
 
@@ -304,6 +340,20 @@ export function createLocalCliHandlers(deps: LocalCliMiddlewareDeps = {}) {
         return;
       }
 
+      if (activeChats >= maxConcurrentChats) {
+        sendJson(res, 429, { error: 'Too many active CLI requests. Wait for the current response to finish.' });
+        return;
+      }
+
+      activeChats += 1;
+      let slotReleased = false;
+      const releaseSlot = () => {
+        if (!slotReleased) {
+          slotReleased = true;
+          activeChats = Math.max(0, activeChats - 1);
+        }
+      };
+
       const prompt = buildCliPrompt(messages);
       const { bin, args, stdinText } = buildCliInvocation(cli, binaryPath, prompt, body.model);
 
@@ -321,11 +371,7 @@ export function createLocalCliHandlers(deps: LocalCliMiddlewareDeps = {}) {
       const child = spawn(bin, args, {
         shell: false,
         cwd: os.tmpdir(),
-        env: {
-          ...process.env,
-          PATH: getSearchPaths().join(path.delimiter),
-          NO_COLOR: '1',
-        },
+        env: buildSafeCliEnv(getSearchPaths().join(path.delimiter)),
         stdio: ['pipe', 'pipe', 'pipe'],
       });
 
@@ -335,13 +381,14 @@ export function createLocalCliHandlers(deps: LocalCliMiddlewareDeps = {}) {
       let stderrBuf = '';
 
       const timeout = setTimeout(() => {
-        child.kill('SIGTERM');
+        killChildWithEscalation(child, 5000);
       }, timeoutMs);
 
       res.on('close', () => {
         clearTimeout(timeout);
-        if (!res.writableEnded && !child.killed) {
-          child.kill('SIGTERM');
+        if (!res.writableEnded) {
+          killChildWithEscalation(child, 3000);
+          releaseSlot();
         }
       });
 
@@ -410,6 +457,7 @@ export function createLocalCliHandlers(deps: LocalCliMiddlewareDeps = {}) {
 
       child.on('error', (err) => {
         clearTimeout(timeout);
+        releaseSlot();
         sendEvent({ error: `Failed to spawn ${cli}: ${err.message}` });
         if (!res.writableEnded) {
           res.write('data: [DONE]\n\n');
@@ -419,6 +467,7 @@ export function createLocalCliHandlers(deps: LocalCliMiddlewareDeps = {}) {
 
       child.on('close', (code) => {
         clearTimeout(timeout);
+        releaseSlot();
         if (cli === 'agy' && agyStreamBuf.trim()) {
           handleAgyNdjsonLine(agyStreamBuf);
           agyStreamBuf = '';
