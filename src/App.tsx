@@ -658,10 +658,6 @@ export function App() {
             playChessSound('check');
           } else if (targetMove.san.startsWith('O-O')) {
             playChessSound('castle');
-          } else if (targetMove.quality === 'brilliant' || targetMove.quality === 'great') {
-            playChessSound('brilliant');
-          } else if (targetMove.quality === 'blunder') {
-            playChessSound('blunder');
           } else if (targetMove.san.includes('x')) {
             playChessSound('capture');
           } else {

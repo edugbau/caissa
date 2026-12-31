@@ -24,23 +24,22 @@ const SIZE_CLASSES: Record<'xs' | 'sm' | 'md' | 'lg' | 'board', { box: string; s
 function QualityGlyphSvg({ quality, className }: { quality: MoveQuality; className: string }) {
   switch (quality) {
     case 'brilliant':
-      // Bold tapered double exclamation "!!" with top-right diamond glint
+      // Bold, centered Chess.com-style double exclamation "!!"
       return (
         <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
-          <path d="M5.1 4.1a1.5 1.5 0 0 1 1.5-1.3h1.3a1.5 1.5 0 0 1 1.5 1.6l-.5 9.2a1.3 1.3 0 0 1-1.3 1.2H6.4a1.3 1.3 0 0 1-1.3-1.2l-.5-9.2a1.4 1.4 0 0 1 .5-.3z" />
-          <circle cx="7" cy="18.7" r="2.25" />
-          <path d="M12.9 4.1a1.5 1.5 0 0 1 1.5-1.3h1.3a1.5 1.5 0 0 1 1.5 1.6l-.5 9.2a1.3 1.3 0 0 1-1.3 1.2h-1.2a1.3 1.3 0 0 1-1.3-1.2l-.5-9.2a1.4 1.4 0 0 1 .5-.3z" />
-          <circle cx="14.8" cy="18.7" r="2.25" />
-          <path d="M20.4 2.1l.75 2.05 2.05.75-2.05.75-.75 2.05-.75-2.05-2.05-.75 2.05-.75z" />
+          <path d="M5.2 4.3a1.65 1.65 0 0 1 1.65-1.45h1.7a1.65 1.65 0 0 1 1.65 1.75l-.6 8.95a1.35 1.35 0 0 1-1.35 1.25H7.15a1.35 1.35 0 0 1-1.35-1.25l-.6-8.95a1.5 1.5 0 0 1 0-.3z" />
+          <circle cx="7.7" cy="18.9" r="2.2" />
+          <path d="M13.8 4.3a1.65 1.65 0 0 1 1.65-1.45h1.7a1.65 1.65 0 0 1 1.65 1.75l-.6 8.95a1.35 1.35 0 0 1-1.35 1.25h-1.1a1.35 1.35 0 0 1-1.35-1.25l-.6-8.95a1.5 1.5 0 0 1 0-.3z" />
+          <circle cx="16.3" cy="18.9" r="2.2" />
         </svg>
       );
 
     case 'great':
-      // Bold tapered Chess.com-style exclamation "!"
+      // Balanced tapered Chess.com-style single exclamation "!" (proportioned to sit cleanly below Brilliant)
       return (
         <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
-          <path d="M9.4 4.5A1.9 1.9 0 0 1 11.3 2.7h1.4a1.9 1.9 0 0 1 1.9 2l-.65 9.1a1.5 1.5 0 0 1-1.5 1.4h-.9a1.5 1.5 0 0 1-1.5-1.4l-.65-9.1z" />
-          <circle cx="12" cy="19.1" r="2.55" />
+          <path d="M9.85 5.1a1.55 1.55 0 0 1 1.55-1.45h1.2a1.55 1.55 0 0 1 1.55 1.65l-.55 8.1a1.25 1.25 0 0 1-1.25 1.15h-.7a1.25 1.25 0 0 1-1.25-1.15l-.55-8.1a1.5 1.5 0 0 1 0-.2z" />
+          <circle cx="12" cy="18.6" r="2.05" />
         </svg>
       );
 
