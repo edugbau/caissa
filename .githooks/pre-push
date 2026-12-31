@@ -1,0 +1,20 @@
+#!/usr/bin/env sh
+# Prevent accidental direct pushes to main and ensure TypeScript passes before pushing
+
+if [ "${CI:-}" = "true" ]; then
+  exit 0
+fi
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "error: direct pushes to 'main' are blocked. Open a Pull Request from a feature branch instead." >&2
+    exit 1
+  fi
+done
+
+if [ -x "./node_modules/.bin/tsc" ]; then
+  npm run typecheck >/dev/null || {
+    echo "error: 'npm run typecheck' failed. Fix TypeScript errors before pushing." >&2
+    exit 1
+  }
+fi

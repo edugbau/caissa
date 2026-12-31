@@ -1,0 +1,24 @@
+name: Feature request
+description: Propose a new chess analysis, coaching, or UX improvement
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or goal
+      description: What chess study or review problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: How should it work in cAIssa without cluttering the interface?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Screenshots, references, or links to ROADMAP.md / docs/CREATIVE_IDEAS.md.
