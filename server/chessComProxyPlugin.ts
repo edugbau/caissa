@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Connect, Plugin } from 'vite';
-import { verifyLocalApiRequest } from './requestSecurity';
+import { verifyLocalApiRequest } from './requestSecurity.ts';
 
 const VALID_GAME_ID_RE = /^\d{4,16}$/;
 

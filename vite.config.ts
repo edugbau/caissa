@@ -1,9 +1,9 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { localCliPlugin } from './server/localCliPlugin';
-import { notebookPlugin } from './server/notebookPlugin';
-import { chessComProxyPlugin } from './server/chessComProxyPlugin';
+import { localCliPlugin } from './server/localCliPlugin.ts';
+import { notebookPlugin } from './server/notebookPlugin.ts';
+import { chessComProxyPlugin } from './server/chessComProxyPlugin.ts';
 
 export default defineConfig(({ command, mode }) => {
   const isDevServer = command === 'serve' && mode !== 'test';

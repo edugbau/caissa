@@ -10,7 +10,7 @@ import {
   isValidModelId,
   readBoundedJsonBody,
   verifyLocalApiRequest,
-} from './requestSecurity';
+} from './requestSecurity.ts';
 
 export type LocalCliId = 'agy' | 'claude' | 'codex' | 'gemini';
 
