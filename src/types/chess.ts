@@ -122,6 +122,15 @@ export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  /** Semantic turn kind so Retry regenerates only this turn without wiping the thread */
+  kind?: 'explain' | 'question' | 'compare';
+  /** Stored candidate pair so Retry can re-run a Compare turn cleanly */
+  compareMeta?: {
+    candidateA: { san: string; uci: string };
+    candidateB: { san: string; uci: string };
+  };
+  /** Compact summary badges of verified local tools executed for this turn */
+  toolsUsed?: string[];
   structured?: StructuredCoachResponse;
   /** Immutable Stockfish line snapshot bound to `structured.steps` at generation time */
   lineBundle?: VerifiedLineBundle;

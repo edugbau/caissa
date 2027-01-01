@@ -10,12 +10,14 @@ import type {
 import {
   buildCoachContextText,
   extractBoardFacts,
+  findHangingPieces,
   sanitizePromptField,
 } from '../engine/boardFacts';
 import { formatScore } from '../engine/classification';
-import type { GameSummary } from '../engine/gameSummary';
+import { computeGameSummary, type GameSummary } from '../engine/gameSummary';
 import type { HumanLensAssessment } from '../engine/maia3Codec';
 import type { SyzygyResult } from '../engine/syzygy';
+import type { MistakeEntry } from '../notebook/types';
 import type { CoachModeOption } from '../config/preferences';
 import { formatPvWithNumbers, getStockfishEngine } from '../engine/stockfish';
 import { TRANSLATIONS } from '../config/i18n';
@@ -25,8 +27,12 @@ import {
   buildVerifiedLineBundle,
   formatVerifiedLinesForPrompt,
   parseCoachOutput,
+  type CoachToolCall,
+  type EvaluateLinesToolCall,
   type EvaluateMovesToolCall,
+  type InspectGameToolCall,
   type ParsedCoachOutput,
+  type SearchNotebookToolCall,
   type StructuredCoachResponse,
   type VerifiedLineBundle,
 } from './coachSchema';
@@ -49,12 +55,12 @@ function buildStructuredSystemPrompt(
   const antiSlopRules = isEn
     ? `STYLE RULES (STRICT):
 - No greetings, filler, meta-talk, or generic chess advice ("develop pieces", "control the center") unless directly proven by the engine lines.
-- NEVER invent chess variations. Every step MUST reference one of the verified Stockfish line IDs (L_REF, L_BEST, L_ALT) using their exact 0-based ply indices.
+- NEVER invent chess variations. Every step MUST reference one of the verified Stockfish line IDs (L_REF, L_BEST, L_ALT, or tool-generated L_TOOL_1..L_TOOL_3) using their exact 0-based ply indices.
 - Be concrete and punchy: explain the exact tactic or positional threat shown by Stockfish for a ~${config.playerElo} ELO player.
 - Output ONLY a single raw JSON object (no markdown prose outside JSON).`
     : `REGLAS DE ESTILO (ESTRICTAS):
 - Prohibidos saludos, relleno, muletillas o consejos genéricos ("desarrolla tus piezas", "controla el centro") salvo que lo demuestre la línea del motor.
-- NUNCA inventes variantes. Cada paso DEBE referenciar uno de los IDs verificados de Stockfish (L_REF, L_BEST, L_ALT) usando sus índices 0-based exactos.
+- NUNCA inventes variantes. Cada paso DEBE referenciar uno de los IDs verificados de Stockfish (L_REF, L_BEST, L_ALT, o las líneas de herramienta L_TOOL_1..L_TOOL_3) usando sus índices 0-based exactos.
 - Sé concreto y directo: explica la táctica o amenaza exacta que muestra Stockfish para un jugador de ~${config.playerElo} ELO.
 - Devuelve ÚNICAMENTE un único objeto JSON válido (sin texto fuera del JSON).`;
 
@@ -135,29 +141,54 @@ STRICT STEP RULES:
 - The board shows the position AFTER toPly, so arrows/squares must match that exact resulting board (e.g. fromPly=4, toPly=4 to show a check/fork before the opponent responds).`;
   }
 
-  return `You are cAIssa, an interactive chess coach answering a student's follow-up question on the board.${
+  return `You are cAIssa, an interactive chess coach driving a chessboard UI and answering a student's question directly.${
     coachMode === 'socratic'
       ? isEn
-        ? '\nSOCRATIC STYLE: If the student is guessing or asking for a clue, guide them briefly and ask a targeted question; if they ask for the full answer or solution, give the complete concrete explanation.'
-        : '\nESTILO SOCRÁTICO: Si el alumno está probando ideas o pide pista, guíalo brevemente con una pregunta concreta; si pide la respuesta completa, explica la variante íntegra sin rodeos.'
+        ? '\nSOCRATIC STYLE: If the student is guessing or asking for a clue, guide them briefly and ask a targeted question; if they ask for the full answer, variation, or solution, give the complete concrete explanation.'
+        : '\nESTILO SOCRÁTICO: Si el alumno está probando ideas o pide pista, guíalo brevemente con una pregunta concreta; si pide la respuesta completa o una variante, explica la línea íntegra sin rodeos.'
       : ''
   }
 ${langRule}
 ${antiSlopRules}
 
-You have ONE Stockfish tool if the student asks about a specific move or sequence NOT already in L_REF / L_BEST / L_ALT:
-To call the tool, respond ONLY with:
-{"tool":"evaluate_moves","from":"before"|"after","moves":["SAN_move_1"]}
-("before" = play from FEN before the game move; "after" = play from FEN after the game move).
+AVAILABLE LOCAL TOOLS (call AT MOST ONE tool if the answer needs data NOT already in the context; respond with ONLY that tool JSON):
+1) Evaluate 1–3 concrete candidate moves or lines with Stockfish 19 (creates playable L_TOOL_1..L_TOOL_3 lines for animated board steps!):
+   {"tool":"evaluate_lines","lines":[{"from":"before"|"after","moves":["SAN_1"],"label":"short label"}]}
+   ("before" = play from FEN before the game move; "after" = play from FEN after the game move).
+2) Inspect the full game's accuracy, turning points, or another ply (when asked "where did I lose?", "what happened on move 12?", etc.):
+   {"tool":"inspect_game","focus":"summary"|"critical"|"ply","ply":14}
+3) Search the student's Mistake Notebook for recurring patterns or past mistakes (when asked "do I repeat this?", "what should I study?"):
+   {"tool":"search_notebook","query":"optional keyword","tag":"optional tag"}
 
-Otherwise, answer directly with ONLY this JSON object:
+Otherwise, respond directly with ONLY this unified JSON coaching card (same rich interactive format as Explain):
 {
-  "reply": "Direct 2-4 sentence answer backed strictly by Stockfish data. No fluff.",
+  "headline": "Max 12 words giving the direct takeaway",
+  "reply": "Crisp 2-4 sentence answer backed strictly by verified Stockfish / game / notebook data.",
+  "tags": ["0-3 short tactical/positional pattern labels"],
+  "steps": [
+    {
+      "lineId": "L_TOOL_1"|"L_REF"|"L_BEST"|"L_ALT",
+      "fromPly": 0,
+      "toPly": 2,
+      "caption": "1 crisp sentence explaining what happens in these exact plies (max 140 chars)",
+      "arrows": [["fromSq", "toSq", "green"|"red"|"yellow"|"blue"]],
+      "squares": [["sq", "red"|"yellow"|"green"|"blue"]]
+    }
+  ],
+  "betterPlan": {
+    "lineId": "L_BEST"|"L_ALT"|"L_TOOL_1",
+    "caption": "Optional 1-sentence contrast showing the preferred move (omit if not relevant)"
+  },
+  "jumpPlies": [{"ply": 14, "label": "7...Nxe4"}],
   "arrows": [["fromSq", "toSq", "green"|"red"|"yellow"|"blue"]],
   "squares": [["sq", "red"|"yellow"|"green"|"blue"]],
-  "steps": [/* optional 0-2 steps referencing L_REF/L_BEST/L_ALT */],
-  "followUps": ["1-2 concrete next questions"]
-}`;
+  "followUps": ["1-2 concrete next questions naming real moves/squares"]
+}
+
+INTERACTIVE CARD RULES:
+- Whenever you evaluated lines via evaluate_lines (creating L_TOOL_1..L_TOOL_3) or explain a concrete tactical sequence from L_REF/L_BEST/L_ALT, include 1–3 playable "steps" so the student can animate the moves on the board!
+- Only include "jumpPlies" when referencing other plies from inspect_game.
+- Keep "steps" empty if the question is purely conceptual or has no concrete line to animate.`;
 }
 
 function assertSafeEndpointUrl(baseUrl: string, lang: 'en' | 'es'): void {
@@ -609,48 +640,236 @@ export interface CoachCallResult {
   /** Immutable Stockfish line snapshot the structured steps were generated against */
   lineBundle?: VerifiedLineBundle;
   toolResultSummary?: string;
+  /** Human-readable badges of verified tools run during this turn */
+  toolsUsed?: string[];
+}
+
+interface ExecutedToolOutcome {
+  promptText: string;
+  badge: string;
+  statusLabels: string[];
+}
+
+/**
+ * Execute `evaluate_lines` (1..3 variations) locally with chess.js + Stockfish 19 WASM,
+ * injecting each verified line into `bundle` as `L_TOOL_1..L_TOOL_3` so the Coach
+ * can return playable, animated board steps for user-proposed variations.
+ */
+export async function executeEvaluateLinesTool(
+  move: AnalyzedMove,
+  call: EvaluateLinesToolCall,
+  bundle: VerifiedLineBundle,
+  analyzeFn?: (fen: string) => Promise<EngineLine[]>,
+  signal?: AbortSignal
+): Promise<ExecutedToolOutcome> {
+  const toolSlots = ['L_TOOL_1', 'L_TOOL_2', 'L_TOOL_3'] as const;
+  const sections: string[] = [];
+  const labels: string[] = [];
+
+  for (let idx = 0; idx < Math.min(call.lines.length, toolSlots.length); idx++) {
+    const req = call.lines[idx];
+    const slotId = toolSlots[idx];
+    const startFen = req.from === 'before' ? move.fenBefore : move.fenAfter;
+    const chess = new Chess(startFen);
+    const playedSan: string[] = [];
+    const playedUci: string[] = [];
+    let illegalReason: string | null = null;
+
+    for (const token of req.moves) {
+      try {
+        const m = chess.move(token);
+        if (!m) {
+          illegalReason = `Illegal move "${token}" from ${req.from} position (${startFen}). Legal moves include: ${chess.moves().slice(0, 12).join(', ')}.`;
+          break;
+        }
+        playedSan.push(m.san);
+        playedUci.push(`${m.from}${m.to}${m.promotion ?? ''}`);
+      } catch {
+        illegalReason = `Illegal move "${token}" from ${req.from} position (${startFen}).`;
+        break;
+      }
+    }
+
+    if (illegalReason) {
+      sections.push(`[${slotId}] ${req.label || req.moves.join(' ')}: ${illegalReason}`);
+      continue;
+    }
+
+    const endFen = chess.fen();
+    const lines = analyzeFn
+      ? await analyzeFn(endFen)
+      : await getStockfishEngine().analyzePosition(endFen, { depth: 13, multipv: 2, signal });
+
+    const top = lines[0];
+    const score =
+      top?.score ??
+      (chess.isCheckmate()
+        ? { type: 'mate' as const, value: 0, winner: chess.turn() === 'w' ? ('b' as const) : ('w' as const) }
+        : { type: 'cp' as const, value: 0 });
+    const scoreText = formatScore(score);
+
+    const combinedUci = [...playedUci, ...(top?.pvUci ?? [])].slice(0, 8);
+    const combinedSan = [...playedSan, ...(top?.pvSan ?? [])].slice(0, 8);
+    const lineLabel = req.label || playedSan.join(' ');
+    labels.push(lineLabel);
+
+    bundle[slotId] = {
+      id: slotId,
+      startFen,
+      pvUci: combinedUci,
+      pvSan: combinedSan,
+      score,
+      label: lineLabel,
+    };
+
+    const indexed = combinedSan.map((san, i) => `[${i}]${san}`).join(' ');
+    const hanging = findHangingPieces(chess)
+      .slice(0, 4)
+      .map((h) => `${h.color === 'w' ? 'White' : 'Black'} ${h.piece.toUpperCase()}@${h.square}`)
+      .join(', ');
+
+    sections.push(
+      `${slotId} (${lineLabel}, from=${req.from}, eval=${scoreText}): ${indexed}${
+        hanging ? `\n  Hanging after ${playedSan.join(' ')}: ${hanging}` : ''
+      }`
+    );
+  }
+
+  return {
+    promptText: `TOOL RESULT (evaluate_lines verified by Stockfish 19 — you MAY reference L_TOOL_1..L_TOOL_3 inside "steps" & "betterPlan" using their 0-based indices):\n${sections.join('\n')}`,
+    badge: labels.length > 0 ? `Stockfish · ${labels.join(', ')}` : 'Stockfish',
+    statusLabels: labels.length > 0 ? labels : ['Stockfish'],
+  };
 }
 
 /**
  * Execute the `evaluate_moves` tool locally using chess.js + Stockfish 19 WASM.
+ * Also registers the verified line into `bundle.L_TOOL_1` when a bundle is provided.
  */
 export async function executeEvaluateMovesTool(
   move: AnalyzedMove,
   call: EvaluateMovesToolCall,
   analyzeFn?: (fen: string) => Promise<EngineLine[]>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  bundle?: VerifiedLineBundle
 ): Promise<string> {
-  const startFen = call.from === 'before' ? move.fenBefore : move.fenAfter;
-  const chess = new Chess(startFen);
-  const playedSan: string[] = [];
+  const targetBundle: VerifiedLineBundle = bundle ?? {};
+  const outcome = await executeEvaluateLinesTool(
+    move,
+    {
+      tool: 'evaluate_lines',
+      lines: [{ from: call.from, moves: call.moves, label: call.moves.join(' ') }],
+    },
+    targetBundle,
+    analyzeFn,
+    signal
+  );
+  return outcome.promptText;
+}
 
-  for (const token of call.moves) {
-    try {
-      const m = chess.move(token);
-      if (!m) {
-        return `TOOL RESULT (evaluate_moves): Illegal move "${token}" from ${call.from} position (${startFen}). Legal moves include: ${chess.moves().slice(0, 12).join(', ')}.`;
-      }
-      playedSan.push(m.san);
-    } catch {
-      return `TOOL RESULT (evaluate_moves): Illegal move "${token}" from ${call.from} position (${startFen}).`;
+/**
+ * Execute `inspect_game` locally using deterministic Stockfish game summary & ply metadata.
+ */
+export function executeInspectGameTool(
+  game: GameData,
+  call: InspectGameToolCall,
+  lang: 'en' | 'es'
+): ExecutedToolOutcome {
+  const summary = computeGameSummary(game);
+  const fmtPct = (v: number | null) => (v !== null ? `${v.toFixed(1)}%` : '—');
+
+  if (call.focus === 'ply' && call.ply) {
+    const target = game.moves.find((m) => m.ply === call.ply);
+    if (!target) {
+      return {
+        promptText: `TOOL RESULT (inspect_game): Ply ${call.ply} does not exist (game has ${game.moves.length} plies).`,
+        badge: lang === 'es' ? `Partida (ply ${call.ply})` : `Game (ply ${call.ply})`,
+        statusLabels: [`ply ${call.ply}`],
+      };
     }
+    const moveLabel = `${target.moveNumber}${target.color === 'w' ? '.' : '...'}${target.san}`;
+    return {
+      promptText: `TOOL RESULT (inspect_game · ply ${target.ply}):
+Move: ${moveLabel} (quality: ${target.quality ?? 'unanalyzed'})
+Eval: ${formatScore(target.evalBefore)} → ${formatScore(target.evalAfter)} (win loss: ${target.winProbLoss?.toFixed(1) ?? '—'}%)
+Best move: ${target.bestMoveSan ?? '—'}${target.clock ? ` | Clock: ${target.clock}` : ''}
+FEN after: ${target.fenAfter}
+(You can include {"ply": ${target.ply}, "label": "${moveLabel}"} in "jumpPlies".)`,
+      badge: lang === 'es' ? `Partida · ${moveLabel}` : `Game · ${moveLabel}`,
+      statusLabels: [moveLabel],
+    };
   }
 
-  const endFen = chess.fen();
-  const lines = analyzeFn
-    ? await analyzeFn(endFen)
-    : await getStockfishEngine().analyzePosition(endFen, { depth: 13, multipv: 2, signal });
+  const moments = summary.criticalMoments.slice(0, 6).map((cm) => {
+    const label = `${cm.moveNumber}${cm.color === 'w' ? '.' : '...'}${cm.san}`;
+    return `- ply ${cm.ply}: ${label} (${cm.quality}, ${formatScore(cm.evalBefore)} → ${formatScore(cm.evalAfter)}, -${cm.winProbLoss.toFixed(1)}% win${cm.bestMoveSan ? `, best: ${cm.bestMoveSan}` : ''})`;
+  });
 
-  const top = lines[0];
-  const scoreText = formatScore(top?.score ?? null);
-  const replyPv =
-    top && top.pvSan.length > 0 ? formatPvWithNumbers(endFen, top.pvSan, 6) : '(terminal / none)';
+  return {
+    promptText: `TOOL RESULT (inspect_game · verified game summary):
+White: ${sanitizePromptField(game.white.name, 40) || 'White'} (${fmtPct(summary.whiteAccuracy)}, ${summary.whiteAcpl ?? '—'} ACPL)
+Black: ${sanitizePromptField(game.black.name, 40) || 'Black'} (${fmtPct(summary.blackAccuracy)}, ${summary.blackAcpl ?? '—'} ACPL)
+Phases: Opening W ${fmtPct(summary.phaseAccuracy.opening.w)} / B ${fmtPct(summary.phaseAccuracy.opening.b)} | Middlegame W ${fmtPct(summary.phaseAccuracy.middlegame.w)} / B ${fmtPct(summary.phaseAccuracy.middlegame.b)} | Endgame W ${fmtPct(summary.phaseAccuracy.endgame.w)} / B ${fmtPct(summary.phaseAccuracy.endgame.b)}
+Top critical moments (use exact "ply" numbers in "jumpPlies"):
+${moments.length > 0 ? moments.join('\n') : '(No major mistakes recorded in analyzed moves.)'}`,
+    badge: lang === 'es' ? 'Resumen de partida' : 'Game summary',
+    statusLabels: [lang === 'es' ? 'resumen de partida' : 'game summary'],
+  };
+}
 
-  return `TOOL RESULT (evaluate_moves verified by Stockfish 19):
-Played from ${call.from}: ${playedSan.join(' ')}
-Resulting FEN: ${endFen}
-Stockfish evaluation (White perspective): ${scoreText}
-Best continuation after ${playedSan.join(' ')}: ${replyPv}`;
+/**
+ * Execute `search_notebook` locally against the user's saved Mistake Notebook entries.
+ */
+export function executeSearchNotebookTool(
+  entries: MistakeEntry[],
+  call: SearchNotebookToolCall,
+  lang: 'en' | 'es'
+): ExecutedToolOutcome {
+  if (entries.length === 0) {
+    return {
+      promptText: 'TOOL RESULT (search_notebook): The student has 0 saved mistakes in their Mistake Notebook so far.',
+      badge: lang === 'es' ? 'Cuaderno (vacío)' : 'Notebook (empty)',
+      statusLabels: [lang === 'es' ? 'cuaderno' : 'notebook'],
+    };
+  }
+
+  const q = call.query?.toLowerCase().trim() ?? '';
+  const tagFilter = call.tag?.toLowerCase().trim() ?? '';
+
+  const matched = entries.filter((e) => {
+    if (tagFilter && !e.tags.some((t) => t.toLowerCase().includes(tagFilter))) return false;
+    if (!q) return true;
+    const hay = `${e.headline} ${e.playedSan} ${e.bestMoveSan} ${e.opening ?? ''} ${e.tags.join(' ')}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  const tagCounts = new Map<string, number>();
+  for (const e of entries) {
+    for (const tag of e.tags) {
+      tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
+    }
+  }
+  const topTags = Array.from(tagCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([tag, count]) => `${tag} (${count}x)`)
+    .join(', ');
+
+  const sample = (matched.length > 0 ? matched : entries).slice(0, 5).map((e) => {
+    return `- ${e.playedSan} (best ${e.bestMoveSan}, -${e.winProbLoss.toFixed(0)}% win, ${e.opening ?? 'Opening N/A'}): "${e.headline}" [${e.tags.join(', ')}] (solved ${e.practiceSolved}/${e.practiceAttempts})`;
+  });
+
+  return {
+    promptText: `TOOL RESULT (search_notebook · ${matched.length} matching of ${entries.length} total mistakes):
+Top recurring tags across notebook: ${topTags || 'none'}
+Matching saved mistakes:
+${sample.join('\n')}`,
+    badge:
+      lang === 'es'
+        ? `Cuaderno (${matched.length}/${entries.length})`
+        : `Notebook (${matched.length}/${entries.length})`,
+    statusLabels: [lang === 'es' ? 'cuaderno' : 'notebook'],
+  };
 }
 
 /**
@@ -848,11 +1067,13 @@ export async function coachFollowUpStructured(params: {
   question: string;
   whatIf?: WhatIfContext | null;
   playerMemory?: string;
+  notebookEntries?: MistakeEntry[];
   humanLens?: HumanLensAssessment | null;
   syzygy?: SyzygyResult | null;
   coachMode?: CoachModeOption;
   onDelta?: (chunk: string) => void;
-  onToolRunning?: (moves: string[]) => void;
+  onToolRunning?: (labels: string[]) => void;
+  onBundleUpdate?: (bundle: VerifiedLineBundle) => void;
   analyzeFenFn?: (fen: string) => Promise<EngineLine[]>;
   signal?: AbortSignal;
 }): Promise<CoachCallResult> {
@@ -864,11 +1085,13 @@ export async function coachFollowUpStructured(params: {
     question,
     whatIf,
     playerMemory,
+    notebookEntries = [],
     humanLens,
     syzygy,
     coachMode = 'direct',
     onDelta = () => {},
     onToolRunning,
+    onBundleUpdate,
     analyzeFenFn,
     signal,
   } = params;
@@ -924,7 +1147,7 @@ Mejor respuesta de Stockfish tras ${whatIf.playedSan}: ${refutationFormatted} ($
     { role: 'user', content: question },
   ];
 
-  // First call: model either answers directly in JSON or calls `evaluate_moves`
+  // First call: model either answers directly in JSON or calls one of the local Coach tools
   const firstRaw = await runLLMStream(config, baseMessages, onDelta, signal);
   const firstParsed: ParsedCoachOutput = parseCoachOutput(firstRaw, bundle);
 
@@ -932,28 +1155,66 @@ Mejor respuesta de Stockfish tras ${whatIf.playedSan}: ${refutationFormatted} ($
     if (signal?.aborted) {
       throw new DOMException('Aborted', 'AbortError');
     }
-    onToolRunning?.(firstParsed.call.moves);
-    const toolResult = await executeEvaluateMovesTool(move, firstParsed.call, analyzeFenFn, signal);
+
+    const call: CoachToolCall = firstParsed.call;
+    let outcome: ExecutedToolOutcome;
+
+    if (call.tool === 'evaluate_moves') {
+      onToolRunning?.(call.moves);
+      outcome = await executeEvaluateLinesTool(
+        move,
+        {
+          tool: 'evaluate_lines',
+          lines: [{ from: call.from, moves: call.moves, label: call.moves.join(' ') }],
+        },
+        bundle,
+        analyzeFenFn,
+        signal
+      );
+    } else if (call.tool === 'evaluate_lines') {
+      const previewLabels = call.lines.map((l) => l.label || l.moves.join(' '));
+      onToolRunning?.(previewLabels);
+      outcome = await executeEvaluateLinesTool(move, call, bundle, analyzeFenFn, signal);
+    } else if (call.tool === 'inspect_game') {
+      const statusLabel =
+        call.ply !== undefined
+          ? `ply ${call.ply}`
+          : config.language === 'es'
+            ? 'resumen de partida'
+            : 'game summary';
+      onToolRunning?.([statusLabel]);
+      outcome = executeInspectGameTool(game, call, config.language);
+    } else {
+      const statusLabel = call.tag || call.query || (config.language === 'es' ? 'cuaderno' : 'notebook');
+      onToolRunning?.([statusLabel]);
+      outcome = executeSearchNotebookTool(notebookEntries, call, config.language);
+    }
+
     if (signal?.aborted) {
       throw new DOMException('Aborted', 'AbortError');
     }
+
+    // Notify UI immediately so streaming steps referencing L_TOOL_1..3 render live!
+    const snapshotBundle: VerifiedLineBundle = { ...bundle };
+    onBundleUpdate?.(snapshotBundle);
 
     const secondMessages: LLMMessage[] = [
       ...baseMessages,
       { role: 'assistant', content: firstRaw },
       {
         role: 'user',
-        content: `${toolResult}\n\nNow return the final JSON answer (do NOT call any tool again).`,
+        content: `${outcome.promptText}\n\nNow return the final unified JSON coaching card (do NOT call any tool again).`,
       },
     ];
 
     const secondRaw = await runLLMStream(config, secondMessages, onDelta, signal);
-    const secondParsed = parseCoachOutput(secondRaw, bundle);
+    const secondParsed = parseCoachOutput(secondRaw, snapshotBundle);
     return {
       rawText: secondRaw,
       structured: secondParsed.kind === 'structured' ? secondParsed.data : undefined,
-      lineBundle: bundle,
-      toolResultSummary: toolResult,
+      lineBundle: snapshotBundle,
+      toolResultSummary: outcome.promptText,
+      toolsUsed: [outcome.badge],
     };
   }
 

@@ -4,7 +4,13 @@ import type { Key } from 'chessground/types';
 import type { AnalyzedMove, Score } from '../types/chess';
 import { formatPvWithNumbers } from '../engine/stockfish';
 
-export type VerifiedLineId = 'L_REF' | 'L_BEST' | 'L_ALT';
+export type VerifiedLineId =
+  | 'L_REF'
+  | 'L_BEST'
+  | 'L_ALT'
+  | 'L_TOOL_1'
+  | 'L_TOOL_2'
+  | 'L_TOOL_3';
 export type AnnotationColor = 'green' | 'red' | 'yellow' | 'blue';
 
 export interface VerifiedLineData {
@@ -13,6 +19,8 @@ export interface VerifiedLineData {
   pvUci: string[];
   pvSan: string[];
   score: Score;
+  /** Optional human-readable tag when created by an on-demand Stockfish tool */
+  label?: string;
 }
 
 export type VerifiedLineBundle = Partial<Record<VerifiedLineId, VerifiedLineData>>;
@@ -37,19 +45,31 @@ export interface CoachStep {
   squares: BoardAnnotationSquare[];
 }
 
+export interface JumpPlyLink {
+  ply: number;
+  label: string;
+}
+
 export interface StructuredCoachResponse {
   headline: string;
   tags: string[];
   steps: CoachStep[];
   betterPlan?: {
-    lineId: 'L_BEST' | 'L_ALT';
+    lineId: 'L_BEST' | 'L_ALT' | 'L_TOOL_1' | 'L_TOOL_2' | 'L_TOOL_3';
     caption: string;
   };
   hint?: string;
+  jumpPlies?: JumpPlyLink[];
   followUps: string[];
   arrows: BoardAnnotationArrow[];
   squares: BoardAnnotationSquare[];
   reply?: string;
+}
+
+export interface EvaluateLineRequest {
+  from: 'before' | 'after';
+  moves: string[];
+  label?: string;
 }
 
 export interface EvaluateMovesToolCall {
@@ -58,9 +78,32 @@ export interface EvaluateMovesToolCall {
   moves: string[];
 }
 
+export interface EvaluateLinesToolCall {
+  tool: 'evaluate_lines';
+  lines: EvaluateLineRequest[];
+}
+
+export interface InspectGameToolCall {
+  tool: 'inspect_game';
+  focus: 'summary' | 'critical' | 'ply';
+  ply?: number;
+}
+
+export interface SearchNotebookToolCall {
+  tool: 'search_notebook';
+  query?: string;
+  tag?: string;
+}
+
+export type CoachToolCall =
+  | EvaluateMovesToolCall
+  | EvaluateLinesToolCall
+  | InspectGameToolCall
+  | SearchNotebookToolCall;
+
 export type ParsedCoachOutput =
   | { kind: 'structured'; data: StructuredCoachResponse }
-  | { kind: 'tool_call'; call: EvaluateMovesToolCall }
+  | { kind: 'tool_call'; call: CoachToolCall }
   | { kind: 'text'; text: string };
 
 export interface PartialStructuredCoach {
@@ -81,7 +124,17 @@ export type PartialCoachStreamOutput =
 
 const SQUARE_RE = /^[a-h][1-8]$/;
 const VALID_COLORS = new Set<AnnotationColor>(['green', 'red', 'yellow', 'blue']);
-const VALID_LINE_IDS = new Set<VerifiedLineId>(['L_REF', 'L_BEST', 'L_ALT']);
+const VALID_LINE_IDS = new Set<VerifiedLineId>([
+  'L_REF',
+  'L_BEST',
+  'L_ALT',
+  'L_TOOL_1',
+  'L_TOOL_2',
+  'L_TOOL_3',
+]);
+const VALID_BETTER_PLAN_IDS = new Set<
+  'L_BEST' | 'L_ALT' | 'L_TOOL_1' | 'L_TOOL_2' | 'L_TOOL_3'
+>(['L_BEST', 'L_ALT', 'L_TOOL_1', 'L_TOOL_2', 'L_TOOL_3']);
 
 /**
  * Build the verified Stockfish line bundle for a move so the LLM can only
@@ -130,7 +183,14 @@ export function buildVerifiedLineBundle(move: AnalyzedMove): VerifiedLineBundle 
  */
 export function formatVerifiedLinesForPrompt(bundle: VerifiedLineBundle): string {
   const lines: string[] = [];
-  for (const id of ['L_REF', 'L_BEST', 'L_ALT'] as const) {
+  for (const id of [
+    'L_REF',
+    'L_BEST',
+    'L_ALT',
+    'L_TOOL_1',
+    'L_TOOL_2',
+    'L_TOOL_3',
+  ] as const) {
     const entry = bundle[id];
     if (!entry || entry.pvSan.length === 0) continue;
     const indexed = entry.pvSan.map((san, idx) => `[${idx}]${san}`).join(' ');
@@ -139,7 +199,11 @@ export function formatVerifiedLinesForPrompt(bundle: VerifiedLineBundle): string
         ? 'Refutation/reply AFTER the played move'
         : id === 'L_BEST'
           ? 'Best Stockfish line BEFORE the played move'
-          : '2nd best Stockfish line BEFORE the played move';
+          : id === 'L_ALT'
+            ? '2nd best Stockfish line BEFORE the played move'
+            : entry.label
+              ? `Tool-verified Stockfish line (${entry.label})`
+              : 'Tool-verified Stockfish line';
     lines.push(`${id} (${role}): ${indexed}`);
   }
   return lines.join('\n');
@@ -262,12 +326,12 @@ export function parseCoachOutput(
     return { kind: 'text', text: raw.trim() };
   }
 
-  // 1. Check for Stockfish evaluation tool call
+  // 1. Check for flexible Coach tool calls
   if (obj.tool === 'evaluate_moves' && Array.isArray(obj.moves)) {
     const moves = obj.moves
       .map((m) => String(m ?? '').trim())
       .filter((m) => m.length >= 2 && m.length <= 8)
-      .slice(0, 4);
+      .slice(0, 6);
     if (moves.length > 0) {
       return {
         kind: 'tool_call',
@@ -278,6 +342,75 @@ export function parseCoachOutput(
         },
       };
     }
+  }
+
+  if (obj.tool === 'evaluate_lines' && Array.isArray(obj.lines)) {
+    const parsedLines: EvaluateLineRequest[] = [];
+    for (const rawLine of obj.lines.slice(0, 3)) {
+      if (!rawLine || typeof rawLine !== 'object') continue;
+      const item = rawLine as Record<string, unknown>;
+      if (!Array.isArray(item.moves)) continue;
+      const moves = item.moves
+        .map((m) => String(m ?? '').trim())
+        .filter((m) => m.length >= 2 && m.length <= 8)
+        .slice(0, 6);
+      if (moves.length === 0) continue;
+      const label =
+        typeof item.label === 'string' && item.label.trim().length > 0
+          ? item.label.trim().slice(0, 48)
+          : undefined;
+      parsedLines.push({
+        from: item.from === 'before' ? 'before' : 'after',
+        moves,
+        label,
+      });
+    }
+    if (parsedLines.length > 0) {
+      return {
+        kind: 'tool_call',
+        call: {
+          tool: 'evaluate_lines',
+          lines: parsedLines,
+        },
+      };
+    }
+  }
+
+  if (obj.tool === 'inspect_game') {
+    const rawFocus = typeof obj.focus === 'string' ? obj.focus.trim().toLowerCase() : 'summary';
+    const focus: InspectGameToolCall['focus'] =
+      rawFocus === 'critical' || rawFocus === 'ply' ? rawFocus : 'summary';
+    const ply =
+      typeof obj.ply === 'number' && Number.isFinite(obj.ply) && obj.ply >= 1
+        ? Math.round(obj.ply)
+        : undefined;
+    return {
+      kind: 'tool_call',
+      call: {
+        tool: 'inspect_game',
+        focus: ply !== undefined ? 'ply' : focus,
+        ply,
+      },
+    };
+  }
+
+  if (obj.tool === 'search_notebook') {
+    const query =
+      typeof obj.query === 'string' && obj.query.trim().length > 0
+        ? obj.query.trim().slice(0, 80)
+        : undefined;
+    const tag =
+      typeof obj.tag === 'string' && obj.tag.trim().length > 0
+        ? obj.tag.trim().slice(0, 48)
+        : undefined;
+    return {
+      kind: 'tool_call',
+      call: {
+        tool: 'search_notebook',
+        query,
+        tag,
+      },
+    };
   }
 
   // 2. Validate structured response fields
@@ -295,7 +428,7 @@ export function parseCoachOutput(
     : [];
 
   const steps: CoachStep[] = [];
-  let primaryLineId: VerifiedLineId | null = null;
+  let primaryNonToolLineId: VerifiedLineId | null = null;
   if (Array.isArray(obj.steps)) {
     for (const rawStep of obj.steps.slice(0, 4)) {
       if (!rawStep || typeof rawStep !== 'object') continue;
@@ -305,12 +438,16 @@ export function parseCoachOutput(
       const line = bundle[lineId];
       if (!line || line.pvUci.length === 0) continue;
 
-      // Never mix different timelines inside a single step walkthrough (e.g. jumping
-      // from L_REF refutation back to L_BEST better plan, which belongs in `betterPlan`).
-      if (primaryLineId === null) {
-        primaryLineId = lineId;
-      } else if (lineId !== primaryLineId) {
-        continue;
+      const isToolLine = lineId.startsWith('L_TOOL_');
+      // For built-in game lines (L_REF/L_BEST/L_ALT), never mix timelines inside one walkthrough
+      // (betterPlan handles L_BEST). For on-demand tool lines (L_TOOL_1..3), allow comparing
+      // multiple requested lines side by side as separate steps.
+      if (!isToolLine) {
+        if (primaryNonToolLineId === null) {
+          primaryNonToolLineId = lineId;
+        } else if (lineId !== primaryNonToolLineId) {
+          continue;
+        }
       }
 
       const maxIdx = line.pvUci.length - 1;
@@ -321,9 +458,9 @@ export function parseCoachOutput(
       const caption = typeof s.caption === 'string' ? s.caption.trim() : '';
       if (!caption) continue;
 
-      // Ensure chronological progression along the same line (skip overlapping/duplicate plies)
+      // Ensure chronological progression when staying on the same line
       const prevStep = steps[steps.length - 1];
-      if (prevStep && toPly <= prevStep.toPly) continue;
+      if (prevStep && prevStep.lineId === lineId && toPly <= prevStep.toPly) continue;
 
       steps.push({
         lineId,
@@ -339,7 +476,10 @@ export function parseCoachOutput(
   let betterPlan: StructuredCoachResponse['betterPlan'];
   if (obj.betterPlan && typeof obj.betterPlan === 'object') {
     const bp = obj.betterPlan as Record<string, unknown>;
-    const bpLineId: 'L_BEST' | 'L_ALT' = bp.lineId === 'L_ALT' ? 'L_ALT' : 'L_BEST';
+    const rawBpId = String(bp.lineId ?? 'L_BEST').trim() as NonNullable<
+      StructuredCoachResponse['betterPlan']
+    >['lineId'];
+    const bpLineId = VALID_BETTER_PLAN_IDS.has(rawBpId) ? rawBpId : 'L_BEST';
     const caption = typeof bp.caption === 'string' ? bp.caption.trim() : '';
     if (caption && bundle[bpLineId]) {
       betterPlan = { lineId: bpLineId, caption };
@@ -349,12 +489,32 @@ export function parseCoachOutput(
   // If betterPlan already shows L_BEST and the model only put L_BEST in steps despite L_REF existing,
   // avoid duplicating betterPlan as a redundant 1-step walkthrough.
   const filteredSteps =
-    betterPlan && primaryLineId === betterPlan.lineId && steps.length === 1 && steps[0].toPly === 0
+    betterPlan &&
+    primaryNonToolLineId === betterPlan.lineId &&
+    steps.length === 1 &&
+    steps[0].lineId === betterPlan.lineId &&
+    steps[0].toPly === 0
       ? []
       : steps;
 
   const hint =
     typeof obj.hint === 'string' && obj.hint.trim().length > 0 ? obj.hint.trim() : undefined;
+
+  const jumpPlies: JumpPlyLink[] = [];
+  if (Array.isArray(obj.jumpPlies)) {
+    const seenPlies = new Set<number>();
+    for (const rawJump of obj.jumpPlies.slice(0, 4)) {
+      if (!rawJump || typeof rawJump !== 'object') continue;
+      const jp = rawJump as Record<string, unknown>;
+      const ply =
+        typeof jp.ply === 'number' && Number.isFinite(jp.ply) ? Math.round(jp.ply) : 0;
+      const label = typeof jp.label === 'string' ? jp.label.trim().slice(0, 40) : '';
+      if (ply >= 1 && label && !seenPlies.has(ply)) {
+        seenPlies.add(ply);
+        jumpPlies.push({ ply, label });
+      }
+    }
+  }
 
   const followUps = Array.isArray(obj.followUps)
     ? obj.followUps
@@ -371,6 +531,7 @@ export function parseCoachOutput(
       steps: filteredSteps,
       betterPlan,
       hint,
+      jumpPlies: jumpPlies.length > 0 ? jumpPlies : undefined,
       followUps,
       arrows: parseArrows(obj.arrows),
       squares: parseSquares(obj.squares),
@@ -514,8 +675,9 @@ export function parsePartialCoachOutput(
             const s = JSON.parse(body.slice(objStart, i + 1)) as Record<string, unknown>;
             const lineId = String(s.lineId ?? '').trim() as VerifiedLineId;
             if (VALID_LINE_IDS.has(lineId) && bundle[lineId]?.pvUci.length) {
-              if (primaryLineId === null) primaryLineId = lineId;
-              if (lineId === primaryLineId) {
+              const isToolLine = lineId.startsWith('L_TOOL_');
+              if (!isToolLine && primaryLineId === null) primaryLineId = lineId;
+              if (isToolLine || lineId === primaryLineId) {
                 const maxIdx = bundle[lineId]!.pvUci.length - 1;
                 const fromPly = Math.max(0, Math.min(maxIdx, Math.round(Number(s.fromPly) || 0)));
                 const toPly = Math.max(
@@ -559,7 +721,7 @@ export function parsePartialCoachOutput(
         lineIdField?.complete &&
         VALID_LINE_IDS.has(lineId) &&
         bundle[lineId]?.pvUci.length &&
-        (primaryLineId === null || primaryLineId === lineId) &&
+        (lineId.startsWith('L_TOOL_') || primaryLineId === null || primaryLineId === lineId) &&
         captionField &&
         captionField.value.length > 0
       ) {
@@ -594,7 +756,10 @@ export function parsePartialCoachOutput(
     if (bpClosedMatch) {
       try {
         const bp = JSON.parse(bpClosedMatch[1]) as Record<string, unknown>;
-        const lineId: 'L_BEST' | 'L_ALT' = bp.lineId === 'L_ALT' ? 'L_ALT' : 'L_BEST';
+        const rawBpId = String(bp.lineId ?? 'L_BEST').trim() as NonNullable<
+          StructuredCoachResponse['betterPlan']
+        >['lineId'];
+        const lineId = VALID_BETTER_PLAN_IDS.has(rawBpId) ? rawBpId : 'L_BEST';
         const caption = typeof bp.caption === 'string' ? bp.caption.trim() : '';
         if (caption && bundle[lineId]) {
           betterPlan = { lineId, caption };
@@ -606,7 +771,10 @@ export function parsePartialCoachOutput(
     if (!betterPlan) {
       const lineIdField = extractPartialJsonStringField(bpSlice, 'lineId');
       const captionField = extractPartialJsonStringField(bpSlice, 'caption');
-      const lineId: 'L_BEST' | 'L_ALT' = lineIdField?.value === 'L_ALT' ? 'L_ALT' : 'L_BEST';
+      const rawBpId = (lineIdField?.value.trim() || 'L_BEST') as NonNullable<
+        StructuredCoachResponse['betterPlan']
+      >['lineId'];
+      const lineId = VALID_BETTER_PLAN_IDS.has(rawBpId) ? rawBpId : 'L_BEST';
       if (captionField && captionField.value.length > 0 && bundle[lineId]) {
         betterPlan = { lineId, caption: captionField.value };
         betterPlanStreaming = !captionField.complete;

@@ -369,12 +369,176 @@ describe('AI Provider adapters (mocked fetch)', () => {
     // Second call must include the Stockfish-verified tool result
     const secondBody = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
     const lastUserMsg = secondBody.messages[secondBody.messages.length - 1].content;
-    expect(lastUserMsg).toContain('TOOL RESULT (evaluate_moves verified by Stockfish 19)');
+    expect(lastUserMsg).toContain('verified by Stockfish 19');
+    expect(lastUserMsg).toContain('L_TOOL_1');
     expect(lastUserMsg).toContain('Nbxd2');
 
     expect(result.structured?.reply).toContain('7...Bxd2+');
     expect(result.structured?.arrows).toEqual([{ from: 'b4', to: 'd2', color: 'green' }]);
     expect(result.structured?.squares).toEqual([{ square: 'f7', color: 'green' }]);
+    expect(result.lineBundle?.L_TOOL_1?.pvSan[0]).toBe('Bxd2+');
+    expect(result.toolsUsed?.[0]).toContain('Bxd2+');
+  });
+
+  it('executes evaluate_lines with multiple lines, injects L_TOOL_1/L_TOOL_2, and streams live bundle updates', async () => {
+    fetchMock.mockResolvedValueOnce(
+      makeSseResponse([
+        'data: {"delta":"{\\"tool\\":\\"evaluate_lines\\",\\"lines\\":[{\\"from\\":\\"before\\",\\"moves\\":[\\"Bxd2+\\"]},{\\"from\\":\\"before\\",\\"moves\\":[\\"O-O\\"]}]}"}\n\n',
+        'data: [DONE]\n\n',
+      ])
+    );
+    fetchMock.mockResolvedValueOnce(
+      makeSseResponse([
+        'data: {"delta":"{\\"headline\\":\\"Bxd2+ beats O-O here.\\",\\"reply\\":\\"Both avoid the f7 blunder, but Bxd2+ is cleaner.\\",\\"tags\\":[\\"Bishop trade\\"],\\"steps\\":[{\\"lineId\\":\\"L_TOOL_1\\",\\"fromPly\\":0,\\"toPly\\":1,\\"caption\\":\\"Trade bishops first.\\"},{\\"lineId\\":\\"L_TOOL_2\\",\\"fromPly\\":0,\\"toPly\\":1,\\"caption\\":\\"O-O allows Bxb4.\\"}],\\"followUps\\":[\\"What after 8.Nbxd2?\\"]}"}\n\n',
+        'data: [DONE]\n\n',
+      ])
+    );
+
+    const bundleSnapshots: string[][] = [];
+    let callCount = 0;
+    const result = await coachFollowUpStructured({
+      config: {
+        provider: 'local-cli',
+        localCli: 'agy',
+        apiKey: '',
+        model: 'gemini-helium-low',
+        baseUrl: '/api/local-cli',
+        playerElo: 1200,
+        language: 'en',
+      },
+      game,
+      move,
+      history: [],
+      question: 'Compare 7...Bxd2+ vs 7...O-O',
+      onBundleUpdate: (b) => bundleSnapshots.push(Object.keys(b)),
+      analyzeFenFn: async () => {
+        callCount += 1;
+        return callCount === 1
+          ? [
+              {
+                multipv: 1,
+                score: { type: 'cp', value: 12 },
+                depth: 13,
+                pvUci: ['b1d2', 'd7d5'],
+                pvSan: ['Nbxd2', 'd5'],
+              },
+            ]
+          : [
+              {
+                multipv: 1,
+                score: { type: 'cp', value: 45 },
+                depth: 13,
+                pvUci: ['d2b4', 'c6b4'],
+                pvSan: ['Bxb4', 'Nxb4'],
+              },
+            ];
+      },
+    });
+
+    expect(bundleSnapshots.length).toBeGreaterThanOrEqual(1);
+    expect(bundleSnapshots[0]).toContain('L_TOOL_1');
+    expect(bundleSnapshots[0]).toContain('L_TOOL_2');
+    expect(result.lineBundle?.L_TOOL_1?.pvSan).toEqual(['Bxd2+', 'Nbxd2', 'd5']);
+    expect(result.lineBundle?.L_TOOL_2?.pvSan).toEqual(['O-O', 'Bxb4', 'Nxb4']);
+    expect(result.structured?.steps).toHaveLength(2);
+    expect(result.structured?.steps[0].lineId).toBe('L_TOOL_1');
+    expect(result.structured?.steps[1].lineId).toBe('L_TOOL_2');
+    expect(result.toolsUsed?.[0]).toContain('Stockfish');
+  });
+
+  it('executes inspect_game and search_notebook tools without Stockfish calls', async () => {
+    // 1) inspect_game
+    fetchMock.mockResolvedValueOnce(
+      makeSseResponse([
+        'data: {"delta":"{\\"tool\\":\\"inspect_game\\",\\"focus\\":\\"critical\\"}"}\n\n',
+        'data: [DONE]\n\n',
+      ])
+    );
+    fetchMock.mockResolvedValueOnce(
+      makeSseResponse([
+        'data: {"delta":"{\\"headline\\":\\"Turning point on move 7.\\",\\"reply\\":\\"7...Nxe4 was the biggest swing.\\",\\"jumpPlies\\":[{\\"ply\\":14,\\"label\\":\\"7...Nxe4\\"}]}"}\n\n',
+        'data: [DONE]\n\n',
+      ])
+    );
+
+    const inspectRes = await coachFollowUpStructured({
+      config: {
+        provider: 'local-cli',
+        localCli: 'agy',
+        apiKey: '',
+        model: 'gemini-helium-low',
+        baseUrl: '/api/local-cli',
+        playerElo: 1200,
+        language: 'en',
+      },
+      game,
+      move,
+      history: [],
+      question: 'Where did the game turn?',
+    });
+
+    expect(inspectRes.structured?.jumpPlies).toEqual([{ ply: 14, label: '7...Nxe4' }]);
+    expect(inspectRes.toolsUsed?.[0]).toBeTruthy();
+
+    // 2) search_notebook
+    fetchMock.mockResolvedValueOnce(
+      makeSseResponse([
+        'data: {"delta":"{\\"tool\\":\\"search_notebook\\",\\"tag\\":\\"Weak f7\\"}"}\n\n',
+        'data: [DONE]\n\n',
+      ])
+    );
+    fetchMock.mockResolvedValueOnce(
+      makeSseResponse([
+        'data: {"delta":"{\\"headline\\":\\"Recurring f7 pattern.\\",\\"reply\\":\\"You missed f7 tactics in previous games too.\\"}"}\n\n',
+        'data: [DONE]\n\n',
+      ])
+    );
+
+    const nbRes = await coachFollowUpStructured({
+      config: {
+        provider: 'local-cli',
+        localCli: 'agy',
+        apiKey: '',
+        model: 'gemini-helium-low',
+        baseUrl: '/api/local-cli',
+        playerElo: 1200,
+        language: 'en',
+      },
+      game,
+      move,
+      history: [],
+      question: 'Do I keep falling for f7 tactics?',
+      notebookEntries: [
+        {
+          id: 'prev:14',
+          createdAt: '2026-01-01T00:00:00Z',
+          gameId: 'prev',
+          gameTitle: 'Club White vs Club Black',
+          phase: 'opening',
+          ply: 14,
+          moveNumber: 7,
+          side: 'b',
+          fenBefore: move.fenBefore,
+          fenAfter: move.fenAfter,
+          playedUci: 'f6e4',
+          playedSan: 'Nxe4',
+          bestMoveUci: 'b4d2',
+          bestMoveSan: 'Bxd2+',
+          quality: 'blunder',
+          winProbLoss: 25,
+          evalBefore: '+0.1',
+          evalAfter: '+3.5',
+          tags: ['Weak f7'],
+          headline: 'Nxe4 drops f7',
+          practiceAttempts: 2,
+          practiceSolved: 1,
+          practiceStreak: 1,
+        },
+      ],
+    });
+
+    expect(nbRes.structured?.headline).toContain('f7');
+    expect(nbRes.toolsUsed?.[0]).toBeTruthy();
   });
 
   it('handles /api/local-cli/status gracefully when bridge is unavailable', async () => {

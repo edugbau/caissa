@@ -170,6 +170,8 @@ export interface TranslationDict {
     stepNextTitle: string;
     replayStepTitle: string;
     clearChatTitle: string;
+    retryReplyTitle: string;
+    jumpToMoveBtn: (label: string) => string;
     quickModelTitle: string;
     quickModelAllSettings: string;
     thinkingStockfish: string;
@@ -375,7 +377,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       copyPromptTitle: 'Copy Stockfish-verified prompt to paste into ChatGPT / Claude / Gemini web',
       copyPromptBtn: 'Copy prompt',
       copiedPromptBtn: 'Copied!',
-      statusToolRunning: (moves) => `Stockfish checking ${moves}…`,
+      statusToolRunning: (label) => `Checking ${label}…`,
       stepLabel: (idx) => `Step ${idx + 1}`,
       betterPlanHeading: 'Better plan',
       previewLineBtn: 'Show on board',
@@ -393,6 +395,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       stepNextTitle: 'Next step (→)',
       replayStepTitle: 'Replay sequence',
       clearChatTitle: 'Clear chat for this move',
+      retryReplyTitle: 'Regenerate this reply',
+      jumpToMoveBtn: (label) => `Go to ${label}`,
       quickModelTitle: 'Switch AI model or effort',
       quickModelAllSettings: 'Provider & API Key settings…',
       thinkingStockfish: 'Analyzing lines with Stockfish 19…',
@@ -644,7 +648,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       copyPromptTitle: 'Copiar prompt verificado con Stockfish para pegar en ChatGPT / Claude / Gemini web',
       copyPromptBtn: 'Copiar prompt',
       copiedPromptBtn: '¡Copiado!',
-      statusToolRunning: (moves) => `Stockfish evaluando ${moves}…`,
+      statusToolRunning: (label) => `Consultando ${label}…`,
       stepLabel: (idx) => `Paso ${idx + 1}`,
       betterPlanHeading: 'Mejor plan',
       previewLineBtn: 'Ver en tablero',
@@ -662,6 +666,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       stepNextTitle: 'Paso siguiente (→)',
       replayStepTitle: 'Repetir secuencia',
       clearChatTitle: 'Limpiar conversación de esta jugada',
+      retryReplyTitle: 'Regenerar esta respuesta',
+      jumpToMoveBtn: (label) => `Ir a ${label}`,
       quickModelTitle: 'Cambiar modelo o esfuerzo de IA',
       quickModelAllSettings: 'Ajustes de proveedor y API Key…',
       thinkingStockfish: 'Calculando líneas con Stockfish 19…',

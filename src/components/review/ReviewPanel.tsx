@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowUpRight,
   Bookmark,
   BookmarkCheck,
   Check,
@@ -21,6 +22,8 @@ import {
   SlidersHorizontal,
   Sparkles,
   Square,
+  Trash2,
+  Wrench,
 } from 'lucide-react';
 import type {
   AIConfig,
@@ -85,6 +88,7 @@ interface ReviewPanelProps {
   messages: ChatMessage[];
   coachStatus: 'idle' | 'stockfish' | 'streaming' | 'tool';
   coachToolLabel: string | null;
+  streamingMessageId?: string | null;
   coachError: string | null;
   activeStepKey: string | null;
   isCurrentMoveSaved: boolean;
@@ -109,6 +113,7 @@ interface ReviewPanelProps {
   isPreparingRetry?: boolean;
   onCopyPrompt: () => Promise<boolean>;
   onSendQuestion: (question: string) => void;
+  onRetryLastMessage?: () => void;
   onStopStreaming: () => void;
   onClearChat: () => void;
   onQuickChangeModel: (nextModel: string) => void;
@@ -354,7 +359,9 @@ function StreamingCoachCard({
         </ol>
       )}
 
-      {showBetterPlan && partial.betterPlan && bundle[partial.betterPlan.lineId] && (
+      {(showBetterPlan || partial.betterPlan?.lineId.startsWith('L_TOOL_')) &&
+        partial.betterPlan &&
+        bundle[partial.betterPlan.lineId] && (
         <div
           className="caissa-fade-up flex flex-col items-start justify-between gap-2.5 p-3 sm:flex-row sm:gap-3"
           style={{
@@ -415,6 +422,7 @@ function AssistantMessageBlock({
   msgIdx,
   totalMessages,
   isBusy,
+  isStreamingThisMessage,
   coachStatus,
   coachToolLabel,
   bundle,
@@ -430,6 +438,8 @@ function AssistantMessageBlock({
   onActivateStep,
   onPreviewBetterPlan,
   onShowAnnotations,
+  onSelectPly,
+  onRetryLastMessage,
   onClearChat,
   onHoverNotation,
 }: {
@@ -437,6 +447,7 @@ function AssistantMessageBlock({
   msgIdx: number;
   totalMessages: number;
   isBusy: boolean;
+  isStreamingThisMessage: boolean;
   coachStatus: 'idle' | 'stockfish' | 'streaming' | 'tool';
   coachToolLabel: string | null;
   bundle: VerifiedLineBundle;
@@ -455,13 +466,18 @@ function AssistantMessageBlock({
     index: number,
     bundle: VerifiedLineBundle
   ) => void;
-  onPreviewBetterPlan: (lineId: 'L_BEST' | 'L_ALT', bundle: VerifiedLineBundle) => void;
+  onPreviewBetterPlan: (
+    lineId: NonNullable<StructuredCoachResponse['betterPlan']>['lineId'],
+    bundle: VerifiedLineBundle
+  ) => void;
   onShowAnnotations: (arrows: BoardAnnotationArrow[], squares: BoardAnnotationSquare[]) => void;
+  onSelectPly: (ply: number) => void;
+  onRetryLastMessage?: () => void;
   onClearChat: () => void;
   onHoverNotation?: HoverNotationHandler;
 }) {
   const t = TRANSLATIONS[lang];
-  const isActiveNetworkStream = isBusy && msgIdx === totalMessages - 1;
+  const isActiveNetworkStream = isBusy && isStreamingThisMessage;
   const trimmedContent = msg.content.trim();
   const shouldAnimate =
     !reduceMotion &&
@@ -474,7 +490,7 @@ function AssistantMessageBlock({
   const [skipped, setSkipped] = useState(false);
   const carryRef = useRef<number>(0);
 
-  // Reset if message content gets cleared (e.g. after evaluate_moves tool call)
+  // Reset if message content gets cleared (e.g. after tool call or in-place Retry)
   useEffect(() => {
     if (msg.content.length < revealedLen) {
       carryRef.current = 0;
@@ -557,17 +573,31 @@ function AssistantMessageBlock({
             </span>
           )}
         </div>
-        {msgIdx === 0 && totalMessages > 1 && !isBusy && (
-          <button
-            type="button"
-            onClick={onClearChat}
-            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded transition hover:opacity-80"
-            style={{ color: 'var(--text-muted)' }}
-            title={t.review.clearChatTitle}
-            aria-label={t.review.clearChatTitle}
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-          </button>
+        {msgIdx === totalMessages - 1 && !isBusy && !isAnimating && (
+          <div className="flex items-center gap-1">
+            {onRetryLastMessage && (
+              <button
+                type="button"
+                onClick={onRetryLastMessage}
+                className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded transition hover:opacity-80"
+                style={{ color: 'var(--text-muted)' }}
+                title={t.review.retryReplyTitle}
+                aria-label={t.review.retryReplyTitle}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClearChat}
+              className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded transition hover:opacity-80"
+              style={{ color: 'var(--text-muted)' }}
+              title={t.review.clearChatTitle}
+              aria-label={t.review.clearChatTitle}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
         )}
       </div>
 
@@ -577,6 +607,7 @@ function AssistantMessageBlock({
             msgId={msg.id}
             data={msg.structured}
             bundle={bundle}
+            toolsUsed={msg.toolsUsed}
             lang={lang}
             notationStyle={notationStyle}
             activeStepKey={activeStepKey}
@@ -588,6 +619,7 @@ function AssistantMessageBlock({
             onActivateStep={onActivateStep}
             onPreviewBetterPlan={onPreviewBetterPlan}
             onShowAnnotations={onShowAnnotations}
+            onSelectPly={onSelectPly}
             onHoverNotation={onHoverNotation}
           />
         ) : isAnimating && partialStream?.kind === 'partial' ? (
@@ -695,6 +727,7 @@ function StructuredCoachCard({
   msgId,
   data,
   bundle,
+  toolsUsed,
   lang,
   notationStyle,
   activeStepKey,
@@ -706,11 +739,13 @@ function StructuredCoachCard({
   onActivateStep,
   onPreviewBetterPlan,
   onShowAnnotations,
+  onSelectPly,
   onHoverNotation,
 }: {
   msgId: string;
   data: StructuredCoachResponse;
   bundle: VerifiedLineBundle;
+  toolsUsed?: string[];
   lang: Language;
   notationStyle: NotationStyle;
   activeStepKey: string | null;
@@ -725,15 +760,44 @@ function StructuredCoachCard({
     index: number,
     bundle: VerifiedLineBundle
   ) => void;
-  onPreviewBetterPlan: (lineId: 'L_BEST' | 'L_ALT', bundle: VerifiedLineBundle) => void;
+  onPreviewBetterPlan: (
+    lineId: NonNullable<StructuredCoachResponse['betterPlan']>['lineId'],
+    bundle: VerifiedLineBundle
+  ) => void;
   onShowAnnotations: (arrows: BoardAnnotationArrow[], squares: BoardAnnotationSquare[]) => void;
+  onSelectPly: (ply: number) => void;
   onHoverNotation?: HoverNotationHandler;
 }) {
   const t = TRANSLATIONS[lang];
   const hasBoardHighlights = data.arrows.length > 0 || data.squares.length > 0;
+  const allowBetterPlan =
+    Boolean(data.betterPlan) &&
+    Boolean(bundle[data.betterPlan!.lineId]) &&
+    (showBetterPlan || data.betterPlan!.lineId.startsWith('L_TOOL_'));
 
   return (
     <div className="space-y-3.5">
+      {/* Subtle verification pill when local Coach tools ran */}
+      {toolsUsed && toolsUsed.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {toolsUsed.map((toolBadge, idx) => (
+            <span
+              key={`${toolBadge}-${idx}`}
+              className="font-mono-num inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium"
+              style={{
+                backgroundColor: 'var(--accent-soft)',
+                color: 'var(--highlight)',
+                border: '1px solid var(--border)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              <Wrench className="h-2.5 w-2.5 shrink-0" />
+              <span>{toolBadge}</span>
+            </span>
+          ))}
+        </div>
+      )}
+
       {/* Direct punchy headline or follow-up reply */}
       {data.headline && (
         <h3 className="font-display caissa-coach-headline font-semibold tracking-tight">
@@ -825,8 +889,8 @@ function StructuredCoachCard({
         </ol>
       )}
 
-      {/* Better Plan card with a real solid button (suppressed on sound book/best moves) */}
-      {showBetterPlan && data.betterPlan && bundle[data.betterPlan.lineId] && (
+      {/* Better Plan card with a real solid button (suppressed on sound book/best moves, except tool lines) */}
+      {allowBetterPlan && data.betterPlan && bundle[data.betterPlan.lineId] && (
         <div
           className="flex flex-col items-start justify-between gap-2.5 p-3 sm:flex-row sm:gap-3"
           style={{
@@ -860,6 +924,30 @@ function StructuredCoachCard({
             <Play className="h-3 w-3 fill-current" />
             {formatSan(bundle[data.betterPlan.lineId]!.pvSan[0], notationStyle)}
           </button>
+        </div>
+      )}
+
+      {/* Clickable game-moment jump links (e.g. from inspect_game) */}
+      {data.jumpPlies && data.jumpPlies.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {data.jumpPlies.map((jp) => (
+            <button
+              key={`jump-${jp.ply}-${jp.label}`}
+              type="button"
+              onClick={() => onSelectPly(jp.ply)}
+              title={t.review.jumpToMoveBtn(jp.label)}
+              className="font-mono-num inline-flex cursor-pointer items-center gap-1 px-2 py-1 text-xs font-medium transition hover:opacity-85 active:scale-[0.98]"
+              style={{
+                backgroundColor: 'var(--surface-2)',
+                color: 'var(--text)',
+                border: '1px solid var(--border-strong)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              <ArrowUpRight className="h-3 w-3 shrink-0" style={{ color: 'var(--highlight)' }} />
+              <span>{formatMoveSequence(jp.label, notationStyle)}</span>
+            </button>
+          ))}
         </div>
       )}
 
@@ -928,6 +1016,7 @@ export function ReviewPanel({
   messages,
   coachStatus,
   coachToolLabel,
+  streamingMessageId = null,
   coachError,
   activeStepKey,
   isCurrentMoveSaved,
@@ -942,6 +1031,7 @@ export function ReviewPanel({
   isPreparingRetry = false,
   onCopyPrompt,
   onSendQuestion,
+  onRetryLastMessage,
   onStopStreaming,
   onClearChat,
   onQuickChangeModel,
@@ -1008,6 +1098,15 @@ export function ReviewPanel({
   const configIssue = validateAIConfig(aiConfig);
   const qualityMeta = currentMove?.quality ? MOVE_QUALITY_META[currentMove.quality] : null;
   const isBusy = coachStatus !== 'idle';
+  const hasExplainMessage = messages.some(
+    (m) => m.kind === 'explain' || m.id.startsWith('explain-') || m.id.startsWith('cached-')
+  );
+  const saveBtnMsgIdx = useMemo(() => {
+    const explainIdx = messages.findIndex(
+      (m) => m.kind === 'explain' || m.id.startsWith('explain-') || m.id.startsWith('cached-')
+    );
+    return explainIdx >= 0 ? explainIdx : messages.findIndex((m) => m.role === 'assistant');
+  }, [messages]);
   const showBetterPlanForMove = Boolean(
     !currentMove?.quality ||
       !['book', 'best', 'brilliant', 'great'].includes(currentMove.quality) ||
@@ -1619,7 +1718,7 @@ export function ReviewPanel({
                         ? t.review.statusToolRunning(coachToolLabel || '')
                         : coachStatus === 'streaming'
                           ? t.review.statusStreaming
-                          : messages.length > 0
+                          : hasExplainMessage
                             ? t.review.reExplain
                             : prefs.coachMode === 'socratic'
                               ? lang === 'es'
@@ -1704,6 +1803,9 @@ export function ReviewPanel({
 
             {messages.map((msg, msgIdx) => {
               if (msg.role === 'assistant') {
+                const isStreamingThis = streamingMessageId
+                  ? msg.id === streamingMessageId
+                  : msgIdx === messages.length - 1;
                 return (
                   <AssistantMessageBlock
                     key={msg.id}
@@ -1711,6 +1813,7 @@ export function ReviewPanel({
                     msgIdx={msgIdx}
                     totalMessages={messages.length}
                     isBusy={isBusy}
+                    isStreamingThisMessage={isStreamingThis}
                     coachStatus={coachStatus}
                     coachToolLabel={coachToolLabel}
                     bundle={msg.lineBundle ?? lineBundle}
@@ -1720,7 +1823,7 @@ export function ReviewPanel({
                     activeStepKey={activeStepKey}
                     showBetterPlan={showBetterPlanForMove}
                     canSaveToNotebook={Boolean(
-                      msgIdx === 0 &&
+                      msgIdx === saveBtnMsgIdx &&
                         currentMove?.quality &&
                         ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(currentMove.quality)
                     )}
@@ -1735,6 +1838,8 @@ export function ReviewPanel({
                       }
                     }}
                     onShowAnnotations={onShowAnnotations}
+                    onSelectPly={onSelectPly}
+                    onRetryLastMessage={onRetryLastMessage}
                     onClearChat={onClearChat}
                     onHoverNotation={onHoverNotation}
                   />
