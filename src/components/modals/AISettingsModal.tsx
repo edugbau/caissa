@@ -150,7 +150,7 @@ function GroupedModelSelect({
               onChange(resolveModelForFamily(nextFamily, activeEffort ?? 'low'));
             }
           }}
-          className="font-mono-num w-full px-3 py-2 text-xs"
+          className="font-mono-num w-full px-3 py-2 text-base sm:text-xs"
           style={{
             backgroundColor: 'var(--surface-2)',
             color: 'var(--text)',
@@ -209,7 +209,7 @@ function GroupedModelSelect({
             value={value}
             onChange={(e) => onChange(e.target.value)}
             placeholder="model-id..."
-            className="font-mono-num w-full bg-transparent px-3 py-2 text-xs"
+            className="font-mono-num w-full bg-transparent px-3 py-2 text-base sm:text-xs"
             style={{
               border: '1px solid var(--border)',
               borderRadius: 'var(--radius)',
@@ -233,7 +233,7 @@ function GroupedModelSelect({
             onChange(picked);
           }
         }}
-        className="font-mono-num w-full px-3 py-2 text-xs"
+        className="font-mono-num w-full px-3 py-2 text-base sm:text-xs"
         style={{
           backgroundColor: 'var(--surface-2)',
           color: 'var(--text)',
@@ -259,7 +259,7 @@ function GroupedModelSelect({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder="model-id..."
-          className="font-mono-num w-full bg-transparent px-3 py-2 text-xs"
+          className="font-mono-num w-full bg-transparent px-3 py-2 text-base sm:text-xs"
           style={{
             border: '1px solid var(--border)',
             borderRadius: 'var(--radius)',
@@ -402,7 +402,8 @@ export function AISettingsModal({
         </button>
       </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto p-5">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
           {/* Provider grid */}
           <div>
             <label className="mb-1.5 block text-xs font-medium">
@@ -618,7 +619,7 @@ export function AISettingsModal({
                     value={draft.apiKey}
                     onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })}
                     placeholder={providerHint.keyPlaceholder}
-                    className="font-mono-num w-full bg-transparent py-2 pr-9 pl-3 text-xs"
+                    className="font-mono-num w-full bg-transparent py-2 pr-9 pl-3 text-base sm:text-xs"
                     style={{
                       border: '1px solid var(--border)',
                       borderRadius: 'var(--radius)',
@@ -680,7 +681,7 @@ export function AISettingsModal({
                     type="text"
                     value={draft.baseUrl}
                     onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })}
-                    className="font-mono-num w-full bg-transparent px-3 py-2 text-xs"
+                    className="font-mono-num w-full bg-transparent px-3 py-2 text-base sm:text-xs"
                     style={{
                       border: '1px solid var(--border)',
                       borderRadius: 'var(--radius)',
@@ -760,12 +761,16 @@ export function AISettingsModal({
               <span>{t.settingsModal.privacyNotice}</span>
             </div>
           )}
+          </div>
 
-          <div className="flex justify-end gap-2 pt-1">
+          <div
+            className="flex shrink-0 justify-end gap-2 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5"
+            style={{ borderTop: '1px solid var(--border)' }}
+          >
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-1.5 text-xs font-medium"
+              className="px-3.5 py-2 text-xs font-medium sm:py-1.5"
               style={{
                 backgroundColor: 'var(--surface-2)',
                 borderRadius: 'var(--radius)',
@@ -775,7 +780,7 @@ export function AISettingsModal({
             </button>
             <button
               type="submit"
-              className="px-4 py-1.5 text-xs font-semibold"
+              className="px-4 py-2 text-xs font-semibold sm:py-1.5"
               style={{
                 backgroundColor: 'var(--accent)',
                 color: 'var(--accent-fg)',

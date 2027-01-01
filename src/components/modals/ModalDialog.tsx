@@ -25,7 +25,7 @@ export function ModalDialog({
   ariaLabelledBy,
   ariaLabel,
   maxWidthClass = 'max-w-xl',
-  maxHeightClass = 'max-h-[86vh]',
+  maxHeightClass = 'max-h-[90dvh] sm:max-h-[86dvh]',
   children,
 }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -87,7 +87,7 @@ export function ModalDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2.5 backdrop-blur-xs sm:p-4"
       onClick={onClose}
     >
       <div
