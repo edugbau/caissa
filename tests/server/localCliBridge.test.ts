@@ -12,7 +12,7 @@ import {
   parseCliStreamEvent,
   type LocalCliId,
 } from '../../server/localCliPlugin';
-import { isPrivateLanAddress } from '../../server/requestSecurity';
+import { buildSafeCliEnv, isPrivateLanAddress } from '../../server/requestSecurity';
 
 function createMockReq(
   method: string,
@@ -503,6 +503,44 @@ process.stdin.on('end', () => {
     } finally {
       if (prev === undefined) delete process.env.CAISSA_ALLOW_LAN_API;
       else process.env.CAISSA_ALLOW_LAN_API = prev;
+    }
+  });
+
+  it('auto-enables AGY_CLI_FORCE_FILE_TOKEN_STORAGE when file token exists while stripping unrelated secrets', () => {
+    const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'caissa-agy-home-'));
+    try {
+      // Without token file: stays unset, DBUS passed through, unrelated secrets stripped
+      const envWithoutFile = buildSafeCliEnv('/usr/bin', {
+        homeDir: fakeHome,
+        baseEnv: {
+          HOME: fakeHome,
+          DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus',
+          AWS_SECRET_ACCESS_KEY: 'super-secret',
+        },
+      });
+      expect(envWithoutFile.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBeUndefined();
+      expect(envWithoutFile.DBUS_SESSION_BUS_ADDRESS).toBe('unix:path=/run/user/1000/bus');
+      expect(envWithoutFile.AWS_SECRET_ACCESS_KEY).toBeUndefined();
+
+      // With non-empty file token: auto-enables file storage for headless servers
+      const agyDir = path.join(fakeHome, '.gemini', 'antigravity-cli');
+      fs.mkdirSync(agyDir, { recursive: true });
+      fs.writeFileSync(path.join(agyDir, 'antigravity-oauth-token-unified'), 'token-bytes');
+
+      const envWithFile = buildSafeCliEnv('/usr/bin', {
+        homeDir: fakeHome,
+        baseEnv: { HOME: fakeHome },
+      });
+      expect(envWithFile.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe('1');
+
+      // Explicit user override ('0') is respected
+      const envExplicitOff = buildSafeCliEnv('/usr/bin', {
+        homeDir: fakeHome,
+        baseEnv: { HOME: fakeHome, AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '0' },
+      });
+      expect(envExplicitOff.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe('0');
+    } finally {
+      fs.rmSync(fakeHome, { recursive: true, force: true });
     }
   });
 });

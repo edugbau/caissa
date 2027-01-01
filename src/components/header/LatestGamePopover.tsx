@@ -59,7 +59,7 @@ export function LatestGamePopover({
   useEffect(() => {
     if (!open) return;
     const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 0);
-    const onPointerDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
@@ -71,11 +71,11 @@ export function LatestGamePopover({
         toggleBtnRef.current?.focus();
       }
     };
-    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
     return () => {
       window.clearTimeout(focusTimer);
-      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [open]);
@@ -136,7 +136,7 @@ export function LatestGamePopover({
           title={pendingGameTitle}
         >
           <Radio className="h-3.5 w-3.5 shrink-0" />
-          <span className="max-w-[140px] truncate">
+          <span className="hidden max-w-[140px] truncate sm:inline">
             {lang === 'es' ? 'Nueva partida' : 'New game'}
           </span>
         </button>
@@ -174,7 +174,7 @@ export function LatestGamePopover({
           ) : (
             <RefreshCw className="h-3.5 w-3.5" />
           )}
-          <span className="hidden md:inline">
+          <span className="hidden lg:inline">
             {lang === 'es' ? 'Última' : 'Latest'}
           </span>
           {profile.autoWatch && hasUser && (
@@ -216,7 +216,7 @@ export function LatestGamePopover({
               ? 'Última partida y auto-detección'
               : 'Latest game and auto-watch'
           }
-          className="absolute top-full right-0 z-50 mt-2 w-[304px] max-w-[calc(100vw-24px)] shadow-2xl"
+          className="fixed inset-x-3 top-14 z-50 max-h-[calc(100dvh-72px)] overflow-y-auto shadow-2xl sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-[304px] sm:max-w-[calc(100vw-24px)]"
           style={{
             backgroundColor: 'var(--surface)',
             border: '1px solid var(--border-strong)',
@@ -281,7 +281,7 @@ export function LatestGamePopover({
                     ? 'Usuario de Chess.com (ej. Hikaru)'
                     : 'Chess.com username (e.g. Hikaru)'
               }
-              className="w-full px-3 py-2 text-xs"
+              className="w-full px-3 py-2 text-base sm:text-xs"
               style={{
                 backgroundColor: 'var(--surface-2)',
                 color: 'var(--text)',

@@ -128,23 +128,31 @@ export function findHangingPieces(chess: Chess): HangingPiece[] {
       if (attackers.length === 0) continue;
       const defenders = chess.attackers(cell.square, cell.color);
 
+      // A king cannot legally capture a defended piece and is never a "cheaper" attacker
+      const effectiveAttackers =
+        defenders.length > 0
+          ? attackers.filter((sq) => chess.get(sq)?.type !== 'k')
+          : attackers;
+      if (effectiveAttackers.length === 0) continue;
+
       const minAttackerValue = Math.min(
-        ...attackers.map((sq) => {
+        ...effectiveAttackers.map((sq) => {
           const p = chess.get(sq);
-          return p ? PIECE_VALUES[p.type] : 99;
+          if (!p || p.type === 'k') return 99;
+          return PIECE_VALUES[p.type];
         })
       );
 
       const isUndefended = defenders.length === 0;
       const attackedByCheaper = minAttackerValue < PIECE_VALUES[cell.type];
-      const outnumbered = attackers.length > defenders.length && cell.type !== 'p';
+      const outnumbered = effectiveAttackers.length > defenders.length && cell.type !== 'p';
 
       if (isUndefended || attackedByCheaper || outnumbered) {
         hanging.push({
           color: cell.color,
           piece: cell.type,
           square: cell.square,
-          attackers,
+          attackers: effectiveAttackers,
           defenders,
         });
       }
@@ -205,27 +213,42 @@ export function detectLikelySacrifice(
       to: uci.slice(2, 4),
       promotion: uci.length > 4 ? uci[4] : undefined,
     });
-    if (!move || move.piece === 'p' || move.piece === 'k') return false;
-
-    const enemy: Side = moverSide === 'w' ? 'b' : 'w';
-    const attackers = chess.attackers(move.to as Square, enemy);
-    if (attackers.length === 0) return false;
+    if (!move || move.color !== moverSide || move.piece === 'p' || move.piece === 'k') {
+      return false;
+    }
+    if (chess.isCheckmate()) return false;
 
     const movedVal = PIECE_VALUES[move.piece];
     const capturedVal = move.captured ? PIECE_VALUES[move.captured] : 0;
-    const defenders = chess.attackers(move.to as Square, moverSide);
+    if (movedVal - capturedVal < 2) return false;
 
-    if (defenders.length === 0 && movedVal > capturedVal + 1) {
-      return true;
+    // Only consider *legal* opponent captures on the destination square.
+    // This excludes illegal King captures on defended squares and pinned attackers.
+    const legalCapturesOnTo = chess
+      .moves({ verbose: true })
+      .filter((m) => m.to === move.to);
+    if (legalCapturesOnTo.length === 0) return false;
+
+    for (const cap of legalCapturesOnTo) {
+      const capVal = cap.piece === 'k' ? 99 : PIECE_VALUES[cap.piece];
+      chess.move(cap);
+      const canLegallyRecapture = chess
+        .moves({ verbose: true })
+        .some((m) => m.to === move.to);
+      chess.undo();
+
+      // Opponent can legally capture our piece for free (undefended or pinned defender)
+      if (!canLegallyRecapture) {
+        return true;
+      }
+
+      // Opponent can legally win material with a strictly lower-value capturer
+      if (capVal < movedVal) {
+        return true;
+      }
     }
 
-    const minAttackerVal = Math.min(
-      ...attackers.map((sq) => {
-        const p = chess.get(sq);
-        return p ? PIECE_VALUES[p.type] : 99;
-      })
-    );
-    return minAttackerVal < movedVal && movedVal - capturedVal >= 2;
+    return false;
   } catch {
     return false;
   }

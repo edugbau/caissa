@@ -1,6 +1,12 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { ChevronRight, KeyRound } from 'lucide-react';
 import type { AnalysisPreferences } from '../../config/preferences';
+import {
+  SOUND_PACK_ORDER,
+  playChessSound,
+  setChessSoundPack,
+  setChessSoundVolume,
+} from '../../config/sounds';
 import type { Maia3Status } from '../../engine/maia3';
 import { THEME_ORDER, THEMES, type ThemeId } from '../../config/themes';
 import { TRANSLATIONS, type Language } from '../../config/i18n';
@@ -66,7 +72,9 @@ function SliderRow({
   valueLabel,
   min,
   max,
+  step = 1,
   onChange,
+  onCommit,
 }: {
   id: string;
   label: string;
@@ -74,7 +82,9 @@ function SliderRow({
   valueLabel: string;
   min: number;
   max: number;
+  step?: number;
   onChange: (val: number) => void;
+  onCommit?: (val: number) => void;
 }) {
   return (
     <div className="space-y-1.5 py-1.5">
@@ -89,10 +99,12 @@ function SliderRow({
         type="range"
         min={min}
         max={max}
-        step={1}
+        step={step}
         value={value}
         aria-label={label}
         onChange={(e) => onChange(parseInt(e.target.value, 10))}
+        onPointerUp={(e) => onCommit?.(parseInt(e.currentTarget.value, 10))}
+        onKeyUp={(e) => onCommit?.(parseInt(e.currentTarget.value, 10))}
         className="h-1.5 w-full cursor-pointer appearance-none rounded-full"
         style={{
           backgroundColor: 'var(--surface-2)',
@@ -123,7 +135,7 @@ export function SettingsPopover({
 
   useEffect(() => {
     if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       const boundary = containerRef?.current ?? ref.current;
       if (boundary && !boundary.contains(e.target as Node)) {
         onClose();
@@ -137,10 +149,10 @@ export function SettingsPopover({
         trigger?.focus();
       }
     };
-    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [open, onClose, containerRef]);
@@ -156,7 +168,7 @@ export function SettingsPopover({
       ref={ref}
       role="dialog"
       aria-label={t.header.menuTitle}
-      className="absolute top-full right-0 z-50 mt-2 w-[330px] max-w-[calc(100vw-24px)] overflow-hidden shadow-2xl"
+      className="fixed inset-x-3 top-14 z-50 max-h-[calc(100dvh-72px)] overflow-hidden shadow-2xl sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-[330px] sm:max-w-[calc(100vw-24px)]"
       style={{
         backgroundColor: 'var(--surface)',
         border: '1px solid var(--border-strong)',
@@ -535,8 +547,66 @@ export function SettingsPopover({
           <ToggleRow
             label={t.popover.soundsToggle}
             checked={prefs.soundEnabled}
-            onChange={(soundEnabled) => update({ soundEnabled })}
+            onChange={(soundEnabled) => {
+              update({ soundEnabled });
+              if (soundEnabled) {
+                setChessSoundPack(prefs.soundPack);
+                setChessSoundVolume(prefs.soundVolume);
+                playChessSound('move', prefs.soundPack);
+              }
+            }}
           />
+          {prefs.soundEnabled && (
+            <div className="space-y-1 pb-1">
+              <div className="space-y-1.5 pt-1">
+                <span className="text-sm">{t.popover.soundPackLabel}</span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {SOUND_PACK_ORDER.map((packId) => {
+                    const active = prefs.soundPack === packId;
+                    return (
+                      <button
+                        key={packId}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setChessSoundPack(packId);
+                          update({ soundPack: packId });
+                          if (prefs.soundVolume > 0) playChessSound('move', packId);
+                        }}
+                        className="cursor-pointer px-2.5 py-1.5 text-left text-xs font-medium transition"
+                        style={{
+                          backgroundColor: active ? 'var(--surface-2)' : 'transparent',
+                          color: active ? 'var(--text)' : 'var(--text-muted)',
+                          border: active
+                            ? '1px solid var(--highlight)'
+                            : '1px solid var(--border)',
+                          borderRadius: 'var(--radius)',
+                        }}
+                      >
+                        {t.popover.soundPackOptions[packId]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <SliderRow
+                id="caissa-slider-volume"
+                label={t.popover.soundVolumeLabel}
+                value={prefs.soundVolume}
+                valueLabel={`${prefs.soundVolume}%`}
+                min={0}
+                max={100}
+                step={5}
+                onChange={(soundVolume) => {
+                  setChessSoundVolume(soundVolume);
+                  update({ soundVolume });
+                }}
+                onCommit={(vol) => {
+                  if (vol > 0) playChessSound('move', prefs.soundPack);
+                }}
+              />
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2 pt-1.5">
             <span className="text-sm">{t.popover.highlightStyleLabel}</span>
             <div

@@ -8,14 +8,11 @@ import { chessComProxyPlugin } from './server/chessComProxyPlugin';
 export default defineConfig(({ command, mode }) => {
   const isDevServer = command === 'serve' && mode !== 'test';
   const serverHost =
-    process.env.CAISSA_HOST?.trim() || (isDevServer ? '0.0.0.0' : '127.0.0.1');
+    process.env.CAISSA_HOST?.trim() || (isDevServer ? '::' : '127.0.0.1');
+  const isLanHost =
+    serverHost !== '127.0.0.1' && serverHost !== 'localhost' && serverHost !== '::1';
 
-  if (
-    isDevServer &&
-    serverHost !== '127.0.0.1' &&
-    serverHost !== 'localhost' &&
-    process.env.CAISSA_ALLOW_LAN_API === undefined
-  ) {
+  if (isDevServer && isLanHost && process.env.CAISSA_ALLOW_LAN_API === undefined) {
     process.env.CAISSA_ALLOW_LAN_API = '1';
   }
 
@@ -27,6 +24,8 @@ export default defineConfig(({ command, mode }) => {
     server: {
       host: serverHost,
       port: 5173,
+      // Allow Tailscale MagicDNS / LAN hostnames (e.g. http://joseph:5173, *.ts.net) in LAN dev mode
+      allowedHosts: isLanHost ? true : undefined,
     },
     preview: {
       host: process.env.CAISSA_HOST?.trim() || '127.0.0.1',
