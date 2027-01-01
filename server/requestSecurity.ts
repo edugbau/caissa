@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 const LOOPBACK_IPS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
@@ -224,11 +227,38 @@ export function readBoundedJsonBody<T>(req: IncomingMessage, maxBytes: number): 
   });
 }
 
+function hasAgyFileTokenStorage(env: NodeJS.ProcessEnv, homeDir?: string): boolean {
+  const candidates: string[] = [];
+  if (env.AGY_HOME) {
+    candidates.push(path.join(env.AGY_HOME, 'antigravity-oauth-token-unified'));
+  }
+  if (env.ANTIGRAVITY_HOME) {
+    candidates.push(path.join(env.ANTIGRAVITY_HOME, 'antigravity-oauth-token-unified'));
+  }
+  const home = homeDir || env.HOME || os.homedir();
+  if (home) {
+    candidates.push(path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token-unified'));
+  }
+  for (const filePath of candidates) {
+    try {
+      const stat = fs.statSync(filePath);
+      if (stat.isFile() && stat.size > 0) return true;
+    } catch {
+      // continue
+    }
+  }
+  return false;
+}
+
 /**
  * Build a minimal allowlisted environment for spawned local CLI processes so
  * unrelated host secrets in `process.env` are never leaked into child processes.
  */
-export function buildSafeCliEnv(pathList: string): NodeJS.ProcessEnv {
+export function buildSafeCliEnv(
+  pathList: string,
+  opts: { baseEnv?: NodeJS.ProcessEnv; homeDir?: string } = {}
+): NodeJS.ProcessEnv {
+  const sourceEnv = opts.baseEnv ?? process.env;
   const allowExact = new Set([
     'HOME',
     'USER',
@@ -241,8 +271,13 @@ export function buildSafeCliEnv(pathList: string): NodeJS.ProcessEnv {
     'TMPDIR',
     'TMP',
     'TEMP',
+    'DISPLAY',
+    'WAYLAND_DISPLAY',
+    'DBUS_SESSION_BUS_ADDRESS',
+    'GNOME_KEYRING_CONTROL',
     'XDG_CONFIG_HOME',
     'XDG_DATA_HOME',
+    'XDG_DATA_DIRS',
     'XDG_CACHE_HOME',
     'XDG_STATE_HOME',
     'XDG_RUNTIME_DIR',
@@ -261,6 +296,7 @@ export function buildSafeCliEnv(pathList: string): NodeJS.ProcessEnv {
     'ANTIGRAVITY_HOME',
     'AGY_HOME',
     'AGY_CLI_FORCE_FILE_TOKEN_STORAGE',
+    'AGY_ACP_FORCE_FILE_STORAGE',
     'GOOGLE_APPLICATION_CREDENTIALS',
   ]);
 
@@ -268,10 +304,22 @@ export function buildSafeCliEnv(pathList: string): NodeJS.ProcessEnv {
     PATH: pathList,
     NO_COLOR: '1',
   };
-  for (const [k, v] of Object.entries(process.env)) {
+  for (const [k, v] of Object.entries(sourceEnv)) {
     if (v !== undefined && allowExact.has(k)) {
       env[k] = v;
     }
   }
+
+  // On headless Linux servers (SSH/tmux/systemd), `agy` stores its OAuth token in
+  // `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` instead of a desktop
+  // keyring. Enable file token storage automatically when that token file exists and
+  // the user has not explicitly configured `AGY_CLI_FORCE_FILE_TOKEN_STORAGE`.
+  if (
+    env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE === undefined &&
+    hasAgyFileTokenStorage(env, opts.homeDir)
+  ) {
+    env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE = '1';
+  }
+
   return env;
 }
