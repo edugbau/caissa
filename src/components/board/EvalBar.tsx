@@ -33,7 +33,7 @@ export const EvalBar = memo(function EvalBar({ score, orientation, lang }: EvalB
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(whitePct)}
-      className="relative flex w-8 shrink-0 self-stretch flex-col overflow-hidden select-none"
+      className="relative flex w-6 shrink-0 self-stretch flex-col overflow-hidden select-none sm:w-8"
       style={{
         backgroundColor: 'var(--eval-black)',
         borderRight: '1px solid var(--border)',
@@ -53,7 +53,7 @@ export const EvalBar = memo(function EvalBar({ score, orientation, lang }: EvalB
       )}
 
       <span
-        className={`font-mono-num pointer-events-none absolute inset-x-0 text-center text-[10px] font-bold tracking-tight ${
+        className={`font-mono-num pointer-events-none absolute inset-x-0 text-center text-[9px] font-bold tracking-tight sm:text-[10px] ${
           isTopLabel ? 'top-1.5' : 'bottom-1.5'
         }`}
         style={{

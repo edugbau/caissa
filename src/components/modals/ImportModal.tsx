@@ -304,7 +304,7 @@ export function ImportModal({
                         : 'Chess.com username (e.g. hikaru)'
                       : t.importModal.userPlaceholder
                   }
-                  className="flex-1 bg-transparent px-3 py-2 text-xs"
+                  className="min-w-0 flex-1 bg-transparent px-3 py-2 text-base sm:text-xs"
                   style={{
                     border: '1px solid var(--border)',
                     borderRadius: 'var(--radius)',
@@ -388,7 +388,7 @@ export function ImportModal({
                     ? 'https://lichess.org/AbCd1234 o https://www.chess.com/game/live/123456789'
                     : 'https://lichess.org/AbCd1234 or https://www.chess.com/game/live/123456789'
                 }
-                className="w-full bg-transparent px-3 py-2 text-xs"
+                className="w-full bg-transparent px-3 py-2 text-base sm:text-xs"
                 style={{
                   border: '1px solid var(--border)',
                   borderRadius: 'var(--radius)',
@@ -422,7 +422,7 @@ export function ImportModal({
                     ? 'Pega aquí cualquier PGN (Lichess, Chess.com…) o una posición FEN…'
                     : 'Paste any PGN (Lichess, Chess.com…) or a standalone FEN position…'
                 }
-                className="font-mono-num w-full bg-transparent p-3 text-xs"
+                className="font-mono-num w-full bg-transparent p-3 text-base sm:text-xs"
                 style={{
                   border: '1px solid var(--border)',
                   borderRadius: 'var(--radius)',

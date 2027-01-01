@@ -106,7 +106,7 @@ import {
   saveWatchProfile,
   type WatchProfile,
 } from './config/watchProfile';
-import { playChessSound } from './config/sounds';
+import { playChessSound, setChessSoundPack, setChessSoundVolume } from './config/sounds';
 import { LatestGamePopover } from './components/header/LatestGamePopover';
 import {
   ChessBoardPanel,
@@ -226,6 +226,8 @@ export function App() {
   const [prefs, setPrefs] = useState<AnalysisPreferences>(() => {
     const initialPrefs = loadAnalysisPrefs();
     applyReadingPrefsToDocument(initialPrefs);
+    setChessSoundPack(initialPrefs.soundPack);
+    setChessSoundVolume(initialPrefs.soundVolume);
     return initialPrefs;
   });
 
@@ -337,6 +339,18 @@ export function App() {
   const notebookRef = useRef<NotebookSnapshot>(notebook);
   notebookRef.current = notebook;
   const settingsMenuRef = useRef<HTMLDivElement | null>(null);
+  const boardSectionRef = useRef<HTMLElement | null>(null);
+
+  const scrollBoardIntoViewOnMobile = useCallback(() => {
+    if (typeof window === 'undefined' || window.innerWidth >= 1024) return;
+    const el = boardSectionRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    // Only scroll if the board is meaningfully scrolled off the top or bottom of the viewport
+    if (rect.top < 96 || rect.bottom < 180) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, []);
 
   const clearWalkthroughTimers = useCallback(() => {
     for (const id of walkthroughTimersRef.current) {
@@ -405,6 +419,8 @@ export function App() {
   const handlePrefsChange = useCallback((next: AnalysisPreferences) => {
     setPrefs(next);
     applyReadingPrefsToDocument(next);
+    setChessSoundPack(next.soundPack);
+    setChessSoundVolume(next.soundVolume);
     saveAnalysisPrefs(next);
   }, []);
 
@@ -646,10 +662,6 @@ export function App() {
             playChessSound('check');
           } else if (targetMove.san.startsWith('O-O')) {
             playChessSound('castle');
-          } else if (targetMove.quality === 'brilliant' || targetMove.quality === 'great') {
-            playChessSound('brilliant');
-          } else if (targetMove.quality === 'blunder') {
-            playChessSound('blunder');
           } else if (targetMove.san.includes('x')) {
             playChessSound('capture');
           } else {
@@ -1120,7 +1132,8 @@ export function App() {
 
   const handleGameLoaded = (
     newGame: GameData,
-    preferredOrientation: 'white' | 'black' = 'white'
+    preferredOrientation: 'white' | 'black' = 'white',
+    options?: { autoAnalyze?: boolean }
   ) => {
     fullAnalysisAbortRef.current?.abort();
     gameReportAbortRef.current?.abort();
@@ -1141,6 +1154,15 @@ export function App() {
     setOrientation(preferredOrientation);
     setCurrentPly(newGame.moves.length > 0 ? 1 : 0);
     setActiveWorkspace('review');
+
+    const shouldAutoAnalyze = options?.autoAnalyze ?? true;
+    if (
+      shouldAutoAnalyze &&
+      newGame.moves.length > 0 &&
+      newGame.moves.some((m) => m.evalAfter === null)
+    ) {
+      void startFullAnalysisForGame(newGame);
+    }
   };
 
   const handleUpdateWatchProfile = useCallback((next: WatchProfile) => {
@@ -1152,15 +1174,14 @@ export function App() {
   const loadFetchedLatestGame = useCallback(
     (result: LatestGameResult, autoAnalyze: boolean) => {
       setPendingAutoGame(null);
-      handleGameLoaded(result.game, result.userSide === 'b' ? 'black' : 'white');
+      handleGameLoaded(result.game, result.userSide === 'b' ? 'black' : 'white', {
+        autoAnalyze,
+      });
       setLatestNotice(
         lang === 'es'
           ? `Cargada: ${result.game.white.name} vs ${result.game.black.name}`
           : `Loaded: ${result.game.white.name} vs ${result.game.black.name}`
       );
-      if (autoAnalyze && result.game.moves.some((m) => m.evalAfter === null)) {
-        void startFullAnalysisForGame(result.game);
-      }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [lang, startFullAnalysisForGame]
@@ -2487,6 +2508,7 @@ export function App() {
     return {
       mode: exploration.mode,
       label: exploration.label,
+      caption: activeWalkthrough ? activeWalkthrough.steps[activeWalkthrough.index]?.caption : undefined,
       from: exploration.from,
       to: exploration.to,
       evalScore: syncedLiveLines[0]?.score ?? exploration.initialScore,
@@ -2554,21 +2576,28 @@ export function App() {
 
   return (
     <div className="flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden">
-      {/* Ultra-clean Lichess-inspired minimal header */}
+      {/* Ultra-clean Lichess-inspired minimal header — 2 clean rows on mobile (< md) so nothing ever overlaps */}
       <header
-        className="sticky top-0 z-30 shrink-0 backdrop-blur-md lg:static"
+        className="sticky top-0 z-30 shrink-0 lg:relative"
         style={{
-          backgroundColor: 'color-mix(in srgb, var(--bg) 90%, transparent)',
           borderBottom: '1px solid var(--border)',
         }}
       >
-        <div className="mx-auto flex max-w-[1720px] items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-          {/* Left: Wordmark + clickable game selector */}
-          <div className="flex min-w-0 items-center gap-3.5">
-            <div className="flex shrink-0 items-center gap-2.5 select-none">
+        {/* Dedicated backdrop layer so backdrop-filter never traps position:fixed popovers on iOS Safari */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 -z-10 backdrop-blur-md"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--bg) 92%, transparent)',
+          }}
+        />
+        <div className="mx-auto flex max-w-[1720px] items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-6 sm:py-2.5">
+          {/* Left: Wordmark + desktop/tablet workspace nav + game selector */}
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3.5">
+            <div className="flex shrink-0 items-center gap-2 select-none sm:gap-2.5">
               <svg
                 viewBox="0 0 24 24"
-                className="h-7 w-7"
+                className="h-6 w-6 sm:h-7 sm:w-7"
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="1.8"
@@ -2579,17 +2608,17 @@ export function App() {
                 <path d="M5 20h14" />
                 <path d="M6 17h12l-1.2-3.5c2.2-1.8 2.8-5 1.3-7.4C17 4.4 15.2 3.5 13 3.5l-1 1.5c-2.5.4-4.6 2-5.5 4.2l3.1 1-2.4 2.8L6 17Z" />
               </svg>
-              <span className="font-display text-2xl leading-none font-semibold tracking-tight">
+              <span className="font-display text-xl leading-none font-semibold tracking-tight sm:text-2xl">
                 c<span style={{ color: 'var(--highlight)' }}>AI</span>ssa
               </span>
             </div>
 
-            <span className="h-5 w-px shrink-0" style={{ backgroundColor: 'var(--border)' }} />
+            <span className="hidden h-5 w-px shrink-0 md:inline-block" style={{ backgroundColor: 'var(--border)' }} />
 
-            {/* Top-level workspace switcher: Review | Notebook (aligned to h-9 header baseline) */}
+            {/* Top-level workspace switcher on tablet/desktop (mobile uses Row 2 below so zero collision) */}
             <nav
               aria-label={lang === 'es' ? 'Vistas principales' : 'Primary workspaces'}
-              className="inline-flex h-9 shrink-0 items-center p-0.5"
+              className="hidden h-9 shrink-0 items-center p-0.5 md:inline-flex"
               style={{
                 backgroundColor: 'var(--surface-2)',
                 border: '1px solid var(--border)',
@@ -2599,7 +2628,13 @@ export function App() {
               <button
                 type="button"
                 aria-current={activeWorkspace === 'review' ? 'page' : undefined}
-                onClick={() => setActiveWorkspace('review')}
+                onClick={() => {
+                  if (activeWorkspace === 'review') {
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  } else {
+                    setActiveWorkspace('review');
+                  }
+                }}
                 className="inline-flex h-full items-center gap-1.5 px-2.5 text-xs font-semibold transition"
                 style={{
                   backgroundColor:
@@ -2644,27 +2679,12 @@ export function App() {
               </button>
             </nav>
 
-            <span className="hidden h-5 w-px shrink-0 sm:inline-block" style={{ backgroundColor: 'var(--border)' }} />
+            <span className="hidden h-5 w-px shrink-0 md:inline-block" style={{ backgroundColor: 'var(--border)' }} />
 
             <button
               type="button"
               onClick={() => setImportOpen(true)}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center transition hover:opacity-80 sm:hidden"
-              style={{
-                backgroundColor: 'var(--surface-2)',
-                color: 'var(--text)',
-                borderRadius: 'var(--radius)',
-              }}
-              aria-label={t.importModal.title}
-              title={t.importModal.title}
-            >
-              <FolderOpen className="h-4 w-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setImportOpen(true)}
-              className="hidden min-w-0 items-center gap-1.5 text-left text-sm transition hover:opacity-80 sm:flex"
+              className="hidden min-w-0 items-center gap-1.5 text-left text-sm transition hover:opacity-80 md:flex"
               aria-label={t.importModal.title}
             >
               <span className="truncate font-medium">
@@ -2681,7 +2701,7 @@ export function App() {
                 href={game.url}
                 target="_blank"
                 rel="noreferrer"
-                className="hidden shrink-0 items-center gap-1 text-xs transition hover:underline md:inline-flex"
+                className="hidden shrink-0 items-center gap-1 text-xs transition hover:underline xl:inline-flex"
                 style={{ color: 'var(--text-muted)' }}
               >
                 {game.source === 'chesscom' ? 'Chess.com' : t.header.lichessLink}
@@ -2691,7 +2711,7 @@ export function App() {
           </div>
 
           {/* Right: Latest game + Full analyze + AI Key + Settings Popover */}
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <LatestGamePopover
               lang={lang}
               profile={watchProfile}
@@ -2716,7 +2736,7 @@ export function App() {
             {activeWorkspace === 'review' && (
               <button
                 onClick={handleRunFullAnalysis}
-                className="inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition hover:opacity-85"
+                className="inline-flex min-h-9 items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold transition hover:opacity-85 sm:px-3"
                 style={{
                   backgroundColor:
                     fullAnalysisProgress || hasUnanalyzedMoves
@@ -2814,6 +2834,94 @@ export function App() {
           </div>
         </div>
 
+        {/* Mobile Row 2 (< md): Workspace switcher + clickable active game / import selector */}
+        <div
+          className="flex items-center justify-between gap-2 px-3 py-1.5 md:hidden"
+          style={{ borderTop: '1px solid var(--border)' }}
+        >
+          <nav
+            aria-label={lang === 'es' ? 'Vistas principales' : 'Primary workspaces'}
+            className="inline-flex h-8 shrink-0 items-center p-0.5"
+            style={{
+              backgroundColor: 'var(--surface-2)',
+              border: '1px solid var(--border)',
+              borderRadius: 'var(--radius)',
+            }}
+          >
+            <button
+              type="button"
+              aria-current={activeWorkspace === 'review' ? 'page' : undefined}
+              onClick={() => {
+                if (activeWorkspace === 'review') {
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                } else {
+                  setActiveWorkspace('review');
+                }
+              }}
+              className="inline-flex h-full items-center gap-1 px-2 text-xs font-semibold transition"
+              style={{
+                backgroundColor:
+                  activeWorkspace === 'review' ? 'var(--surface)' : 'transparent',
+                color:
+                  activeWorkspace === 'review' ? 'var(--text)' : 'var(--text-muted)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              <span>{lang === 'es' ? 'Análisis' : 'Review'}</span>
+            </button>
+            <button
+              type="button"
+              aria-current={activeWorkspace === 'notebook' ? 'page' : undefined}
+              onClick={() => {
+                setImportMistakeNotice(null);
+                setActiveWorkspace('notebook');
+              }}
+              className="relative inline-flex h-full items-center gap-1 px-2 text-xs font-semibold transition"
+              style={{
+                backgroundColor:
+                  activeWorkspace === 'notebook' ? 'var(--surface)' : 'transparent',
+                color:
+                  activeWorkspace === 'notebook' ? 'var(--text)' : 'var(--text-muted)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              <BookMarked className="h-3.5 w-3.5" />
+              <span>{lang === 'es' ? 'Cuaderno' : 'Notebook'}</span>
+              {dueMistakeCount > 0 && (
+                <span
+                  className="font-mono-num inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold"
+                  style={{
+                    backgroundColor: 'var(--accent)',
+                    color: 'var(--accent-fg)',
+                  }}
+                >
+                  {dueMistakeCount > 9 ? '9+' : dueMistakeCount}
+                </span>
+              )}
+            </button>
+          </nav>
+
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="inline-flex h-8 min-w-0 flex-1 items-center justify-end gap-1.5 px-2 text-right text-xs font-medium transition hover:opacity-80"
+            style={{
+              backgroundColor: 'var(--surface-2)',
+              color: 'var(--text)',
+              borderRadius: 'var(--radius)',
+            }}
+            aria-label={t.importModal.title}
+            title={t.importModal.title}
+          >
+            <FolderOpen className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} />
+            <span className="truncate">
+              {game.opening?.name || `${game.white.name} vs ${game.black.name}`}
+            </span>
+            <ChevronDown className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} />
+          </button>
+        </div>
+
         {fullAnalysisProgress && (
           <div className="h-0.5 w-full" style={{ backgroundColor: 'var(--surface-2)' }}>
             <div
@@ -2831,11 +2939,14 @@ export function App() {
 
       {/* Expanded 2-column Lichess-inspired workspace (locked cleanly to viewport on desktop) */}
       <main
-        className={`mx-auto grid w-full max-w-[1720px] flex-1 min-h-0 grid-cols-1 items-start gap-6 px-4 py-3 sm:px-6 lg:grid-cols-[auto_minmax(420px,1fr)] lg:items-stretch lg:overflow-hidden ${
+        className={`mx-auto grid w-full max-w-[1720px] flex-1 min-h-0 grid-cols-1 items-start gap-4 px-3 py-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-3 lg:grid-cols-[auto_minmax(420px,1fr)] lg:items-stretch lg:gap-6 lg:overflow-hidden lg:pb-3 ${
           activeWorkspace === 'review' ? '' : 'hidden'
         }`}
       >
-        <section className="flex justify-center lg:h-full lg:min-h-0 lg:items-center lg:justify-start">
+        <section
+          ref={boardSectionRef}
+          className="flex scroll-mt-[104px] justify-center lg:h-full lg:min-h-0 lg:scroll-mt-0 lg:items-center lg:justify-start"
+        >
           <ChessBoardPanel
             lang={lang}
             game={game}
@@ -2919,10 +3030,22 @@ export function App() {
               isCurrentMoveSaved={isCurrentMoveSaved}
               isSavingMistake={isSavingMistake}
               onSaveCurrentMove={() => void handleSaveCurrentMoveToNotebook()}
-              onSelectPly={handleGoToPly}
-              onPreviewPvStep={handlePreviewPvStep}
-              onActivateCoachStep={handleActivateCoachStep}
-              onShowAnnotations={handleShowAnnotations}
+              onSelectPly={(ply) => {
+                handleGoToPly(ply);
+                scrollBoardIntoViewOnMobile();
+              }}
+              onPreviewPvStep={(fenStart, pvUci, stepIndex, score) => {
+                handlePreviewPvStep(fenStart, pvUci, stepIndex, score);
+                scrollBoardIntoViewOnMobile();
+              }}
+              onActivateCoachStep={(stepKey, steps, index, bundle) => {
+                handleActivateCoachStep(stepKey, steps, index, bundle);
+                scrollBoardIntoViewOnMobile();
+              }}
+              onShowAnnotations={(arrows, squares) => {
+                handleShowAnnotations(arrows, squares);
+                scrollBoardIntoViewOnMobile();
+              }}
               onExplainMove={handleExplainMove}
               onRetryMove={() => void handleRetryCurrentMove()}
               isPreparingRetry={isPreparingRetry}
