@@ -102,8 +102,13 @@ import {
   type AnalysisPreferences,
 } from './config/preferences';
 import {
+  evaluateAutoWatchPoll,
+  isSameWatchedAccount,
+  loadWatchBaseline,
   loadWatchProfile,
+  saveWatchBaseline,
   saveWatchProfile,
+  type WatchBaseline,
   type WatchProfile,
 } from './config/watchProfile';
 import { playChessSound, setChessSoundPack, setChessSoundVolume } from './config/sounds';
@@ -307,7 +312,11 @@ export function App() {
   const [latestNotice, setLatestNotice] = useState<string | null>(null);
   const [pendingAutoGame, setPendingAutoGame] = useState<LatestGameResult | null>(null);
   const latestFetchAbortRef = useRef<AbortController | null>(null);
-  const lastSeenGameIdRef = useRef<string>(game.id);
+  const watchBaselineRef = useRef<WatchBaseline | null>(loadWatchBaseline());
+  const currentGameMetaRef = useRef<{ id: string; source: GameData['source'] }>({
+    id: game.id,
+    source: game.source,
+  });
   const isIdleForAutoLoadRef = useRef<boolean>(true);
 
   // Live Stockfish lines tagged with the EXACT FEN they belong to (prevents stale arrows)
@@ -1149,7 +1158,7 @@ export function App() {
     setActiveWalkthrough(null);
     stopCoachStream();
     setCoachError(null);
-    lastSeenGameIdRef.current = newGame.id;
+    currentGameMetaRef.current = { id: newGame.id, source: newGame.source };
     setGame(newGame);
     setOrientation(preferredOrientation);
     setCurrentPly(newGame.moves.length > 0 ? 1 : 0);
@@ -1168,6 +1177,11 @@ export function App() {
   const handleUpdateWatchProfile = useCallback((next: WatchProfile) => {
     setWatchProfile(next);
     saveWatchProfile(next);
+    if (!isSameWatchedAccount(watchBaselineRef.current, next)) {
+      watchBaselineRef.current = null;
+      saveWatchBaseline(null);
+      setPendingAutoGame(null);
+    }
     setLatestError(null);
   }, []);
 
@@ -1213,16 +1227,34 @@ export function App() {
         if (controller.signal.aborted) return;
 
         if (silentAuto) {
-          if (result.gameId === lastSeenGameIdRef.current) return;
-          lastSeenGameIdRef.current = result.gameId;
-          if (isIdleForAutoLoadRef.current) {
+          const decision = evaluateAutoWatchPoll({
+            profile: targetProfile,
+            baseline: watchBaselineRef.current,
+            fetchedGameId: result.gameId,
+            fetchedCreatedAt: result.game.createdAt,
+            currentGameId: currentGameMetaRef.current.id,
+            currentGameSource: currentGameMetaRef.current.source,
+            isIdleInReview: isIdleForAutoLoadRef.current,
+          });
+          watchBaselineRef.current = decision.nextBaseline;
+          saveWatchBaseline(decision.nextBaseline);
+
+          if (decision.action === 'autoload') {
             loadFetchedLatestGame(result, true);
-          } else {
+          } else if (decision.action === 'notify') {
             setPendingAutoGame(result);
           }
           return;
         }
 
+        const manualBaseline: WatchBaseline = {
+          platform: targetProfile.platform,
+          username: cleanUser.toLowerCase(),
+          lastSeenGameId: result.gameId,
+          lastSeenCreatedAt: result.game.createdAt,
+        };
+        watchBaselineRef.current = manualBaseline;
+        saveWatchBaseline(manualBaseline);
         loadFetchedLatestGame(result, true);
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -1237,7 +1269,8 @@ export function App() {
     [watchProfile, lang, loadFetchedLatestGame, t.errors.coachError]
   );
 
-  // Keep idle status ref fresh for Auto-Watch polling
+  // Keep current game metadata & idle status refs fresh for Auto-Watch polling
+  currentGameMetaRef.current = { id: game.id, source: game.source };
   isIdleForAutoLoadRef.current =
     !drillSession &&
     coachStatus === 'idle' &&
@@ -1253,6 +1286,11 @@ export function App() {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       void handleFetchLatestGame(watchProfile, { silentAuto: true });
     };
+
+    // Seed baseline immediately if we don't have one for this watched account yet
+    if (!isSameWatchedAccount(watchBaselineRef.current, watchProfile)) {
+      pollIfVisible();
+    }
 
     const intervalId = window.setInterval(pollIfVisible, 25_000);
     const onVisibilityChange = () => {
