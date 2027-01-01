@@ -135,13 +135,135 @@ describe('Structured JSON Coach schema & parser', () => {
       bundle
     );
     expect(toolRes.kind).toBe('tool_call');
-    if (toolRes.kind === 'tool_call') {
+    if (toolRes.kind === 'tool_call' && toolRes.call.tool === 'evaluate_moves') {
       expect(toolRes.call.from).toBe('before');
       expect(toolRes.call.moves).toEqual(['Bxd2+', 'Nbxd2']);
     }
 
     const fallback = parseCoachOutput('Just plain text from a small model.', bundle);
     expect(fallback.kind).toBe('text');
+  });
+
+  it('parses evaluate_lines, inspect_game, and search_notebook tool calls cleanly', () => {
+    const move = getEnrichedSampleMove();
+    const bundle = buildVerifiedLineBundle(move);
+
+    const multi = parseCoachOutput(
+      JSON.stringify({
+        tool: 'evaluate_lines',
+        lines: [
+          { from: 'before', moves: ['Bxd2+', 'Nbxd2'], label: 'Trade first' },
+          { from: 'before', moves: ['O-O'] },
+        ],
+      }),
+      bundle
+    );
+    expect(multi.kind).toBe('tool_call');
+    if (multi.kind === 'tool_call' && multi.call.tool === 'evaluate_lines') {
+      expect(multi.call.lines).toHaveLength(2);
+      expect(multi.call.lines[0].moves).toEqual(['Bxd2+', 'Nbxd2']);
+      expect(multi.call.lines[1].moves).toEqual(['O-O']);
+    }
+
+    const inspect = parseCoachOutput('{"tool":"inspect_game","focus":"critical"}', bundle);
+    expect(inspect.kind).toBe('tool_call');
+    if (inspect.kind === 'tool_call' && inspect.call.tool === 'inspect_game') {
+      expect(inspect.call.focus).toBe('critical');
+    }
+
+    const inspectPly = parseCoachOutput('{"tool":"inspect_game","focus":"ply","ply":14}', bundle);
+    expect(inspectPly.kind).toBe('tool_call');
+    if (inspectPly.kind === 'tool_call' && inspectPly.call.tool === 'inspect_game') {
+      expect(inspectPly.call.ply).toBe(14);
+    }
+
+    const nb = parseCoachOutput('{"tool":"search_notebook","tag":"Weak f7","query":"fork"}', bundle);
+    expect(nb.kind).toBe('tool_call');
+    if (nb.kind === 'tool_call' && nb.call.tool === 'search_notebook') {
+      expect(nb.call.tag).toBe('Weak f7');
+      expect(nb.call.query).toBe('fork');
+    }
+  });
+
+  it('supports L_TOOL_1/L_TOOL_2 multi-line comparison steps, jumpPlies, and partial streaming', () => {
+    const move = getEnrichedSampleMove();
+    const bundle = {
+      ...buildVerifiedLineBundle(move),
+      L_TOOL_1: {
+        id: 'L_TOOL_1' as const,
+        startFen: move.fenBefore,
+        pvUci: ['b4d2', 'b1d2', 'd7d5'],
+        pvSan: ['Bxd2+', 'Nbxd2', 'd5'],
+        score: { type: 'cp' as const, value: 10 },
+        label: 'Bxd2+',
+      },
+      L_TOOL_2: {
+        id: 'L_TOOL_2' as const,
+        startFen: move.fenBefore,
+        pvUci: ['e8g8', 'd2b4', 'c6b4'],
+        pvSan: ['O-O', 'Bxb4', 'Nxb4'],
+        score: { type: 'cp' as const, value: 35 },
+        label: 'O-O',
+      },
+    };
+
+    const raw = JSON.stringify({
+      headline: 'Bxd2+ is cleaner than O-O.',
+      reply: 'Trading bishops first eliminates White’s d2 bishop before striking in the center.',
+      tags: ['Bishop trade', 'Center'],
+      steps: [
+        {
+          lineId: 'L_TOOL_1',
+          fromPly: 0,
+          toPly: 2,
+          caption: 'Bxd2+ Nbxd2 d5 equalizes comfortably.',
+          arrows: [['b4', 'd2', 'green']],
+          squares: [['d5', 'green']],
+        },
+        {
+          lineId: 'L_TOOL_2',
+          fromPly: 0,
+          toPly: 2,
+          caption: 'Castling right away lets White liquidate on b4.',
+          arrows: [['d2', 'b4', 'yellow']],
+        },
+      ],
+      betterPlan: {
+        lineId: 'L_TOOL_1',
+        caption: 'Start with Bxd2+ to take the sting out of Bxb4.',
+      },
+      jumpPlies: [
+        { ply: 14, label: '7...Nxe4' },
+        { ply: -1, label: 'Invalid' }, // must be dropped
+      ],
+      followUps: ['What after 8.Nbxd2 d5?'],
+    });
+
+    const parsed = parseCoachOutput(raw, bundle);
+    expect(parsed.kind).toBe('structured');
+    if (parsed.kind !== 'structured') return;
+
+    // Both L_TOOL_1 and L_TOOL_2 steps are preserved side-by-side!
+    expect(parsed.data.steps).toHaveLength(2);
+    expect(parsed.data.steps[0].lineId).toBe('L_TOOL_1');
+    expect(parsed.data.steps[1].lineId).toBe('L_TOOL_2');
+    expect(parsed.data.betterPlan?.lineId).toBe('L_TOOL_1');
+    expect(parsed.data.jumpPlies).toEqual([{ ply: 14, label: '7...Nxe4' }]);
+
+    const seq = resolveStepSequence(parsed.data.steps[0], bundle);
+    expect(seq?.frames.map((f) => f.san)).toEqual(['Bxd2+', 'Nbxd2', 'd5']);
+
+    // Partial streaming recognizes L_TOOL_1 steps live
+    const partial = parsePartialCoachOutput(
+      '{"headline":"Bxd2+ is cleaner.","steps":[{"lineId":"L_TOOL_1","fromPly":0,"toPly":1,"caption":"Trades the bishops',
+      bundle
+    );
+    expect(partial.kind).toBe('partial');
+    if (partial.kind === 'partial') {
+      expect(partial.data.steps).toHaveLength(1);
+      expect(partial.data.steps[0].lineId).toBe('L_TOOL_1');
+      expect(partial.data.steps[0].caption).toBe('Trades the bishops');
+    }
   });
 
   it('formats verified Stockfish lines with 0-based indices and builds Chessground shapes', () => {

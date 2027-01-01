@@ -337,6 +337,7 @@ export function App() {
   const [chatsByKey, setChatsByKey] = useState<Record<string, ChatMessage[]>>({});
   const [coachStatus, setCoachStatus] = useState<'idle' | 'stockfish' | 'streaming' | 'tool'>('idle');
   const [coachToolLabel, setCoachToolLabel] = useState<string | null>(null);
+  const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const [coachError, setCoachError] = useState<string | null>(null);
   const [coachShapes, setCoachShapes] = useState<DrawShape[]>([]);
   const [activeStepKey, setActiveStepKey] = useState<string | null>(null);
@@ -618,6 +619,7 @@ export function App() {
         {
           id: `cached-${cacheKey}`,
           role: 'assistant',
+          kind: 'explain',
           content,
           structured,
           lineBundle,
@@ -651,6 +653,7 @@ export function App() {
     coachAbortRef.current = null;
     setCoachStatus('idle');
     setCoachToolLabel(null);
+    setStreamingMessageId(null);
   }, []);
 
   const clearCoachOverlay = useCallback(() => {
@@ -1986,6 +1989,13 @@ export function App() {
     const controller = new AbortController();
     coachAbortRef.current = controller;
 
+    // Preserve prior Q&A messages: regenerate the existing explain turn in place, or append a new one.
+    const snapshotMessages = currentMessages;
+    const existingExplain = snapshotMessages.find(
+      (m) => m.kind === 'explain' || m.id.startsWith('explain-') || m.id.startsWith('cached-')
+    );
+    const assistantMsgId = existingExplain ? existingExplain.id : `explain-${Date.now()}`;
+
     try {
       setCoachStatus('stockfish');
       const enriched = await enrichMoveForCoach(currentMove, {
@@ -2003,13 +2013,21 @@ export function App() {
       });
 
       setCoachStatus('streaming');
-      const assistantMsgId = `explain-${Date.now()}`;
-      setChatsByKey((prev) => ({
-        ...prev,
-        [chatKey]: [
-          { id: assistantMsgId, role: 'assistant', content: '', createdAt: Date.now() },
-        ],
-      }));
+      setStreamingMessageId(assistantMsgId);
+      const placeholder: ChatMessage = {
+        id: assistantMsgId,
+        role: 'assistant',
+        kind: 'explain',
+        content: '',
+        createdAt: Date.now(),
+      };
+      setChatsByKey((prev) => {
+        const base = prev[chatKey] ?? snapshotMessages;
+        const nextList = existingExplain
+          ? base.map((m) => (m.id === assistantMsgId ? placeholder : m))
+          : [...base, placeholder];
+        return { ...prev, [chatKey]: nextList };
+      });
 
       const playerMemory = buildPlayerPatternMemory(
         notebookRef.current.entries,
@@ -2051,6 +2069,7 @@ export function App() {
               m.id === assistantMsgId
                 ? {
                     ...m,
+                    kind: 'explain',
                     content: result.rawText,
                     structured: result.structured,
                     lineBundle: result.lineBundle,
@@ -2089,24 +2108,35 @@ export function App() {
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        // Remove incomplete raw-JSON placeholder so returning to this ply never renders broken JSON
+        // Restore prior explain if re-explaining, otherwise remove incomplete placeholder
         setChatsByKey((prev) => {
-          const next = { ...prev };
-          const list = (next[chatKey] ?? []).filter((m) => m.structured || !m.id.startsWith('explain-'));
-          if (list.length === 0) delete next[chatKey];
-          else next[chatKey] = list;
-          return next;
+          const base = prev[chatKey] ?? [];
+          const nextList = existingExplain
+            ? base.map((m) => (m.id === assistantMsgId ? existingExplain : m))
+            : base.filter((m) => m.id !== assistantMsgId);
+          return { ...prev, [chatKey]: nextList };
         });
       } else {
         setCoachError(err instanceof Error ? err.message : t.errors.coachError);
       }
     } finally {
-      if (coachAbortRef.current === controller) coachAbortRef.current = null;
+      if (coachAbortRef.current === controller) {
+        coachAbortRef.current = null;
+        setStreamingMessageId(null);
+      }
       setCoachStatus('idle');
     }
   };
 
-  const handleSendQuestion = async (questionText: string, whatIf?: WhatIfContext | null) => {
+  const handleSendQuestion = async (
+    questionText: string,
+    whatIf?: WhatIfContext | null,
+    retryOpts?: {
+      replaceAssistantId: string;
+      previousAssistant: ChatMessage;
+      priorHistory: ChatMessage[];
+    }
+  ) => {
     if (!currentMove) return;
     const validationErr = validateAIConfig(aiConfig);
     if (validationErr) {
@@ -2120,22 +2150,39 @@ export function App() {
     const controller = new AbortController();
     coachAbortRef.current = controller;
 
-    const priorHistory = currentMessages;
-    const userMsg: ChatMessage = {
-      id: `user-${Date.now()}`,
-      role: 'user',
-      content: questionText,
-      createdAt: Date.now(),
+    const priorHistory = retryOpts ? retryOpts.priorHistory : currentMessages;
+    const assistantMsgId = retryOpts
+      ? retryOpts.replaceAssistantId
+      : `assistant-${Date.now() + 1}`;
+    const placeholder: ChatMessage = {
+      id: assistantMsgId,
+      role: 'assistant',
+      kind: 'question',
+      content: '',
+      createdAt: Date.now() + 1,
     };
-    const assistantMsgId = `assistant-${Date.now() + 1}`;
-    setChatsByKey((prev) => ({
-      ...prev,
-      [chatKey]: [
-        ...priorHistory,
-        userMsg,
-        { id: assistantMsgId, role: 'assistant', content: '', createdAt: Date.now() + 1 },
-      ],
-    }));
+
+    setStreamingMessageId(assistantMsgId);
+    if (retryOpts) {
+      setChatsByKey((prev) => {
+        const base = prev[chatKey] ?? currentMessages;
+        return {
+          ...prev,
+          [chatKey]: base.map((m) => (m.id === assistantMsgId ? placeholder : m)),
+        };
+      });
+    } else {
+      const userMsg: ChatMessage = {
+        id: `user-${Date.now()}`,
+        role: 'user',
+        content: questionText,
+        createdAt: Date.now(),
+      };
+      setChatsByKey((prev) => ({
+        ...prev,
+        [chatKey]: [...priorHistory, userMsg, placeholder],
+      }));
+    }
 
     try {
       setCoachStatus('stockfish');
@@ -2147,7 +2194,7 @@ export function App() {
 
       setCoachStatus('streaming');
       const playerMemory = buildPlayerPatternMemory(
-        notebook.entries,
+        notebookRef.current.entries,
         game,
         enriched,
         aiConfig.language
@@ -2160,19 +2207,31 @@ export function App() {
         question: questionText,
         whatIf,
         playerMemory,
+        notebookEntries: notebookRef.current.entries,
         humanLens: buildHumanLensForMove(enriched),
         syzygy: currentSyzygy,
         coachMode: prefs.coachMode,
         signal: controller.signal,
-        onToolRunning: (moves) => {
+        onToolRunning: (labels) => {
           setCoachStatus('tool');
-          setCoachToolLabel(moves.join(' '));
+          setCoachToolLabel(labels.join(' · '));
           // Clear initial tool-call JSON text before the grounded final answer streams
           setChatsByKey((prev) => {
             const list = prev[chatKey] ?? [];
             return {
               ...prev,
               [chatKey]: list.map((m) => (m.id === assistantMsgId ? { ...m, content: '' } : m)),
+            };
+          });
+        },
+        onBundleUpdate: (updatedBundle) => {
+          setChatsByKey((prev) => {
+            const list = prev[chatKey] ?? [];
+            return {
+              ...prev,
+              [chatKey]: list.map((m) =>
+                m.id === assistantMsgId ? { ...m, lineBundle: updatedBundle } : m
+              ),
             };
           });
         },
@@ -2199,9 +2258,11 @@ export function App() {
               m.id === assistantMsgId
                 ? {
                     ...m,
+                    kind: 'question',
                     content: result.rawText,
                     structured: result.structured,
                     lineBundle: result.lineBundle,
+                    toolsUsed: result.toolsUsed,
                   }
                 : m
             ),
@@ -2211,14 +2272,22 @@ export function App() {
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         setChatsByKey((prev) => {
-          const list = (prev[chatKey] ?? []).filter((m) => m.id !== assistantMsgId);
-          return { ...prev, [chatKey]: list };
+          const list = prev[chatKey] ?? [];
+          return {
+            ...prev,
+            [chatKey]: retryOpts
+              ? list.map((m) => (m.id === assistantMsgId ? retryOpts.previousAssistant : m))
+              : list.filter((m) => m.id !== assistantMsgId),
+          };
         });
       } else {
         setCoachError(err instanceof Error ? err.message : t.errors.followUpError);
       }
     } finally {
-      if (coachAbortRef.current === controller) coachAbortRef.current = null;
+      if (coachAbortRef.current === controller) {
+        coachAbortRef.current = null;
+        setStreamingMessageId(null);
+      }
       setCoachStatus('idle');
       setCoachToolLabel(null);
     }
@@ -2293,7 +2362,8 @@ export function App() {
 
   const handleCompareCandidates = async (
     candA: { san: string; uci: string },
-    candB: { san: string; uci: string }
+    candB: { san: string; uci: string },
+    retryOpts?: { replaceAssistantId: string; previousAssistant: ChatMessage }
   ) => {
     if (!currentMove) return;
     const validationErr = validateAIConfig(aiConfig);
@@ -2330,24 +2400,42 @@ export function App() {
         : displayFen;
 
     const priorHistory = currentMessages;
-    const userMsg: ChatMessage = {
-      id: `compare-user-${Date.now()}`,
-      role: 'user',
-      content:
-        lang === 'es'
-          ? `¿Por qué es mejor ${candA.san} que ${candB.san}?`
-          : `Why is ${candA.san} better than ${candB.san}?`,
-      createdAt: Date.now(),
+    const assistantMsgId = retryOpts
+      ? retryOpts.replaceAssistantId
+      : `compare-ai-${Date.now() + 1}`;
+    const placeholder: ChatMessage = {
+      id: assistantMsgId,
+      role: 'assistant',
+      kind: 'compare',
+      compareMeta: { candidateA: candA, candidateB: candB },
+      content: '',
+      createdAt: Date.now() + 1,
     };
-    const assistantMsgId = `compare-ai-${Date.now() + 1}`;
-    setChatsByKey((prev) => ({
-      ...prev,
-      [chatKey]: [
-        ...priorHistory,
-        userMsg,
-        { id: assistantMsgId, role: 'assistant', content: '', createdAt: Date.now() + 1 },
-      ],
-    }));
+
+    setStreamingMessageId(assistantMsgId);
+    if (retryOpts) {
+      setChatsByKey((prev) => {
+        const base = prev[chatKey] ?? currentMessages;
+        return {
+          ...prev,
+          [chatKey]: base.map((m) => (m.id === assistantMsgId ? placeholder : m)),
+        };
+      });
+    } else {
+      const userMsg: ChatMessage = {
+        id: `compare-user-${Date.now()}`,
+        role: 'user',
+        content:
+          lang === 'es'
+            ? `¿Por qué es mejor ${candA.san} que ${candB.san}?`
+            : `Why is ${candA.san} better than ${candB.san}?`,
+        createdAt: Date.now(),
+      };
+      setChatsByKey((prev) => ({
+        ...prev,
+        [chatKey]: [...priorHistory, userMsg, placeholder],
+      }));
+    }
 
     try {
       setCoachStatus('stockfish');
@@ -2422,6 +2510,8 @@ export function App() {
               m.id === assistantMsgId
                 ? {
                     ...m,
+                    kind: 'compare',
+                    compareMeta: { candidateA: candA, candidateB: candB },
                     content: result.rawText,
                     structured: result.structured,
                     lineBundle: result.lineBundle,
@@ -2433,16 +2523,60 @@ export function App() {
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        setChatsByKey((prev) => ({
-          ...prev,
-          [chatKey]: (prev[chatKey] ?? []).filter((m) => m.id !== assistantMsgId),
-        }));
+        setChatsByKey((prev) => {
+          const list = prev[chatKey] ?? [];
+          return {
+            ...prev,
+            [chatKey]: retryOpts
+              ? list.map((m) => (m.id === assistantMsgId ? retryOpts.previousAssistant : m))
+              : list.filter((m) => m.id !== assistantMsgId),
+          };
+        });
       } else {
         setCoachError(err instanceof Error ? err.message : t.errors.coachError);
       }
     } finally {
-      if (coachAbortRef.current === controller) coachAbortRef.current = null;
+      if (coachAbortRef.current === controller) {
+        coachAbortRef.current = null;
+        setStreamingMessageId(null);
+      }
       setCoachStatus('idle');
+    }
+  };
+
+  const handleRetryLastMessage = () => {
+    if (currentMessages.length === 0) return;
+    const lastIdx = currentMessages.length - 1;
+    const lastMsg = currentMessages[lastIdx];
+    if (!lastMsg || lastMsg.role !== 'assistant') return;
+
+    if (
+      lastMsg.kind === 'explain' ||
+      lastMsg.id.startsWith('explain-') ||
+      lastMsg.id.startsWith('cached-')
+    ) {
+      void handleExplainMove();
+      return;
+    }
+
+    if (lastMsg.kind === 'compare' && lastMsg.compareMeta) {
+      void handleCompareCandidates(
+        lastMsg.compareMeta.candidateA,
+        lastMsg.compareMeta.candidateB,
+        { replaceAssistantId: lastMsg.id, previousAssistant: lastMsg }
+      );
+      return;
+    }
+
+    const prevUser = lastIdx > 0 ? currentMessages[lastIdx - 1] : null;
+    if (prevUser && prevUser.role === 'user') {
+      void handleSendQuestion(prevUser.content, null, {
+        replaceAssistantId: lastMsg.id,
+        previousAssistant: lastMsg,
+        priorHistory: currentMessages.slice(0, lastIdx - 1),
+      });
+    } else {
+      void handleExplainMove();
     }
   };
 
@@ -3063,6 +3197,7 @@ export function App() {
               messages={currentMessages}
               coachStatus={coachStatus}
               coachToolLabel={coachToolLabel}
+              streamingMessageId={streamingMessageId}
               coachError={coachError}
               activeStepKey={activeStepKey}
               isCurrentMoveSaved={isCurrentMoveSaved}
@@ -3089,12 +3224,13 @@ export function App() {
               isPreparingRetry={isPreparingRetry}
               onCopyPrompt={handleCopyPrompt}
               onSendQuestion={(q) => void handleSendQuestion(q)}
+              onRetryLastMessage={handleRetryLastMessage}
               onStopStreaming={stopCoachStream}
               onClearChat={() => {
                 clearCoachOverlay();
                 setChatsByKey((prev) => ({
                   ...prev,
-                  [chatKey]: prev[chatKey]?.slice(0, 1) ?? [],
+                  [chatKey]: [],
                 }));
               }}
               onQuickChangeModel={(nextModel) => {
