@@ -8,7 +8,7 @@ import {
   HttpBodyError,
   readBoundedJsonBody,
   verifyLocalApiRequest,
-} from './requestSecurity';
+} from './requestSecurity.ts';
 
 export interface NotebookMiddlewareDeps {
   /** Override base directory (defaults to `~/.caissa/notebook` or `CAISSA_NOTEBOOK_DIR`). */
